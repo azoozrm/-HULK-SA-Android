@@ -228,7 +228,22 @@ class StableMainShellNavigationContractTest(unittest.TestCase):
             "modifier = Modifier.fillMaxSize().saveFocusedChildOnExit(homeColumnSaveFocusRequester)",
             source,
         )
-        self.assertEqual(3, source.count(".saveFocusedChildOnExit(rowSaveFocusRequester)"))
+        # Every lazy Home content row installs the same save-only target. The live preview wall is
+        # a row of that family: it owns the same restore/save handoff as the boxed, continue and
+        # downloads rows, so the count tracks the family rather than a fixed historical number.
+        for row_owner in (
+            "private fun ActiveDownloadsSection(",
+            "private fun HomeBoxedSection(",
+            "private fun HomeContinueWatchingSection(",
+            "private fun HomeLivePreviewSection(",
+        ):
+            self.assertIn(row_owner, source)
+        self.assertEqual(4, source.count(".saveFocusedChildOnExit(rowSaveFocusRequester)"))
+        wall_start = source.index("private fun HomeLivePreviewSection(")
+        wall = source[wall_start : source.index("private const val HOME_LIVE_PREVIEW_SETTLE_MS", wall_start)]
+        self.assertIn(".saveFocusedChildOnExit(rowSaveFocusRequester)", wall)
+        self.assertIn("resolveHomeRowRestoreIndex(", wall)
+        self.assertIn("rowFocusTarget?.detach()", wall)
 
     def test_all_rail_destinations_share_the_content_focus_entry_contract(self) -> None:
         source = self.read(MAIN_SHELL)
