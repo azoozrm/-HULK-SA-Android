@@ -3,6 +3,7 @@ package sa.hulksa.player.ui.screens
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,9 +41,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
+import sa.hulksa.player.R
 import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
 import sa.hulksa.player.ui.theme.LocalHulkColors
@@ -134,9 +135,9 @@ internal fun LivePreviewWallCard(
             if (showPlayer) {
                 AndroidView(
                     factory = { context ->
-                        PlayerView(context).apply {
-                            useController = false
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        val parent = android.widget.FrameLayout(context)
+                        (LayoutInflater.from(context)
+                            .inflate(R.layout.view_live_preview, parent, false) as PlayerView).apply {
                             this.player = player
                         }
                     },

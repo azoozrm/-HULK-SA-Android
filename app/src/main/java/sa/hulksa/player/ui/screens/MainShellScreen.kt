@@ -4622,6 +4622,8 @@ private fun HomeLivePreviewSection(
     var playingIndex by remember { mutableIntStateOf(-1) }
     var activeSources by remember { mutableStateOf<List<String>>(emptyList()) }
     var previewFailed by remember { mutableStateOf(false) }
+    var previewRendered by remember { mutableStateOf(false) }
+    var previewStreamId by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) {
         onDispose {
             previewPlayer?.release()
@@ -4646,11 +4648,16 @@ private fun HomeLivePreviewSection(
         playingIndex = -1
         activeSources = emptyList()
         previewFailed = false
+        previewRendered = false
         if (!previewAllowed || requestedIndex < 0) return@LaunchedEffect
-        val item = wallItems.getOrNull(requestedIndex) ?: return@LaunchedEffect
+        val index = requestedIndex
+        val item = wallItems.getOrNull(index) ?: return@LaunchedEffect
         delay(HOME_LIVE_PREVIEW_SETTLE_MS)
         val sources = resolver(item)
-        if (sources.isEmpty()) return@LaunchedEffect
+        if (sources.isEmpty()) {
+            Log.i(HOME_LIVE_PREVIEW_LOG_TAG, "preview skip streamId=${item.id} reason=no_sources")
+            return@LaunchedEffect
+        }
         val player = previewPlayer ?: HulkPlayerFactory(context)
             .create(PlayerAudioOutputMode.NORMAL, handleAudioFocus = false)
             .also { created ->
@@ -4659,17 +4666,61 @@ private fun HomeLivePreviewSection(
                     // A failing preview must fall back to the channel logo, never a black tile or
                     // a retry loop against the provider.
                     override fun onPlayerError(error: PlaybackException) {
+                        if (created.currentMediaItem?.mediaId != previewStreamId) return
                         previewFailed = true
+                        activeSources = emptyList()
+                        playingIndex = -1
                         created.stop()
+                        Log.w(
+                            HOME_LIVE_PREVIEW_LOG_TAG,
+                            "preview error streamId=${previewStreamId.orEmpty()} name=${error.errorCodeName}",
+                        )
+                    }
+
+                    override fun onRenderedFirstFrame() {
+                        if (created.currentMediaItem?.mediaId != previewStreamId) return
+                        previewRendered = true
+                        Log.i(
+                            HOME_LIVE_PREVIEW_LOG_TAG,
+                            "preview first frame streamId=${previewStreamId.orEmpty()}",
+                        )
                     }
                 })
                 previewPlayer = created
             }
-        player.setMediaItem(MediaItem.fromUri(sources.first()))
+        val mediaId = item.id.toString()
+        previewStreamId = mediaId
+        activeSources = sources
+        playingIndex = index
+        // Let the focused tile attach its render surface before playback starts. Starting the
+        // stream surface-less and attaching a frame later is what let a late surface hand-off
+        // leave the tile decoding audio into nothing.
+        withFrameNanos { }
+        withFrameNanos { }
+        player.setMediaItem(
+            MediaItem.Builder()
+                .setUri(sources.first())
+                .setMediaId(mediaId)
+                .build(),
+        )
         player.prepare()
         player.playWhenReady = true
-        activeSources = sources
-        playingIndex = requestedIndex
+        Log.i(HOME_LIVE_PREVIEW_LOG_TAG, "preview start streamId=${item.id} candidates=${sources.size}")
+        // A silent provider stall must never leave a focused tile black forever: the tile falls
+        // back to the channel logo when the first frame does not arrive in time.
+        launch {
+            delay(HOME_LIVE_PREVIEW_FIRST_FRAME_TIMEOUT_MS)
+            if (!previewRendered && requestedIndex == index) {
+                previewFailed = true
+                activeSources = emptyList()
+                playingIndex = -1
+                player.stop()
+                Log.w(
+                    HOME_LIVE_PREVIEW_LOG_TAG,
+                    "preview first frame timeout streamId=${item.id} after=${HOME_LIVE_PREVIEW_FIRST_FRAME_TIMEOUT_MS}ms",
+                )
+            }
+        }
     }
 
     Column {
@@ -4734,6 +4785,8 @@ private fun HomeLivePreviewSection(
 }
 
 private const val HOME_LIVE_PREVIEW_SETTLE_MS = 650L
+private const val HOME_LIVE_PREVIEW_FIRST_FRAME_TIMEOUT_MS = 6_000L
+private const val HOME_LIVE_PREVIEW_LOG_TAG = "HulkLivePreview"
 
 /**
  * Continue Watching keeps the real HistoryEntry identity, saved time, played fraction, open
