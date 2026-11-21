@@ -2158,15 +2158,7 @@ private suspend fun boundedSmartSearch(
     // A bare shelf request («قنوات», «مسلسلات») has no searchable keyword; it browses that shelf
     // by the accepted rating/freshness order instead of matching the literal type word.
     val browseOnly = intent != null && intent.keywords.isEmpty() && intentTypes.isNotEmpty()
-    val variants = buildList {
-        add(query)
-        intent?.keywords?.forEach { keyword ->
-            val normalizedKeyword = normalizeSearchText(keyword)
-            if (normalizedKeyword.length >= SMART_SEARCH_MIN_QUERY_LENGTH && normalizedKeyword != query) {
-                add(normalizedKeyword)
-            }
-        }
-    }.take(MAX_SEARCH_INTENT_VARIANTS)
+    val variants = smartSearchQueryVariants(rawQuery)
 
     val buckets = Array(SEARCH_RANK_COUNT * variants.size) { mutableListOf<ContentItem>() }
     val seen = HashSet<String>()
@@ -2220,6 +2212,26 @@ private suspend fun boundedSmartSearch(
             }
         }
     }
+}
+
+/**
+ * Ordered query expansion shared with the smart-search pipeline. The plain normalized query is
+ * always first so the accepted exact/phonetic ranking stays dominant; recognized intent keywords
+ * are appended behind it, de-duplicated. Unrecognized wording yields exactly one variant.
+ */
+internal fun smartSearchQueryVariants(rawQuery: String): List<String> {
+    val query = normalizeSearchText(rawQuery)
+    if (query.length < SMART_SEARCH_MIN_QUERY_LENGTH) return emptyList()
+    val intent = parseLocalSearchIntent(rawQuery)
+    return buildList {
+        add(query)
+        intent?.keywords?.forEach { keyword ->
+            val normalizedKeyword = normalizeSearchText(keyword)
+            if (normalizedKeyword.length >= SMART_SEARCH_MIN_QUERY_LENGTH && normalizedKeyword != query) {
+                add(normalizedKeyword)
+            }
+        }
+    }.take(MAX_SEARCH_INTENT_VARIANTS)
 }
 
 private fun SmartSearchIndexEntry.smartSearchRankOrNull(
