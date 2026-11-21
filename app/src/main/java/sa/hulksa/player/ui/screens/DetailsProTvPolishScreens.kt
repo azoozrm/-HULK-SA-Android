@@ -686,6 +686,7 @@ private fun MovieDetailsProTvPolished(
                     releaseYearLabel = details?.releaseDate,
                     horizontalPaddingDp = (metrics.horizontalPaddingDp + 90),
                     isTv = true,
+                    trailerUrl = details?.trailerUrl,
                 )
             }
             MovieDetailsTab.RELATED -> item(key = "movie_tv_polished_related_tab") {
@@ -1592,6 +1593,7 @@ private fun SeriesDetailsProTvPolished(
                     ratingLabel = detailsTvRating(series.rating),
                     horizontalPaddingDp = (metrics.horizontalPaddingDp + 90),
                     isTv = true,
+                    trailerUrl = details?.trailerUrl,
                 )
             }
 

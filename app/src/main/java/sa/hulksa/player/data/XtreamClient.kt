@@ -629,6 +629,12 @@ open class XtreamClient(
             ?: info.optNullableString("original_language_iso_639_1")
             ?: info.optNullableString("original_language_code")
             ?: info.optNullableString("original_language_name"),
+        trailerUrl = normalizeTrailerUrl(
+            info.optNullableString("youtube_trailer")
+                ?: info.optNullableString("trailer")
+                ?: info.optNullableString("trailer_url")
+                ?: info.optNullableString("youtube_trailer_url"),
+        ),
     )
 
     private fun JSONObject.optNullableString(key: String): String? = xtreamNullableString(key)

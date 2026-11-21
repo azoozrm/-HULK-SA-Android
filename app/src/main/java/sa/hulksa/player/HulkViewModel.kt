@@ -1493,6 +1493,18 @@ class HulkViewModel internal constructor(
         }
     }
 
+    /**
+     * Silent Home wall sources for a live channel. Built from the same session that owns full
+     * playback, so a preview never invents a URL shape and stops working with that session.
+     */
+    fun livePreviewCandidates(item: ContentItem): List<String> {
+        if (item.type != ContentType.LIVE) return emptyList()
+        val activeSession = session ?: return emptyList()
+        return runCatching { repository.playback(activeSession, item).candidates }
+            .getOrDefault(emptyList())
+            .filter(String::isNotBlank)
+    }
+
     fun open(item: ContentItem) {
         val activeSession = session ?: return
         when (item.type) {

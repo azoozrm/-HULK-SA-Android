@@ -326,7 +326,10 @@ fun HulkApp(
         if (state.screen != HulkScreen.LOGIN) viewModel.cancelPairing()
     }
 
-    CompositionLocalProvider(LocalAdaptiveUi provides adaptiveUi) {
+    CompositionLocalProvider(
+        LocalAdaptiveUi provides adaptiveUi,
+        LocalLivePreviewSourceResolver provides viewModel::livePreviewCandidates,
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

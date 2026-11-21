@@ -226,9 +226,11 @@ internal fun DetailsInfoGrid(
     horizontalPaddingDp: Int,
     isTv: Boolean,
     modifier: Modifier = Modifier,
+    trailerUrl: String? = null,
 ) {
     val colors = LocalHulkColors.current
-    if (cells.isEmpty()) {
+    val trailer = trailerUrl?.trim()?.takeIf(String::isNotBlank)
+    if (cells.isEmpty() && trailer == null) {
         MovieDetailsEmptyTabMessage(emptyMessage, isTv, modifier)
         return
     }
@@ -238,6 +240,20 @@ internal fun DetailsInfoGrid(
             .padding(horizontal = horizontalPaddingDp.dp)
             .padding(top = if (isTv) 8.dp else 12.dp, bottom = if (isTv) 18.dp else 22.dp),
     ) {
+        if (trailer != null) {
+            val context = LocalContext.current
+            val trailerRequester = remember(trailer) { FocusRequester() }
+            FocusButton(
+                text = "▶ مشاهدة التريلر",
+                onClick = { launchTrailer(context, trailer) },
+                compact = true,
+                textSizeSp = if (isTv) 14 else 12,
+                modifier = Modifier
+                    .focusRequester(trailerRequester)
+                    .heightIn(min = if (isTv) 46.dp else 40.dp),
+            )
+            Spacer(Modifier.height(if (isTv) 14.dp else 10.dp))
+        }
         cells.chunked(3).forEachIndexed { rowIndex, row ->
             if (rowIndex > 0) {
                 Box(
@@ -324,6 +340,7 @@ internal fun MovieDetailsInfoGrid(
     horizontalPaddingDp: Int,
     isTv: Boolean,
     modifier: Modifier = Modifier,
+    trailerUrl: String? = null,
 ) {
     val year = item.year?.trim()?.takeIf(String::isNotBlank) ?: releaseYearLabel?.trim()?.takeIf(String::isNotBlank)
     val cells = listOfNotNull(
@@ -342,6 +359,7 @@ internal fun MovieDetailsInfoGrid(
         horizontalPaddingDp = horizontalPaddingDp,
         isTv = isTv,
         modifier = modifier,
+        trailerUrl = trailerUrl,
     )
 }
 

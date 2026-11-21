@@ -382,6 +382,7 @@ internal fun SeriesDetailsInfoGrid(
     horizontalPaddingDp: Int,
     isTv: Boolean,
     modifier: Modifier = Modifier,
+    trailerUrl: String? = null,
 ) {
     val cells = listOfNotNull(
         series.name.trim().takeIf(String::isNotBlank)?.let { DetailsInfoCell("اسم المسلسل", it) },
@@ -400,6 +401,7 @@ internal fun SeriesDetailsInfoGrid(
         horizontalPaddingDp = horizontalPaddingDp,
         isTv = isTv,
         modifier = modifier,
+        trailerUrl = trailerUrl,
     )
 }
 

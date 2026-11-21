@@ -530,6 +530,7 @@ fun MovieDetailsProScreen(
                     releaseYearLabel = details?.releaseDate,
                     horizontalPaddingDp = metrics.horizontalPaddingDp,
                     isTv = isTv,
+                    trailerUrl = details?.trailerUrl,
                 )
             }
             MovieDetailsTab.RELATED -> item(key = "movie_related") {
@@ -1151,6 +1152,7 @@ fun SeriesDetailsProScreen(
                         ratingLabel = detailsProRatingLabel(series.rating),
                         horizontalPaddingDp = seriesHorizontalPaddingDp,
                         isTv = false,
+                        trailerUrl = details?.trailerUrl,
                     )
                 }
 

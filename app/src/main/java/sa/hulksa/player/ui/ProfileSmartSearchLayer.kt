@@ -2150,32 +2150,60 @@ private suspend fun boundedSmartSearch(
 ): List<ContentItem> {
     val query = normalizeSearchText(rawQuery)
     if (query.length < SMART_SEARCH_MIN_QUERY_LENGTH) return emptyList()
-    val queryTokens = query.split(' ').filter(String::isNotBlank)
-    val queryHasArabic = query.any(::isArabicSearchChar)
-    val queryHasLatin = query.any(::isLatinSearchChar)
-    val queryPhoneticWords = phoneticSearchWordsNormalized(query)
-    val queryPhoneticPhrase = queryPhoneticWords.joinToString(" ")
+    // Local Arabic intent: type words narrow the requested shelf and synonyms give the phonetic
+    // index a real keyword to rank («ابي فلم اكشن» -> movies + اكشن/action). Unknown wording has
+    // no intent, so the accepted plain-query ranking is untouched.
+    val intent = parseLocalSearchIntent(rawQuery)
+    val intentTypes = intent?.types.orEmpty()
+    // A bare shelf request («قنوات», «مسلسلات») has no searchable keyword; it browses that shelf
+    // by the accepted rating/freshness order instead of matching the literal type word.
+    val browseOnly = intent != null && intent.keywords.isEmpty() && intentTypes.isNotEmpty()
+    val variants = buildList {
+        add(query)
+        intent?.keywords?.forEach { keyword ->
+            val normalizedKeyword = normalizeSearchText(keyword)
+            if (normalizedKeyword.length >= SMART_SEARCH_MIN_QUERY_LENGTH && normalizedKeyword != query) {
+                add(normalizedKeyword)
+            }
+        }
+    }.take(MAX_SEARCH_INTENT_VARIANTS)
 
-    val buckets = Array(SEARCH_RANK_COUNT) { mutableListOf<ContentItem>() }
+    val buckets = Array(SEARCH_RANK_COUNT * variants.size) { mutableListOf<ContentItem>() }
     val seen = HashSet<String>()
     var scanned = 0
 
-    for (entry in index.entries) {
-        if ((scanned++ and SEARCH_CANCELLATION_MASK) == 0) currentCoroutineContext().ensureActive()
-        val item = entry.item
-        if (!filter.accepts(item.type)) continue
-        val rank = entry.smartSearchRankOrNull(
-            normalizedQuery = query,
-            queryTokens = queryTokens,
-            queryHasArabic = queryHasArabic,
-            queryHasLatin = queryHasLatin,
-            queryPhoneticWords = queryPhoneticWords,
-            queryPhoneticPhrase = queryPhoneticPhrase,
-        ) ?: continue
-        val key = "${item.type}:${item.id}"
-        if (!seen.add(key)) continue
-        val bucket = buckets[rank]
-        if (bucket.size < MAX_RESULTS_PER_RANK) bucket += item
+    variants.forEachIndexed { variantIndex, variant ->
+        val variantTokens = variant.split(' ').filter(String::isNotBlank)
+        val variantHasArabic = variant.any(::isArabicSearchChar)
+        val variantHasLatin = variant.any(::isLatinSearchChar)
+        val variantPhoneticWords = phoneticSearchWordsNormalized(variant)
+        val variantPhoneticPhrase = variantPhoneticWords.joinToString(" ")
+        for (entry in index.entries) {
+            if ((scanned++ and SEARCH_CANCELLATION_MASK) == 0) currentCoroutineContext().ensureActive()
+            val item = entry.item
+            if (!filter.accepts(item.type)) continue
+            if (intentTypes.isNotEmpty() && item.type !in intentTypes) continue
+            val rank = if (browseOnly) {
+                8
+            } else {
+                entry.smartSearchRankOrNull(
+                    normalizedQuery = variant,
+                    queryTokens = variantTokens,
+                    queryHasArabic = variantHasArabic,
+                    queryHasLatin = variantHasLatin,
+                    queryPhoneticWords = variantPhoneticWords,
+                    queryPhoneticPhrase = variantPhoneticPhrase,
+                ) ?: continue
+            }
+            // Exact plain-query hits stay ahead of every keyword expansion; later variants only
+            // append titles the primary query did not already surface.
+            val bucketIndex = variantIndex * SEARCH_RANK_COUNT + rank
+            if (bucketIndex >= buckets.size) continue
+            val key = "${item.type}:${item.id}"
+            if (!seen.add(key)) continue
+            val bucket = buckets[bucketIndex]
+            if (bucket.size < MAX_RESULTS_PER_RANK) bucket += item
+        }
     }
 
     val withinRank = compareByDescending<ContentItem> { it.rating?.toDoubleOrNull() ?: 0.0 }
@@ -2411,6 +2439,7 @@ private const val SEARCH_HEADER_GAP_DP = 11
 private const val SEARCH_CANCELLATION_MASK = 63
 private const val SEARCH_RANK_COUNT = 11
 private const val MAX_RESULTS_PER_RANK = 48
+private const val MAX_SEARCH_INTENT_VARIANTS = 4
 private const val MAX_SEARCH_RESULTS = 120
 
 /**

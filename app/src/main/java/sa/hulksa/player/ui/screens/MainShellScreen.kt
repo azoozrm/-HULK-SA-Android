@@ -219,6 +219,16 @@ import sa.hulksa.player.data.GrowthDestination
 import sa.hulksa.player.data.RenewalBannerContent
 import sa.hulksa.player.data.evaluateRenewalBanner
 import sa.hulksa.player.data.link
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import sa.hulksa.player.playback.HulkPlayerFactory
+import sa.hulksa.player.playback.PlayerAudioOutputMode
+import sa.hulksa.player.ui.LocalLivePreviewSourceResolver
 import sa.hulksa.player.data.resolveGrowthAction
 import sa.hulksa.player.model.CapabilityFinding
 import sa.hulksa.player.model.CapabilityStatus
@@ -2502,7 +2512,7 @@ private fun CinemaHomeScreen(
             item(key = "last-live") { HomeSectionPadding(isTv) { HomeLastChannelSection("last-live", lastLiveRow, lastLive, isTv, navigationMemory, onOpenHistory, homeModelIsCurrent, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("last-live"), rowFocusTarget("last-live")) } }
         }
         if (suggestedLive.isNotEmpty()) {
-            item(key = "popular-live") { HomeSectionPadding(isTv) { HomeBoxedSection("قنوات مقترحة لك", "popular-live", popularLiveRow, suggestedLive, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("popular-live"), rowFocusTarget("popular-live")) } }
+            item(key = "popular-live") { HomeSectionPadding(isTv) { HomeLivePreviewSection("جدار البث المباشر", "popular-live", popularLiveRow, suggestedLive, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("popular-live"), rowFocusTarget("popular-live")) } }
         }
     }
 }
@@ -4479,6 +4489,251 @@ private fun HomeBoxedSection(
         }
     }
 }
+
+/**
+ * Home Live Preview Wall: the existing personalized-live row, upgraded from logos to a silent
+ * single-stream preview. Focus owns playback (one shared muted player, 650 ms settle delay),
+ * losing focus or opening a channel stops it immediately so the provider connection is never
+ * left decoding behind the full-screen player. Restore/focus semantics are identical to the
+ * accepted boxed row so Remembered-position and rail handoff keep working unchanged.
+ */
+@Composable
+private fun HomeLivePreviewSection(
+    title: String,
+    rowKey: String,
+    rowIndex: Int,
+    channels: List<ContentItem>,
+    isTv: Boolean,
+    navigationMemory: NavigationMemoryStore,
+    favorites: CatalogFavoriteSnapshot,
+    onOpen: (ContentItem) -> Unit,
+    onToggleFavorite: (ContentItem) -> Unit,
+    homeModelIsCurrent: Boolean,
+    homeModelSettled: Boolean,
+    railFocusRevision: Long,
+    homeReturnRailBaseline: Long,
+    homeRestoreOwner: HomeFocusRestoreOwner,
+    firstItemFocusRequester: FocusRequester? = null,
+    rowFocusTarget: HomeRowFocusTarget? = null,
+) {
+    val colors = LocalHulkColors.current
+    val adaptiveUi = LocalAdaptiveUi.current
+    val cardWidth = remember(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
+        homeLiveCardWidth(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp)
+    }
+    val wallItems = remember(channels) { homeLivePreviewChannels(channels) }
+    val remembered = navigationMemory.position(MainDestination.HOME)
+    val currentRailFocusRevision by rememberUpdatedState(railFocusRevision)
+    val itemKeys = remember(wallItems) { wallItems.map { "${it.type}:${it.id}" } }
+    val restoredIndex = remember(
+        remembered.rowKey,
+        remembered.itemKey,
+        remembered.itemIndex,
+        itemKeys,
+        homeModelSettled,
+    ) {
+        resolveHomeRowRestoreIndex(
+            remembered = remembered,
+            rowKey = rowKey,
+            itemKeys = itemKeys,
+            allowIndexFallback = homeModelSettled,
+        )
+    }
+    val targetIndex = restoredIndex ?: 0
+    val rowState = rememberLazyListState(initialFirstVisibleItemIndex = targetIndex)
+    val targetRequester = remember { FocusRequester() }
+    val rowSaveFocusRequester = remember { FocusRequester() }
+    var firstCardFocused by remember { mutableStateOf(false) }
+    var restoredTargetKey by remember { mutableStateOf<String?>(null) }
+    SideEffect {
+        val target = rowFocusTarget ?: return@SideEffect
+        val firstRequester = firstItemFocusRequester ?: return@SideEffect
+        target.attach {
+            focusHomeRowFirstCard(
+                firstCardVisible = {
+                    !homeRowFirstCardNeedsReveal(rowState.layoutInfo.visibleItemsInfo.map { it.index })
+                },
+                revealFirstCard = { rowState.scrollToItem(0) },
+                awaitFirstCard = {
+                    snapshotFlow { rowState.layoutInfo.visibleItemsInfo.any { it.index == 0 } }
+                        .first { it }
+                },
+                requestFocus = { firstRequester.requestFocus() },
+                awaitFocused = { snapshotFlow { firstCardFocused }.first { it } },
+            )
+        }
+    }
+    DisposableEffect(rowFocusTarget) {
+        onDispose { rowFocusTarget?.detach() }
+    }
+    LaunchedEffect(
+        wallItems,
+        remembered.rowKey,
+        remembered.itemKey,
+        remembered.itemIndex,
+        homeModelIsCurrent,
+        homeModelSettled,
+    ) {
+        if (!homeModelIsCurrent) return@LaunchedEffect
+        fun restoreNoLongerOwned(): Boolean =
+            !homeRestoreOwner.canRestoreRow(
+                remembered = remembered,
+                current = navigationMemory.position(MainDestination.HOME),
+                railFocusBaseline = homeReturnRailBaseline,
+                currentRailFocusRevision = currentRailFocusRevision,
+            )
+        if (restoreNoLongerOwned()) return@LaunchedEffect
+        val restoreIndex = resolveHomeRowRestoreIndex(
+            remembered = remembered,
+            rowKey = rowKey,
+            itemKeys = itemKeys,
+            allowIndexFallback = homeModelSettled,
+        ) ?: return@LaunchedEffect
+        val item = wallItems.getOrNull(restoreIndex) ?: return@LaunchedEffect
+        val itemKey = "${item.type}:${item.id}"
+        if (restoredTargetKey == itemKey) return@LaunchedEffect
+        val focused = focusHomeRowCard(
+            listState = rowState,
+            targetIndex = restoreIndex,
+            targetKey = itemKey,
+            isFocusOwnershipLost = ::restoreNoLongerOwned,
+            requestFocus = {
+                val restoreRequester = if (restoreIndex == 0) {
+                    firstItemFocusRequester ?: targetRequester
+                } else {
+                    targetRequester
+                }
+                runCatching { restoreRequester.requestFocus() }.getOrDefault(false)
+            },
+        )
+        if (focused) {
+            restoredTargetKey = itemKey
+            navigationMemory.save(MainDestination.HOME, itemKey, restoreIndex, rowKey, rowIndex)
+            homeRestoreOwner.onRestored()
+        }
+    }
+
+    val context = LocalContext.current
+    val resolver = LocalLivePreviewSourceResolver.current
+    val metered = rememberMeteredNetworkState()
+    val previewAllowed = remember(isTv, metered) { homeLivePreviewAllowed(isTv, metered) }
+    var previewPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
+    var requestedIndex by remember { mutableIntStateOf(-1) }
+    var playingIndex by remember { mutableIntStateOf(-1) }
+    var activeSources by remember { mutableStateOf<List<String>>(emptyList()) }
+    var previewFailed by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            previewPlayer?.release()
+            previewPlayer = null
+        }
+    }
+    // A Home that leaves the foreground must not keep decoding or hold a provider connection.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, previewPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> previewPlayer?.pause()
+                Lifecycle.Event.ON_START -> if (requestedIndex >= 0) previewPlayer?.play()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(requestedIndex, previewAllowed, wallItems) {
+        previewPlayer?.stop()
+        playingIndex = -1
+        activeSources = emptyList()
+        previewFailed = false
+        if (!previewAllowed || requestedIndex < 0) return@LaunchedEffect
+        val item = wallItems.getOrNull(requestedIndex) ?: return@LaunchedEffect
+        delay(HOME_LIVE_PREVIEW_SETTLE_MS)
+        val sources = resolver(item)
+        if (sources.isEmpty()) return@LaunchedEffect
+        val player = previewPlayer ?: HulkPlayerFactory(context)
+            .create(PlayerAudioOutputMode.NORMAL, handleAudioFocus = false)
+            .also { created ->
+                created.volume = 0f
+                created.addListener(object : Player.Listener {
+                    // A failing preview must fall back to the channel logo, never a black tile or
+                    // a retry loop against the provider.
+                    override fun onPlayerError(error: PlaybackException) {
+                        previewFailed = true
+                        created.stop()
+                    }
+                })
+                previewPlayer = created
+            }
+        player.setMediaItem(MediaItem.fromUri(sources.first()))
+        player.prepare()
+        player.playWhenReady = true
+        activeSources = sources
+        playingIndex = requestedIndex
+    }
+
+    Column {
+        HomeSectionHeadingText(title, isTv)
+        Spacer(Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Text(
+                text = if (previewAllowed) "عاين القناة قبل ما تفتحها — معاينة صامتة" else "المعاينة متوقفة على بيانات الجوال",
+                color = colors.textMuted,
+                fontSize = if (isTv) 11.sp else 9.sp,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        LazyRow(
+            state = rowState,
+            modifier = Modifier
+                .testTag("home-row-$rowKey")
+                .saveFocusedChildOnExit(rowSaveFocusRequester),
+            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
+        ) {
+            itemsIndexed(wallItems, key = { _, item -> "${item.type}:${item.id}" }) { index, item ->
+                val itemKey = "${item.type}:${item.id}"
+                val restore = index == restoredIndex
+                val itemModifier = if (index == 0 && firstItemFocusRequester != null) {
+                    Modifier.focusRequester(firstItemFocusRequester)
+                } else {
+                    Modifier.restoreFocus(restore, targetRequester)
+                }
+                LivePreviewWallCard(
+                    item = item,
+                    width = cardWidth,
+                    isFavorite = favorites.contains(item),
+                    player = previewPlayer,
+                    active = index == playingIndex,
+                    hasSources = activeSources.isNotEmpty() && !previewFailed,
+                    onFocus = {
+                        firstCardFocused = index == 0
+                        requestedIndex = index
+                        navigationMemory.save(MainDestination.HOME, itemKey, index, rowKey, rowIndex)
+                        homeRestoreOwner.onContentFocused(
+                            navigationMemory.position(MainDestination.HOME),
+                        )
+                    },
+                    onFocusLost = {
+                        if (requestedIndex == index) requestedIndex = -1
+                    },
+                    onClick = {
+                        previewPlayer?.stop()
+                        playingIndex = -1
+                        onOpen(item)
+                    },
+                    onToggleFavorite = { onToggleFavorite(item) },
+                    modifier = itemModifier,
+                )
+            }
+        }
+    }
+}
+
+private const val HOME_LIVE_PREVIEW_SETTLE_MS = 650L
 
 /**
  * Continue Watching keeps the real HistoryEntry identity, saved time, played fraction, open

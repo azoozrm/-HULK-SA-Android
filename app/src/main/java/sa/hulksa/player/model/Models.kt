@@ -187,6 +187,8 @@ data class ContentDetails(
      * values are intentionally not used because they may describe a dub or production country.
      */
     val originalLanguage: String? = null,
+    /** Provider-supplied trailer link, already normalized. Null means the provider had none. */
+    val trailerUrl: String? = null,
 )
 
 data class SeriesBundle(
