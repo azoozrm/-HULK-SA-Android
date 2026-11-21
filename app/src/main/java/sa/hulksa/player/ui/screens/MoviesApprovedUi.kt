@@ -227,6 +227,7 @@ internal fun DetailsInfoGrid(
     isTv: Boolean,
     modifier: Modifier = Modifier,
     trailerUrl: String? = null,
+    trailerFocusRequester: FocusRequester? = null,
 ) {
     val colors = LocalHulkColors.current
     val trailer = trailerUrl?.trim()?.takeIf(String::isNotBlank)
@@ -234,6 +235,7 @@ internal fun DetailsInfoGrid(
         MovieDetailsEmptyTabMessage(emptyMessage, isTv, modifier)
         return
     }
+    val trailerRequester = trailerFocusRequester ?: remember(trailer) { FocusRequester() }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -242,7 +244,6 @@ internal fun DetailsInfoGrid(
     ) {
         if (trailer != null) {
             val context = LocalContext.current
-            val trailerRequester = remember(trailer) { FocusRequester() }
             FocusButton(
                 text = "▶ مشاهدة التريلر",
                 onClick = { launchTrailer(context, trailer) },
@@ -341,6 +342,7 @@ internal fun MovieDetailsInfoGrid(
     isTv: Boolean,
     modifier: Modifier = Modifier,
     trailerUrl: String? = null,
+    trailerFocusRequester: FocusRequester? = null,
 ) {
     val year = item.year?.trim()?.takeIf(String::isNotBlank) ?: releaseYearLabel?.trim()?.takeIf(String::isNotBlank)
     val cells = listOfNotNull(
@@ -360,6 +362,7 @@ internal fun MovieDetailsInfoGrid(
         isTv = isTv,
         modifier = modifier,
         trailerUrl = trailerUrl,
+        trailerFocusRequester = trailerFocusRequester,
     )
 }
 

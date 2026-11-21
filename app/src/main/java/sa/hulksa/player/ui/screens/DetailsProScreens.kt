@@ -179,6 +179,9 @@ fun MovieDetailsProScreen(
     val favoriteRequester = remember(item.id) { FocusRequester() }
     val downloadRequester = remember(item.id) { FocusRequester() }
     val tabRequesters = remember(item.id) { MovieDetailsTab.entries.associateWith { FocusRequester() } }
+    // One deterministic DOWN target for the Information tab: the provider trailer, when present.
+    val trailerRequester = remember(item.id) { FocusRequester() }
+    val infoDownRequester = trailerRequester.takeIf { !details?.trailerUrl.isNullOrBlank() }
     var selectedTab by rememberSaveable(item.id) { mutableStateOf(MovieDetailsTab.STORY) }
     val relatedKeys = relatedItems.map { "${it.type}:${it.id}" }
     val relatedRequesters = remember(relatedKeys) { List(relatedItems.size) { FocusRequester() } }
@@ -496,7 +499,11 @@ fun MovieDetailsProScreen(
                     onSelect = selectTab,
                     requesters = tabRequesters,
                     upTarget = if (errorMessage != null) detailsErrorRetryRequester else heroReturnRequester,
-                    downTargets = mapOf(MovieDetailsTab.RELATED to relatedRequesters.firstOrNull()),
+                    downTargets = mapOf(
+                        MovieDetailsTab.INFORMATION to infoDownRequester
+                            .takeIf { selectedTab == MovieDetailsTab.INFORMATION },
+                        MovieDetailsTab.RELATED to relatedRequesters.firstOrNull(),
+                    ),
                     isTv = isTv,
                     modifier = Modifier.padding(vertical = 4.dp),
                     onSelectedTabScrollKey = handleSelectedTabScrollKey,
@@ -531,6 +538,7 @@ fun MovieDetailsProScreen(
                     horizontalPaddingDp = metrics.horizontalPaddingDp,
                     isTv = isTv,
                     trailerUrl = details?.trailerUrl,
+                    trailerFocusRequester = trailerRequester,
                 )
             }
             MovieDetailsTab.RELATED -> item(key = "movie_related") {
@@ -710,6 +718,8 @@ fun SeriesDetailsProScreen(
     }
     val relatedKeys = relatedItems.map { "${it.type}:${it.id}" }
     val relatedRequesters = remember(relatedKeys) { List(relatedItems.size) { FocusRequester() } }
+    val seriesTrailerRequester = remember(series.id) { FocusRequester() }
+    val seriesInfoDownRequester = seriesTrailerRequester.takeIf { !details?.trailerUrl.isNullOrBlank() }
     var heroReturnRequester by remember(series.id) { mutableStateOf(playRequester) }
     val selectedSeasonRequester = seasonRequesters[selectedSeason]
         ?: seasons.firstOrNull()?.let(seasonRequesters::get)
@@ -1111,6 +1121,8 @@ fun SeriesDetailsProScreen(
                         upTarget = heroReturnRequester,
                         downTargets = mapOf(
                             SeriesDetailsTab.EPISODES to episodesDownTarget,
+                            SeriesDetailsTab.INFORMATION to seriesInfoDownRequester
+                                .takeIf { selectedTab == SeriesDetailsTab.INFORMATION },
                             SeriesDetailsTab.RELATED to relatedRequesters.firstOrNull(),
                         ),
                         isTv = false,
@@ -1153,6 +1165,7 @@ fun SeriesDetailsProScreen(
                         horizontalPaddingDp = seriesHorizontalPaddingDp,
                         isTv = false,
                         trailerUrl = details?.trailerUrl,
+                        trailerFocusRequester = seriesTrailerRequester,
                     )
                 }
 
