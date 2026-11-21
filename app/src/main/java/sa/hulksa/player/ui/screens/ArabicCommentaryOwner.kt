@@ -95,6 +95,9 @@ internal class ArabicCommentaryOwner(
     private var switchJob: Job? = null
     private var hold: Hold? = null
     private var adjustmentJob: Job? = null
+    private var pendingAdjustSymptom: ArabicCommentarySymptom? = null
+    private var pendingAdjustMs = 0L
+    private var pendingAdjustJob: Job? = null
     private var released = false
     private val workingSourceKeys = mutableMapOf<ArabicCommentaryFeedKey, String>()
 
@@ -388,14 +391,51 @@ internal class ArabicCommentaryOwner(
         }
     }
 
+    /**
+     * Coalesces rapid delay taps into one hold. Five quick taps of a 0.1 s step become one 0.5 s
+     * hold instead of five visible freezes; the total delay is unchanged.
+     */
     fun adjust(symptom: ArabicCommentarySymptom) {
-        if (!ensureAuthenticatedSession() || state.adjusting || state.phase != ArabicCommentaryPhase.ACTIVE) return
+        if (!ensureAuthenticatedSession() || state.adjusting ||
+            state.phase != ArabicCommentaryPhase.ACTIVE
+        ) return
+        if (pendingAdjustSymptom != null && pendingAdjustSymptom != symptom) {
+            flushPendingAdjust()
+        }
+        pendingAdjustSymptom = symptom
+        pendingAdjustMs = (pendingAdjustMs + state.stepMs)
+            .coerceAtMost(ARABIC_COMMENTARY_MAX_SOURCE_DELAY_MS)
+        pendingAdjustJob?.cancel()
+        pendingAdjustJob = scope.launch {
+            delay(ARABIC_COMMENTARY_ADJUST_DEBOUNCE_MS)
+            flushPendingAdjust()
+        }
+    }
+
+    private fun cancelPendingAdjust() {
+        pendingAdjustJob?.cancel()
+        pendingAdjustJob = null
+        pendingAdjustSymptom = null
+        pendingAdjustMs = 0L
+    }
+
+    private fun flushPendingAdjust() {
+        val symptom = pendingAdjustSymptom ?: return
+        val stepMs = pendingAdjustMs
+        pendingAdjustSymptom = null
+        pendingAdjustMs = 0L
+        pendingAdjustJob = null
+        if (stepMs > 0L) applyAdjust(symptom, stepMs)
+    }
+
+    private fun applyAdjust(symptom: ArabicCommentarySymptom, stepMs: Long) {
+        if (state.adjusting || state.phase != ArabicCommentaryPhase.ACTIVE) return
         val commentary = commentaryPlayer ?: return
         if (!videoPlayer.isPlaying || !commentary.isPlaying) {
             state = state.copy(message = "شغل الصورة والتعليق قبل ضبط التزامن")
             return
         }
-        val result = applyArabicCommentaryStep(state.alignment.delays, symptom, state.stepMs)
+        val result = applyArabicCommentaryStep(state.alignment.delays, symptom, stepMs)
         if (result.appliedMs == 0L) {
             state = state.copy(message = "بلغت حد التأخير البالغ 10 ثوان لهذا المصدر")
             return
@@ -429,7 +469,7 @@ internal class ArabicCommentaryOwner(
             try {
                 Log.i(
                     TAG,
-                    "commentary adjust start error=${state.error} symptom=$symptom stepMs=${state.stepMs} " +
+                    "commentary adjust start error=${state.error} symptom=$symptom stepMs=$stepMs " +
                         "source=${result.delayedSource} appliedMs=${result.appliedMs} bufferedAheadMs=$bufferedAheadMs " +
                         "videoState=${videoPlayer.playbackState} videoPlaying=${videoPlayer.isPlaying} " +
                         "commentaryState=${commentary.playbackState} commentaryPlaying=${commentary.isPlaying}",
@@ -545,6 +585,7 @@ internal class ArabicCommentaryOwner(
 
     fun reset() {
         if (!ensureAuthenticatedSession() || state.adjusting || state.phase != ArabicCommentaryPhase.ACTIVE) return
+        cancelPendingAdjust()
         val feed = state.feed ?: return
         val source = state.source ?: return
         val alignment = state.alignment
@@ -569,6 +610,7 @@ internal class ArabicCommentaryOwner(
 
     fun returnToOriginalAudio() {
         if (released) return
+        cancelPendingAdjust()
         stopRecovery(restorePicture = true)
         state = state.copy(
             phase = ArabicCommentaryPhase.INACTIVE,
@@ -627,6 +669,7 @@ internal class ArabicCommentaryOwner(
         if (released || state.phase == ArabicCommentaryPhase.INACTIVE ||
             state.phase == ArabicCommentaryPhase.INTERRUPTED
         ) return
+        cancelPendingAdjust()
         stopRecovery(restorePicture)
         state = state.copy(
             phase = ArabicCommentaryPhase.INTERRUPTED,
@@ -640,6 +683,7 @@ internal class ArabicCommentaryOwner(
     fun release() {
         if (released) return
         released = true
+        cancelPendingAdjust()
         videoPlayer.removeListener(videoListener)
         stopRecovery(restorePicture = false)
     }
@@ -654,6 +698,7 @@ internal class ArabicCommentaryOwner(
 
     private fun releaseAttempt(restorePicture: Boolean) {
         fallback?.endAttempt()
+        cancelPendingAdjust()
         cancelWatchdog()
         val operation = detachAdjustment()
         val player = commentaryPlayer

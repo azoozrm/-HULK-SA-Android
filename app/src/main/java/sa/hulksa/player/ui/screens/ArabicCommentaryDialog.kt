@@ -85,10 +85,12 @@ private enum class CommentaryPage { CONTROL, CHANNELS, SOURCES }
 
 // One studio panel for every page: the window must never resize between source, sync and channel
 // views. TV gets more room; phones stay within the safe drawing area.
-private val CommentaryPanelWidthTv = 780.dp
+private val CommentaryPanelWidthTv = 900.dp
 private val CommentaryPanelWidthPhone = 620.dp
-private val CommentaryPanelHeightTv = 460.dp
-private val CommentaryPanelHeightPhone = 420.dp
+// The studio is a compact overlay: on a 1080p TV at 320 dpi the old 460 dp panel covered ~85% of
+// the screen. 300 dp keeps the picture visible while the content scrolls when needed.
+private val CommentaryPanelHeightTv = 300.dp
+private val CommentaryPanelHeightPhone = 360.dp
 
 @Composable
 internal fun ArabicCommentaryDialog(
@@ -374,26 +376,42 @@ private fun CommentarySyncControls(
 
         if (state.feed == null) CommentarySecondaryText("اختر قناة التعليق اولا")
         if (state.phase == ArabicCommentaryPhase.ACTIVE) {
-            CommentaryAlignmentStatus(state.alignment)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "الخطوة",
+                    text = delayNumber.replace(
+                        arabicCommentaryDelaySummary(
+                            delays = state.alignment.delays,
+                            pictureRetained = state.alignment.needsReadjustment,
+                        ),
+                    ) { match -> "\u2066${match.value}\u2069" },
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.goldBright,
+                    maxLines = 1,
                 )
                 for (step in listOf(ARABIC_COMMENTARY_FINE_STEP_MS, ARABIC_COMMENTARY_COARSE_STEP_MS)) {
                     CommentaryRow(
                         title = arabicCommentaryStepLabel(step),
                         selectedOption = state.stepMs == step,
                         numeric = true,
-                        modifier = Modifier.width(120.dp),
+                        modifier = Modifier.width(64.dp).heightIn(min = 36.dp),
                         onClick = { onStepSelected(step) },
                     )
                 }
+                CommentaryRow(
+                    title = "تصفير",
+                    icon = Icons.Rounded.Replay,
+                    modifier = Modifier.width(86.dp).heightIn(min = 36.dp),
+                    onClick = onReset,
+                )
+            }
+            if (state.alignment.needsReadjustment) {
+                CommentarySecondaryText("اعد ضبط التزامن عند الحاجة")
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -402,21 +420,16 @@ private fun CommentarySyncControls(
                 CommentaryRow(
                     title = "التعليق يسبق الصورة",
                     icon = Icons.Rounded.RecordVoiceOver,
-                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     onClick = { onAdjust(ArabicCommentarySymptom.COMMENTARY_EARLY) },
                 )
                 CommentaryRow(
                     title = "التعليق متاخر عن الصورة",
                     icon = Icons.Rounded.LiveTv,
-                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     onClick = { onAdjust(ArabicCommentarySymptom.COMMENTARY_LATE) },
                 )
             }
-            CommentaryRow(
-                title = "اعادة الضبط",
-                icon = Icons.Rounded.Replay,
-                onClick = onReset,
-            )
         } else {
             if (state.alignment.hasPictureAdjustment) CommentaryAlignmentStatus(state.alignment)
             if (state.canRetry && (state.phase == ArabicCommentaryPhase.ERROR ||

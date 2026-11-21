@@ -20,6 +20,8 @@ internal const val ARABIC_COMMENTARY_FINE_STEP_MS = 100L
 internal const val ARABIC_COMMENTARY_COARSE_STEP_MS = 1_000L
 internal const val ARABIC_COMMENTARY_MAX_SOURCE_DELAY_MS = 10_000L
 internal const val ARABIC_COMMENTARY_MAX_AUTO_SOURCES = 3
+/** Rapid delay taps are coalesced into one hold so the picture does not stutter per tap. */
+internal const val ARABIC_COMMENTARY_ADJUST_DEBOUNCE_MS = 450L
 
 internal enum class ArabicCommentarySymptom {
     /** The Arabic commentary is heard before the matching foreign picture. */
