@@ -370,3 +370,49 @@ class LiveForeignSportsCategoryTest {
         assertNull(decodeLiveForeignSportsLastValid(null))
     }
 }
+
+class BeinSourceGroupMembershipTest {
+    private fun channel(id: Int, name: String, categoryId: String = "442") = ContentItem(
+        id = id,
+        name = name,
+        categoryId = categoryId,
+        type = ContentType.LIVE,
+        posterUrl = null,
+        rating = null,
+        year = null,
+        containerExtension = null,
+    )
+
+    @Test
+    fun `measured BEIN source group is bundled and matches both duplicate stream ids`() {
+        val grouped = listOf(
+            "8K: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            "BE: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            "BE: beIN 2 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            "BE: SOLO SPORT ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            "SS: beIN 1 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            "SS: beIN 2 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            "SA: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            "NM: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            "NM: SPORT 1 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            "NM: SPORT 2 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            "NM: SPORT 3 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+        )
+        assertTrue(BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES.containsAll(grouped))
+        // Provider section headers are not playable channels and must never be aliases.
+        assertTrue(BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES.none { it.trimStart().startsWith("#") })
+
+        val catalog = Catalog(
+            categories = emptyList(),
+            items = listOf(
+                channel(285718, "8K: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)"),
+                channel(710319, "BE: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)"),
+                channel(365961, "BE: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)"),
+                channel(716099, "BE: SOLO SPORT ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)"),
+                channel(999, "AR: MBC 2", categoryId = "1"),
+            ),
+        )
+        val resolved = resolveLiveForeignSportsCategory(BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES, catalog)
+        assertEquals(listOf(285718, 710319, 365961, 716099), resolved?.channelIds)
+    }
+}
