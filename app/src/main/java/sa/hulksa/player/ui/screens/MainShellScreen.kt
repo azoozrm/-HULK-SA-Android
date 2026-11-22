@@ -757,6 +757,7 @@ internal data class HomeContentSnapshot(
 /** Stable LazyColumn content-row order used by Continue Watching's post-removal handoff. */
 private val HOME_CONTENT_ROW_ORDER = listOf(
     "continue",
+    "favorite-live",
     "downloads",
     "because-watched",
     "recommended",
@@ -764,7 +765,6 @@ private val HOME_CONTENT_ROW_ORDER = listOf(
     "recent-series",
     "top-movies",
     "top-series",
-    "last-live",
     "popular-live",
 )
 
@@ -1986,17 +1986,24 @@ private fun CinemaHomeScreen(
     val series = homeContent.series
     val live = homeContent.live
     val continueWatching = homeContent.continueWatching
-    val lastLive = homeContent.lastLive
     val smartRecommendationsEnabled = state.operations.features.smartRecommendationsEnabled
     val becauseYouWatched = if (smartRecommendationsEnabled) homeContent.becauseYouWatched else emptyList()
     val suggested = if (smartRecommendationsEnabled) homeContent.suggested else emptyList()
     val personalizedLive = homeContent.personalizedLive
-    val suggestedLive = remember(personalizedLive, lastLive, smartRecommendationsEnabled) {
+    // The customer's own Live favorites own the row that used to show one last channel.
+    val favoriteLive = remember(homeContent.live, favorites) {
+        homeContent.live
+            .asSequence()
+            .filter { favorites.contains(it) }
+            .take(HOME_FAVORITE_LIVE_LIMIT)
+            .toList()
+    }
+    val suggestedLive = remember(personalizedLive, favoriteLive, smartRecommendationsEnabled) {
         if (!smartRecommendationsEnabled) return@remember emptyList()
-        val lastLiveId = lastLive?.streamId
+        val favoriteIds = favoriteLive.mapTo(hashSetOf()) { it.id }
         personalizedLive
             .asSequence()
-            .filterNot { lastLiveId != null && it.id == lastLiveId }
+            .filterNot { it.id in favoriteIds }
             .take(20)
             .toList()
     }
@@ -2181,6 +2188,7 @@ private fun CinemaHomeScreen(
     val messageRow = if (hasHomeMessages) rowCursor++ else -1
     if (homeNoticeCopy != null) rowCursor++
     val continueRow = if (continueWatching.isNotEmpty()) rowCursor++ else -1
+    val favoriteLiveRow = if (favoriteLive.isNotEmpty()) rowCursor++ else -1
     val downloadsRow = if (activeDownloads.isNotEmpty()) rowCursor++ else -1
     val becauseRow = if (becauseYouWatched.isNotEmpty()) rowCursor++ else -1
     val recommendedRow = if (suggested.isNotEmpty()) rowCursor++ else -1
@@ -2188,12 +2196,11 @@ private fun CinemaHomeScreen(
     val seriesRow = if (homeSeries.isNotEmpty()) rowCursor++ else -1
     val topMoviesRow = if (popularMovies.isNotEmpty()) rowCursor++ else -1
     val topSeriesRow = if (popularSeries.isNotEmpty()) rowCursor++ else -1
-    val lastLiveRow = if (lastLive != null) rowCursor++ else -1
     val popularLiveRow = if (suggestedLive.isNotEmpty()) rowCursor++ else -1
     val rowIndexByKey = mapOf(
-        "home-messages" to messageRow, "continue" to continueRow, "downloads" to downloadsRow, "because-watched" to becauseRow,
+        "home-messages" to messageRow, "continue" to continueRow, "favorite-live" to favoriteLiveRow, "downloads" to downloadsRow, "because-watched" to becauseRow,
         "recommended" to recommendedRow, "recent-movies" to moviesRow, "recent-series" to seriesRow, "top-movies" to topMoviesRow,
-        "top-series" to topSeriesRow, "last-live" to lastLiveRow, "popular-live" to popularLiveRow,
+        "top-series" to topSeriesRow, "favorite-live" to favoriteLiveRow, "popular-live" to popularLiveRow,
     )
     val initialRow = rowIndexByKey[remembered.rowKey]?.takeIf { it >= 0 } ?: 0
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialRow)
@@ -2205,7 +2212,7 @@ private fun CinemaHomeScreen(
         if (homeSeries.isNotEmpty()) add("recent-series")
         if (popularMovies.isNotEmpty()) add("top-movies")
         if (popularSeries.isNotEmpty()) add("top-series")
-        if (lastLive != null) add("last-live")
+        if (favoriteLive.isNotEmpty()) add("favorite-live")
         if (suggestedLive.isNotEmpty()) add("popular-live")
     }
     LaunchedEffect(pendingContinueRowFocus?.id, navigationMemory, continueWatching.isEmpty(), availableHomeContentRows) {
@@ -2479,6 +2486,9 @@ private fun CinemaHomeScreen(
                 }
             }
         }
+        if (favoriteLive.isNotEmpty()) {
+            item(key = "favorite-live") { HomeSectionPadding(isTv) { HomeBoxedSection("قنواتك المفضلة", "favorite-live", favoriteLiveRow, favoriteLive, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("favorite-live"), rowFocusTarget("favorite-live")) } }
+        }
         if (activeDownloads.isNotEmpty()) item(key = "downloads") { HomeSectionPadding(isTv) { ActiveDownloadsSection(activeDownloads, isTv, onOpenDownloads, rowFocusRequester("downloads"), rowFocusTarget("downloads"), onContentFocused = { homeRestoreOwner.onContentFocused(null) }) } }
         if (becauseYouWatched.isNotEmpty()) {
             item(key = "because-watched") { HomeSectionPadding(isTv) { HomeBoxedSection("لانك شاهدت", "because-watched", becauseRow, becauseYouWatched, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("because-watched"), rowFocusTarget("because-watched")) } }
@@ -2497,9 +2507,6 @@ private fun CinemaHomeScreen(
         }
         if (popularSeries.isNotEmpty()) {
             item(key = "top-series") { HomeSectionPadding(isTv) { HomeBoxedSection("الاعلى تقييما — مسلسلات", "top-series", topSeriesRow, popularSeries, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("top-series"), rowFocusTarget("top-series")) } }
-        }
-        if (lastLive != null) {
-            item(key = "last-live") { HomeSectionPadding(isTv) { HomeLastChannelSection("last-live", lastLiveRow, lastLive, isTv, navigationMemory, onOpenHistory, homeModelIsCurrent, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("last-live"), rowFocusTarget("last-live")) } }
         }
         if (suggestedLive.isNotEmpty()) {
             item(key = "popular-live") { HomeSectionPadding(isTv) { HomeBoxedSection("قنوات مقترحة لك", "popular-live", popularLiveRow, suggestedLive, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("popular-live"), rowFocusTarget("popular-live")) } }
@@ -4653,88 +4660,7 @@ private fun HomeContinueWatchingSection(
     }
 }
 
-/** Last watched live channel: the same contained-logo live card without VOD metadata or controls. */
-@Composable
-private fun HomeLastChannelSection(
-    rowKey: String,
-    rowIndex: Int,
-    entry: HistoryEntry,
-    isTv: Boolean,
-    navigationMemory: NavigationMemoryStore,
-    onOpen: (HistoryEntry) -> Unit,
-    homeModelIsCurrent: Boolean,
-    railFocusRevision: Long,
-    homeReturnRailBaseline: Long,
-    homeRestoreOwner: HomeFocusRestoreOwner,
-    firstItemFocusRequester: FocusRequester? = null,
-    rowFocusTarget: HomeRowFocusTarget? = null,
-) {
-    val colors = LocalHulkColors.current
-    val adaptiveUi = LocalAdaptiveUi.current
-    val cardWidth = remember(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
-        homeLiveCardWidth(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp)
-    }
-    val remembered = navigationMemory.position(MainDestination.HOME)
-    val currentRailFocusRevision by rememberUpdatedState(railFocusRevision)
-    val ownedRequester = remember { FocusRequester() }
-    val rowRequester = firstItemFocusRequester ?: ownedRequester
-    var firstCardFocused by remember { mutableStateOf(false) }
-    SideEffect {
-        val target = rowFocusTarget ?: return@SideEffect
-        target.attach {
-            focusHomeRowFirstCard(
-                firstCardVisible = { true },
-                revealFirstCard = {},
-                awaitFirstCard = {},
-                requestFocus = { rowRequester.requestFocus() },
-                awaitFocused = { snapshotFlow { firstCardFocused }.first { it } },
-            )
-        }
-    }
-    DisposableEffect(rowFocusTarget) {
-        onDispose { rowFocusTarget?.detach() }
-    }
-    LaunchedEffect(remembered.rowKey, remembered.itemKey, entry.key, homeModelIsCurrent) {
-        if (!homeModelIsCurrent || remembered.rowKey != rowKey) return@LaunchedEffect
-        fun restoreNoLongerOwned(): Boolean =
-            !homeRestoreOwner.canRestoreRow(
-                remembered = remembered,
-                current = navigationMemory.position(MainDestination.HOME),
-                railFocusBaseline = homeReturnRailBaseline,
-                currentRailFocusRevision = currentRailFocusRevision,
-            )
-        if (restoreNoLongerOwned()) return@LaunchedEffect
-        withFrameNanos { }
-        if (restoreNoLongerOwned()) return@LaunchedEffect
-        if (runCatching { rowRequester.requestFocus() }.getOrDefault(false)) {
-            firstCardFocused = true
-            navigationMemory.save(MainDestination.HOME, entry.key, 0, rowKey, rowIndex)
-            homeRestoreOwner.onRestored()
-        }
-    }
-    Column {
-        HomeSectionHeadingText("اخر قناة شاهدتها", isTv)
-        Spacer(Modifier.height(10.dp))
-        Box(Modifier.padding(horizontal = 5.dp, vertical = 7.dp)) {
-            LiveChannelHomeCard(
-                name = entry.title,
-                artworkUrl = entry.posterUrl,
-                isFavorite = false,
-                onClick = { onOpen(entry) },
-                modifier = Modifier
-                    .width(cardWidth)
-                    .focusRequester(rowRequester),
-                onFocused = {
-                    firstCardFocused = true
-                    navigationMemory.save(MainDestination.HOME, entry.key, 0, rowKey, rowIndex)
-                    homeRestoreOwner.onContentFocused(
-                        navigationMemory.position(MainDestination.HOME),
-                    )
-                },
-            )
-        }
-    }
-}
+private const val HOME_FAVORITE_LIVE_LIMIT = 40
 
 private const val HOME_MOBILE_BOXED_CARD_WIDTH_DP = 105f
 private const val HOME_MOBILE_LIVE_CARD_WIDTH_DP = 160f
