@@ -36,7 +36,8 @@ jobs:
       github.event.pull_request.head.ref == 'fix/home-hero-copy-layout-r01' ||
       github.event.pull_request.head.ref == 'fix/search-favorite-rail-focus-r01' ||
       github.event.pull_request.head.ref == 'feat/neo4k-android-rebrand-r01' ||
-      github.event.pull_request.head.ref == 'feature/neo4k-live-foreign-sports-r01') &&
+      github.event.pull_request.head.ref == 'feature/neo4k-live-foreign-sports-r01' ||
+      github.event.pull_request.head.ref == 'feature/home-favorites-live4k-r01') &&
       github.event.pull_request.base.ref == 'phase-3-v0.9.3.0-adaptive-foundation'
     runs-on: ubuntu-latest
     environment: production-signing
