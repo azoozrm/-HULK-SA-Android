@@ -108,9 +108,12 @@ class LiveForeignSportsCategoryTest {
 
     @Test
     fun `bundled list contains the full one-time verified alias set`() {
-        assertEquals(233, BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES.size)
+        assertEquals(244, BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES.size)
         assertEquals("WS TNT Sports 1", BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES.first())
-        assertEquals("PL CANAL EXTRA 07", BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES.last())
+        assertEquals(
+            "NM: SPORT 3 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+            BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES.last(),
+        )
     }
 
     @Test
