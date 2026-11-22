@@ -33,9 +33,12 @@ import sa.hulksa.player.data.AuthenticatedSessionRegistry
 import sa.hulksa.player.data.CatalogSnapshotKey
 import sa.hulksa.player.data.HomeBootstrapKey
 import sa.hulksa.player.data.LiveForeignSportsCategory
+import sa.hulksa.player.data.LiveSports4kCategory
 import sa.hulksa.player.data.VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID
+import sa.hulksa.player.data.VIRTUAL_SPORTS_4K_CATEGORY_ID
 import sa.hulksa.player.data.liveForeignSportsAliasesFor
 import sa.hulksa.player.data.resolveLiveForeignSportsCategory
+import sa.hulksa.player.data.resolveLiveSports4kCategory
 import sa.hulksa.player.data.CatalogPersistBaselines
 import sa.hulksa.player.data.CatalogWriteGate
 import sa.hulksa.player.data.HomeBootstrapSnapshot
@@ -229,6 +232,7 @@ data class HulkUiState(
     val selectedType: ContentType = ContentType.MOVIE,
     val catalogs: Map<ContentType, Catalog> = emptyMap(),
     val liveForeignSports: LiveForeignSportsCategory? = null,
+    val liveSports4k: LiveSports4kCategory? = null,
     val selectedCategoryId: String? = null,
     val searchQuery: String = "",
     val favorites: Set<String> = emptySet(),
@@ -681,6 +685,8 @@ class HulkViewModel internal constructor(
     private var liveForeignSportsResolutionCatalog: Catalog? = null
     private var liveForeignSportsResolutionAliases: List<String>? = null
     private var liveForeignSportsResolution: LiveForeignSportsCategory? = null
+    private var liveSports4kResolutionCatalog: Catalog? = null
+    private var liveSports4kResolution: LiveSports4kCategory? = null
     // Home bootstrap is a small profile-owned first frame read from disk. It never stands in for
     // a complete catalog on Movies/Series/Live, and it is never used for Kids profiles.
     private val homeBootstrapCatalogs = java.util.EnumMap<ContentType, Catalog>(ContentType::class.java)
@@ -743,6 +749,13 @@ class HulkViewModel internal constructor(
             } else {
                 null
             }
+            val live4k = if (type == ContentType.LIVE) {
+                withContext(Dispatchers.Default) {
+                    resolveLiveSports4kCategory(full)
+                }
+            } else {
+                null
+            }
             hulkPerfLog {
                 "catalog type=$type items=${full.items.size} categories=${full.categories.size} " +
                     "loadMs=${(compactStartedNs - startedNs) / 1_000_000} compactMs=" +
@@ -754,6 +767,7 @@ class HulkViewModel internal constructor(
                 homeProfileId = rankingProfileId,
                 liveForeignSports = liveVirtual,
                 liveForeignSportsAliases = liveAliases,
+                liveSports4k = live4k,
             )
         },
         hasLoaded = { type -> freshCatalogTypes.contains(type) },
@@ -793,6 +807,10 @@ class HulkViewModel internal constructor(
                     resolved = resolvedLiveForeignSports,
                 )
             }
+            if (type == ContentType.LIVE) {
+                liveSports4kResolutionCatalog = result.full
+                liveSports4kResolution = result.liveSports4k
+            }
             val rankingProfileId = result.homeProfileId ?: profileStore.activeProfileId()
             // A load that started under another profile may not replace the active profile's Home
             // ranking. The full catalog is still published and revalidated for every screen.
@@ -814,6 +832,11 @@ class HulkViewModel internal constructor(
                         resolvedLiveForeignSports
                     } else {
                         state.liveForeignSports
+                    },
+                    liveSports4k = if (type == ContentType.LIVE) {
+                        result.liveSports4k
+                    } else {
+                        state.liveSports4k
                     },
                     loadingTypes = remaining,
                     catalogFailures = failures,
@@ -1251,14 +1274,17 @@ class HulkViewModel internal constructor(
         return resolved
     }
 
+    private fun resolveLiveSports4kFor(catalog: Catalog?): LiveSports4kCategory? =
+        if (catalog === liveSports4kResolutionCatalog) liveSports4kResolution else null
+
     private fun decorateLiveCatalogForPresentation(catalog: Catalog): Catalog {
         val withoutVirtual = catalog.categories.filterNot {
-            it.id == VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID
+            it.id == VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID || it.id == VIRTUAL_SPORTS_4K_CATEGORY_ID
         }
-        val virtual = resolveLiveForeignSportsFor(catalog)
-        return catalog.copy(
-            categories = if (virtual == null) withoutVirtual else withoutVirtual + virtual.category,
-        )
+        val foreign = resolveLiveForeignSportsFor(catalog)
+        val sports4k = resolveLiveSports4kFor(catalog)
+        val virtual = listOfNotNull(sports4k?.category, foreign?.category)
+        return catalog.copy(categories = withoutVirtual + virtual)
     }
 
     private suspend fun refreshLiveForeignSportsPresentation() {

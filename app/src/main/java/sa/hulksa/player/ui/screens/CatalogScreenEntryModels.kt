@@ -5,7 +5,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import sa.hulksa.player.MainDestination
-import sa.hulksa.player.data.VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID
+import sa.hulksa.player.data.VIRTUAL_LIVE_CATEGORY_ID_PREFIX
 import sa.hulksa.player.hulkPerfLog
 import sa.hulksa.player.model.Catalog
 import sa.hulksa.player.model.ContentItem
@@ -308,7 +308,9 @@ internal fun deriveLiveCatalogProjection(
     val items = input.catalog?.items.orEmpty()
     val query = input.query.trim()
     if (input.categoryId == null && query.isEmpty()) return items
-    val scoped = if (input.categoryId == VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID) {
+    val isVirtualCategory = input.categoryId != null &&
+        input.categoryId.startsWith(VIRTUAL_LIVE_CATEGORY_ID_PREFIX)
+    val scoped = if (isVirtualCategory) {
         liveCategoryItems(
             items = items,
             categoryId = input.categoryId,

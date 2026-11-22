@@ -716,6 +716,7 @@ fun HulkApp(
                                 liveTvProEnabled = state.operations.features.liveTvProEnabled,
                                 liveCatalog = state.catalogs[ContentType.LIVE],
                                 virtualChannelIds = state.liveForeignSports?.channelIds.orEmpty(),
+                                virtualSports4kChannelIds = state.liveSports4k?.channelIds.orEmpty(),
                                 isFavorite = viewModel::isFavorite,
                                 favoriteKeys = state.favorites,
                                 vodItem = vodFavoriteItem,

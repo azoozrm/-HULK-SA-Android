@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import sa.hulksa.player.data.LiveForeignSportsCategory
+import sa.hulksa.player.data.LiveSports4kCategory
 import sa.hulksa.player.model.AuthenticatedSession
 import sa.hulksa.player.model.Catalog
 import sa.hulksa.player.model.ContentType
@@ -19,6 +20,7 @@ internal data class CatalogLoadResult(
     val homeProfileId: String? = null,
     val liveForeignSports: LiveForeignSportsCategory? = null,
     val liveForeignSportsAliases: List<String>? = null,
+    val liveSports4k: LiveSports4kCategory? = null,
 )
 
 /**

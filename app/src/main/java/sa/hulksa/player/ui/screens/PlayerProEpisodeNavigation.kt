@@ -163,6 +163,7 @@ internal fun playerProLiveNavigationSequence(
     favoriteIds: Set<Int>,
     recentIds: List<Int>,
     virtualChannelIds: List<Int> = emptyList(),
+    virtualSports4kChannelIds: List<Int> = emptyList(),
 ): List<ContentItem> {
     if (channels.isEmpty()) return emptyList()
     val byId = channels.associateBy(ContentItem::id)
@@ -213,6 +214,7 @@ fun PlayerProScreen(
     liveTvProEnabled: Boolean,
     liveCatalog: Catalog?,
     virtualChannelIds: List<Int> = emptyList(),
+    virtualSports4kChannelIds: List<Int> = emptyList(),
     isFavorite: (ContentItem) -> Boolean,
     favoriteKeys: Set<String>,
     vodItem: ContentItem? = null,
@@ -663,6 +665,7 @@ fun PlayerProScreen(
             request = request,
             liveCatalog = liveCatalog,
             virtualChannelIds = virtualChannelIds,
+            virtualSports4kChannelIds = virtualSports4kChannelIds,
             isFavorite = isFavorite,
             favoriteKeys = favoriteKeys,
             vodItem = vodItem,

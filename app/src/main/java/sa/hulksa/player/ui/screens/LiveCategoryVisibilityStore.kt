@@ -8,6 +8,7 @@ import sa.hulksa.player.data.AccountProfileStateScope
 import sa.hulksa.player.data.AccountProfileStateStore
 import sa.hulksa.player.data.LegacyProfileStatePolicy
 import sa.hulksa.player.data.VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID
+import sa.hulksa.player.data.VIRTUAL_SPORTS_4K_CATEGORY_ID
 import sa.hulksa.player.model.Category
 
 private const val LIVE_CATEGORY_VISIBILITY_PREFS = "live_category_visibility"
@@ -64,7 +65,32 @@ internal fun orderedLiveServerCategories(
     val ordered = committedOrderIds.distinct().mapNotNull(byId::get)
     val orderedIds = ordered.mapTo(hashSetOf(), Category::id)
     val complete = ordered + serverCategories.filterNot { it.id in orderedIds }
-    return placeFirstTimeLiveForeignSports(complete, committedOrderIds)
+    return placeFirstTimeLiveSports4k(
+        placeFirstTimeLiveForeignSports(complete, committedOrderIds),
+        committedOrderIds,
+    )
+}
+
+/**
+ * First placement for the app-only 4K sports category: a committed placement wins; otherwise it
+ * sits immediately before the foreign-sports category, else before the first sports category.
+ */
+internal fun placeFirstTimeLiveSports4k(
+    categories: List<Category>,
+    committedOrderIds: List<String>,
+): List<Category> {
+    val virtual = categories.firstOrNull { it.id == VIRTUAL_SPORTS_4K_CATEGORY_ID }
+        ?: return categories
+    if (virtual.id in committedOrderIds) return categories
+    val without = categories.filterNot { it.id == VIRTUAL_SPORTS_4K_CATEGORY_ID }
+    val foreignIndex = without.indexOfFirst { it.id == VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID }
+    val firstSportsIndex = without.indexOfFirst { isLiveSportsCategoryName(it.name) }
+    val insertAt = when {
+        foreignIndex >= 0 -> foreignIndex
+        firstSportsIndex >= 0 -> firstSportsIndex
+        else -> without.size
+    }
+    return without.toMutableList().apply { add(insertAt, virtual) }
 }
 
 /**

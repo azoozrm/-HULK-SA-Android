@@ -1,6 +1,6 @@
 package sa.hulksa.player.ui.screens
 
-import sa.hulksa.player.data.VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID
+import sa.hulksa.player.data.VIRTUAL_LIVE_CATEGORY_ID_PREFIX
 import sa.hulksa.player.model.ContentItem
 
 /**
@@ -14,12 +14,12 @@ internal fun liveCategoryItems(
     items: List<ContentItem>,
     categoryId: String?,
     virtualChannelIds: List<Int>,
-): List<ContentItem> = when (categoryId) {
-    VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID -> {
+): List<ContentItem> {
+    if (categoryId != null && categoryId.startsWith(VIRTUAL_LIVE_CATEGORY_ID_PREFIX)) {
         val byId = items.associateBy(ContentItem::id)
-        virtualChannelIds.mapNotNull(byId::get)
+        return virtualChannelIds.mapNotNull(byId::get)
     }
-    else -> items.filter { it.categoryId == categoryId }
+    return items.filter { it.categoryId == categoryId }
 }
 
 /** Category matcher used by the Live projection; virtual membership wins before categoryId. */
@@ -28,7 +28,8 @@ internal fun liveCategoryMatches(
     selectedId: String?,
     virtualChannelIds: List<Int>,
     isFavorite: (ContentItem) -> Boolean,
-): Boolean = when (selectedId) {
-    VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID -> item.id in virtualChannelIds
-    else -> categoryMatches(item, selectedId, isFavorite)
+): Boolean = if (selectedId != null && selectedId.startsWith(VIRTUAL_LIVE_CATEGORY_ID_PREFIX)) {
+    item.id in virtualChannelIds
+} else {
+    categoryMatches(item, selectedId, isFavorite)
 }

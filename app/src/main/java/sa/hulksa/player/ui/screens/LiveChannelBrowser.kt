@@ -68,6 +68,7 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import sa.hulksa.player.data.VIRTUAL_SPORTS_4K_CATEGORY_ID
 import sa.hulksa.player.model.Catalog
 import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.ui.adaptive.HulkInputMode
@@ -142,6 +143,7 @@ internal fun LiveChannelBrowser(
     catalog: Catalog?,
     currentStreamId: Int,
     virtualChannelIds: List<Int> = emptyList(),
+    virtualSports4kChannelIds: List<Int> = emptyList(),
     origin: LiveChannelBrowserOrigin,
     isFavorite: (ContentItem) -> Boolean,
     favoriteKeys: Set<String>,
@@ -265,6 +267,10 @@ internal fun LiveChannelBrowser(
     }
     var searchQuery by remember { mutableStateOf("") }
 
+    val selectedVirtualIds = when (selectedCategory) {
+        VIRTUAL_SPORTS_4K_CATEGORY_ID -> virtualSports4kChannelIds
+        else -> virtualChannelIds
+    }
     val categoryChannels = when (selectedCategory) {
         LIVE_TV_PRO_BROWSER_CONTINUE_CATEGORY -> recentChannels
         LIVE_TV_PRO_BROWSER_FAVORITES_CATEGORY -> catalog?.items.orEmpty().filter { it.id in favoriteIds }
@@ -272,7 +278,7 @@ internal fun LiveChannelBrowser(
         else -> liveCategoryItems(
             items = catalog?.items.orEmpty(),
             categoryId = selectedCategory,
-            virtualChannelIds = virtualChannelIds,
+            virtualChannelIds = selectedVirtualIds,
         )
     }
     val normalizedQuery = searchQuery.trim()
