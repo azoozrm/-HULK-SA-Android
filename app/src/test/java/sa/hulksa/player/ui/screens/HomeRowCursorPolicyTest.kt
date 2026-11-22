@@ -9,4 +9,10 @@ class HomeRowCursorPolicyTest {
         assertEquals(1, homeRowCursorStart(isTv = true))
         assertEquals(1, homeRowCursorStart(isTv = false))
     }
+
+    @Test
+    fun `home content rows start after the hero and the management action`() {
+        assertEquals(2, homeContentRowCursorStart(isTv = true))
+        assertEquals(2, homeContentRowCursorStart(isTv = false))
+    }
 }

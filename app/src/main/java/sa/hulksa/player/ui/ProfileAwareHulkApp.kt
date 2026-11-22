@@ -95,6 +95,7 @@ import sa.hulksa.player.ui.screens.ProfilePinProtectionScreen
 import sa.hulksa.player.ui.screens.ProfilePinUnlockScreen
 import sa.hulksa.player.ui.screens.RequiredUpdateScreen
 import sa.hulksa.player.ui.screens.movieActionHeightDp
+import sa.hulksa.player.ui.screens.removeHomeSectionCustomizationProfileState
 import sa.hulksa.player.ui.screens.removeLiveCategoryVisibilityProfileState
 import sa.hulksa.player.ui.screens.removeMovieCategoryVisibilityProfileState
 import sa.hulksa.player.ui.screens.removeSeriesCategoryVisibilityProfileState
@@ -1230,6 +1231,7 @@ fun ProfileAwareHulkApp(
                                 .removeProfileHistory(expectedAccountId, profileId)
                             context.removeLiveTvProProfileState(expectedAccountId, profileId)
                             context.removeLiveCategoryVisibilityProfileState(expectedAccountId, profileId)
+                            context.removeHomeSectionCustomizationProfileState(expectedAccountId, profileId)
                             context.removeMovieCategoryVisibilityProfileState(expectedAccountId, profileId)
                             context.removeSeriesCategoryVisibilityProfileState(expectedAccountId, profileId)
                             profilePreferencesStore.removeProfilePreferences(
