@@ -60,9 +60,12 @@ class HomeR05WiringContractTest(unittest.TestCase):
         for heading in (
             'HomeSectionHeadingText("التنزيلات الجارية", isTv)',
             "HomeSectionHeadingText(title, isTv)",
-            'HomeSectionHeadingText("اخر قناة شاهدتها", isTv)',
         ):
             self.assertIn(heading, shell)
+        # The single last-channel card is replaced by the customer's Live favorites row.
+        self.assertNotIn('HomeSectionHeadingText("اخر قناة شاهدتها", isTv)', shell)
+        self.assertIn('HomeBoxedSection("قنواتك المفضلة"', shell)
+        self.assertIn('if (favoriteLive.isNotEmpty()) {', shell)
         self.assertIn("Box(Modifier.fillMaxWidth().padding(horizontal = if (isTv) TV_PAGE_GUTTER else 0.dp))", shell)
 
     def test_title_style_preserves_font_and_exact_two_line_slot(self) -> None:

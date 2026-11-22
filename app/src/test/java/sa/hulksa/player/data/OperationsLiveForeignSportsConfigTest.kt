@@ -75,7 +75,7 @@ class OperationsLiveForeignSportsConfigTest {
 
     @Test
     fun `the verified bundled list is complete and contains exact aliases`() {
-        assertEquals(233, BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES.size)
+        assertEquals(244, BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES.size)
         assertTrue("WS TNT Sports 1" in BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES)
         assertTrue(
             "UK: TNT SPORTS 1 ᴴᴰ " in BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES,

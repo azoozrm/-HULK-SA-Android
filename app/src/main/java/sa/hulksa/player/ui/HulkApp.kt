@@ -237,9 +237,13 @@ fun HulkApp(
     }
     val openWithLiveContext: (ContentItem) -> Unit = { item ->
         if (item.type == ContentType.LIVE) {
-            val launchContext = when (state.destination) {
-                MainDestination.FAVORITES -> LIVE_TV_PRO_CONTEXT_FAVORITES
-                MainDestination.LIVE -> liveTvProMainCategoryToContext(state.selectedCategoryId)
+            val fromHomeFavorites = state.destination == MainDestination.HOME &&
+                "${item.type.name}:${item.id}" in state.favorites
+            val launchContext = when {
+                state.destination == MainDestination.FAVORITES -> LIVE_TV_PRO_CONTEXT_FAVORITES
+                state.destination == MainDestination.LIVE ->
+                    liveTvProMainCategoryToContext(state.selectedCategoryId)
+                fromHomeFavorites -> LIVE_TV_PRO_CONTEXT_FAVORITES
                 else -> LIVE_TV_PRO_CONTEXT_ALL
             }
             context.saveLiveTvProLaunchContext(launchContext)

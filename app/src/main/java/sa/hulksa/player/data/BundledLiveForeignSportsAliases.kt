@@ -248,4 +248,16 @@ internal val BUNDLED_LIVE_FOREIGN_SPORTS_ALIASES: List<String> = listOf(
     "PL CANAL EXTRA 05",
     "PL CANAL EXTRA 06",
     "PL CANAL EXTRA 07",
+    // Verified provider group «AR| BEIN SPORTS 4K 3840p» (category 442), measured membership.
+    "8K: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+    "BE: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+    "BE: beIN 2 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+    "BE: SOLO SPORT ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+    "SS: beIN 1 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+    "SS: beIN 2 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+    "SA: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+    "NM: beIN ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+    "NM: SPORT 1 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+    "NM: SPORT 2 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
+    "NM: SPORT 3 ⁴ᴷ ³⁸⁴⁰ᵖ (EVENT ONLY)",
 )
