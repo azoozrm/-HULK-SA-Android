@@ -47,7 +47,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -73,6 +72,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 
 /**
  * Home-only ordering and hide/show manager.
@@ -214,8 +214,8 @@ internal fun HomeSectionManagerDialog(
                     .width(dialogWidth)
                     .heightIn(max = dialogHeight)
                     .clip(shape)
-                    .background(colors.surface)
-                    .border(1.dp, colors.line, shape)
+                    .background(NeoNeutralSurfaces.modal)
+                    .border(1.dp, NeoNeutralSurfaces.stroke, shape)
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                     .onPreviewKeyEvent { event ->
                         // While moving, consume the complete BACK sequence: the first press cancels
@@ -378,17 +378,16 @@ private fun HomeSectionManagerRow(
             .clip(shape)
             .background(
                 when {
-                    moving -> colors.gold.copy(alpha = .20f)
-                    hidden -> Color(0xFF10110D)
-                    else -> Color(0xFF181914)
+                    moving -> NeoNeutralSurfaces.control
+                    else -> NeoNeutralSurfaces.card
                 },
             )
             .border(
-                width = if (showFocused) 2.dp else 1.dp,
+                width = if (showFocused || moving) 2.dp else 1.dp,
                 color = when {
                     showFocused -> colors.goldBright
-                    moving -> colors.gold.copy(alpha = .45f)
-                    else -> Color.White.copy(alpha = .07f)
+                    moving -> colors.gold.copy(alpha = .62f)
+                    else -> NeoNeutralSurfaces.stroke
                 },
                 shape = shape,
             )

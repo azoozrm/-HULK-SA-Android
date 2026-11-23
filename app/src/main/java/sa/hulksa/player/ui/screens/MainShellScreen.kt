@@ -263,6 +263,7 @@ import sa.hulksa.player.ui.components.HulkTextField
 import sa.hulksa.player.ui.components.LiveChannelHomeCard
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -2034,9 +2035,12 @@ private fun CinemaHomeScreen(
         }
     }
     val openHomeSectionManager: () -> Unit = {
-        homeSectionManagerScope = context.homeSectionStateScope()
-        restoreHomeSectionManagerFocus = true
-        showHomeSectionManager = true
+        val scope = context.homeSectionStateScope()
+        if (scope != null && homeSectionManagerSessionActive.value) {
+            homeSectionManagerScope = scope
+            restoreHomeSectionManagerFocus = true
+            showHomeSectionManager = true
+        }
     }
     var pendingContinueRowFocus by remember { mutableStateOf<HomeEmptyRowFocusRequest?>(null) }
     var nextContinueRowFocusRequestId by remember { mutableLongStateOf(0L) }
@@ -2241,19 +2245,14 @@ private fun CinemaHomeScreen(
         persistentAnnouncement = state.operations.persistentAnnouncement,
     )
 
-    var rowCursor = homeContentRowCursorStart(
+    val rowIndexByKey = homeSectionRowIndices(
         isTv = isTv,
+        hasMessages = hasHomeMessages,
+        hasNotice = homeNoticeCopy != null,
         hasContentManageAction = showContentManageAction,
+        contentKeys = visibleHomeSectionRows.map(HomeSectionRow::key),
     )
-    val messageRow = if (hasHomeMessages) rowCursor++ else -1
-    if (homeNoticeCopy != null) rowCursor++
-    val rowIndexByKey = buildMap {
-        if (hasHomeMessages) put("home-messages", messageRow)
-        visibleHomeSectionRows.forEach { row ->
-            put(row.key, rowCursor)
-            rowCursor += 1
-        }
-    }
+    val messageRow = rowIndexByKey["home-messages"] ?: -1
     val initialRow = rowIndexByKey[remembered.rowKey] ?: 0
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialRow)
     val availableHomeContentRows = remember(visibleHomeSectionRows) {
@@ -2472,26 +2471,6 @@ private fun CinemaHomeScreen(
                 }
             }
         }
-        if (showContentManageAction) {
-            // Compact phone: icon-only action at the start of the content area so the accepted
-            // five-action header is preserved; TV/rail use the header action instead.
-            item(key = "home-section-manage") {
-                HomeSectionPadding(isTv) {
-                    Box(Modifier.fillMaxWidth()) {
-                        Box(Modifier.align(Alignment.CenterStart)) {
-                            RoundAction(
-                                icon = Icons.Rounded.Tune,
-                                description = "ادارة الرئيسية",
-                                onClick = openHomeSectionManager,
-                                compact = true,
-                                requester = homeSectionManagerRequester,
-                                onFocused = { homeRestoreOwner.onContentFocused(null) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
         if (hasHomeMessages) {
             item(key = "home-messages") {
                 HomeSectionPadding(isTv) {
@@ -2530,6 +2509,27 @@ private fun CinemaHomeScreen(
                             vertical = if (isTv) 4.dp else 6.dp,
                         ),
                     )
+                }
+            }
+        }
+        if (showContentManageAction) {
+            // Compact phone: the management action follows the hero, eligible service messages and
+            // error/retry notices, then precedes the first customizable content row. It remains
+            // present even when every content row is hidden or unavailable.
+            item(key = "home-section-manage") {
+                HomeSectionPadding(isTv) {
+                    Box(Modifier.fillMaxWidth()) {
+                        Box(Modifier.align(Alignment.CenterStart)) {
+                            RoundAction(
+                                icon = Icons.Rounded.Tune,
+                                description = "ادارة الرئيسية",
+                                onClick = openHomeSectionManager,
+                                compact = true,
+                                requester = homeSectionManagerRequester,
+                                onFocused = { homeRestoreOwner.onContentFocused(null) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -2612,11 +2612,17 @@ private fun CinemaHomeScreen(
         }
     }
     fun applyHomeSectionCustomization(updated: HomeSectionCustomization) {
-        homeSectionCustomization = updated
         val scope = homeSectionManagerScope ?: return
-        if (!homeSectionManagerSessionActive.value) return
-        // A logout or profile switch invalidates the captured scope before persistence.
-        if (context.homeSectionStateScope() != scope) return
+        val currentScope = context.homeSectionStateScope()
+        if (!canApplyHomeSectionCustomization(
+                hasActiveManagerSession = homeSectionManagerSessionActive.value,
+                capturedScope = scope,
+                currentScope = currentScope,
+            )
+        ) {
+            return
+        }
+        homeSectionCustomization = updated
         context.saveHomeSectionCustomization(scope, updated)
     }
     if (showHomeSectionManager) {
@@ -3227,11 +3233,27 @@ private fun HomeSectionHeadingText(
 /** First list index that holds a Home content row: only the Hero/placeholder occupies index 0. */
 internal fun homeRowCursorStart(isTv: Boolean): Int = 1
 
-/** First Home content row after the hero block and, on compact phones, the management icon. */
-internal fun homeContentRowCursorStart(
+/**
+ * Actual LazyColumn indices for the Home order:
+ * Hero, eligible service messages, eligible error notice, compact-phone management icon, then the
+ * visible customized content rows. The optional rows are counted from the same flags that render
+ * them, so a message/error appearing can never leave stale content indices behind.
+ */
+internal fun homeSectionRowIndices(
     isTv: Boolean,
-    hasContentManageAction: Boolean = !isTv,
-): Int = homeRowCursorStart(isTv) + if (hasContentManageAction) 1 else 0
+    hasMessages: Boolean,
+    hasNotice: Boolean,
+    hasContentManageAction: Boolean,
+    contentKeys: List<String>,
+): Map<String, Int> {
+    var cursor = homeRowCursorStart(isTv)
+    val indices = linkedMapOf<String, Int>()
+    if (hasMessages) indices["home-messages"] = cursor++
+    if (hasNotice) indices["error-notice"] = cursor++
+    if (hasContentManageAction) indices["home-section-manage"] = cursor++
+    contentKeys.forEach { key -> indices[key] = cursor++ }
+    return indices
+}
 
 /** Original Home hero title/subtitle block, shared by every header variant. */
 @Composable
@@ -9860,8 +9882,8 @@ private fun CategoryManagerDialog(
                     .width(dialogWidth)
                     .heightIn(max = dialogHeight)
                     .clip(shape)
-                    .background(colors.surface)
-                    .border(1.dp, colors.line, shape)
+                    .background(NeoNeutralSurfaces.modal)
+                    .border(1.dp, NeoNeutralSurfaces.stroke, shape)
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                     .onPreviewKeyEvent { event ->
                         // While moving, consume the complete BACK sequence: the first press cancels
@@ -10030,17 +10052,16 @@ private fun LiveCategoryManagerRow(
             .clip(shape)
             .background(
                 when {
-                    moving -> colors.gold.copy(alpha = .20f)
-                    hidden -> Color(0xFF10110D)
-                    else -> Color(0xFF181914)
+                    moving -> NeoNeutralSurfaces.control
+                    else -> NeoNeutralSurfaces.card
                 },
             )
             .border(
-                width = if (showFocused) 2.dp else 1.dp,
+                width = if (showFocused || moving) 2.dp else 1.dp,
                 color = when {
                     showFocused -> colors.goldBright
-                    moving -> colors.gold.copy(alpha = .45f)
-                    else -> Color.White.copy(alpha = .07f)
+                    moving -> colors.gold.copy(alpha = .62f)
+                    else -> NeoNeutralSurfaces.stroke
                 },
                 shape = shape,
             )

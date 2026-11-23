@@ -71,6 +71,19 @@ internal fun normalizeHomeSectionOrder(committed: List<String>): List<String> {
 internal fun normalizeHiddenHomeSectionKeys(hidden: Set<String>): Set<String> =
     hidden.asSequence().filter { it in HOME_SECTION_KEYS }.toSet()
 
+/**
+ * One stale-callback gate for the Home manager. A callback may change local presentation or
+ * persisted state only while its captured authenticated account/profile scope is still the active
+ * scope and the Home interaction session is alive.
+ */
+internal fun canApplyHomeSectionCustomization(
+    hasActiveManagerSession: Boolean,
+    capturedScope: AccountProfileStateScope?,
+    currentScope: AccountProfileStateScope?,
+): Boolean = hasActiveManagerSession &&
+    capturedScope != null &&
+    capturedScope == currentScope
+
 internal fun homeSectionRows(
     customization: HomeSectionCustomization,
     availableKeys: Set<String>,

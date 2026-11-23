@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import sa.hulksa.player.data.AccountProfileStateBackend
 import sa.hulksa.player.data.AccountProfileStateCore
+import sa.hulksa.player.data.AccountProfileStateScope
 
 class HomeSectionCustomizationTest {
     @Test
@@ -266,6 +267,30 @@ class HomeSectionCustomizationTest {
         assertEquals(
             HomeSectionCustomization(hidden = setOf("top-series")),
             state.load(),
+        )
+    }
+
+    @Test
+    fun `stale manager callbacks are rejected before state changes`() {
+        val scope = AccountProfileStateScope(ACCOUNT_A, PROFILE_ONE)
+
+        assertTrue(canApplyHomeSectionCustomization(true, scope, scope))
+        assertFalse(canApplyHomeSectionCustomization(false, scope, scope))
+        assertFalse(canApplyHomeSectionCustomization(true, null, scope))
+        assertFalse(canApplyHomeSectionCustomization(true, scope, null))
+        assertFalse(
+            canApplyHomeSectionCustomization(
+                true,
+                scope,
+                AccountProfileStateScope(ACCOUNT_A, PROFILE_TWO),
+            ),
+        )
+        assertFalse(
+            canApplyHomeSectionCustomization(
+                true,
+                scope,
+                AccountProfileStateScope(ACCOUNT_B, PROFILE_ONE),
+            ),
         )
     }
 
