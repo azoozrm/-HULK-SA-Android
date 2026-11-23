@@ -16,6 +16,8 @@ class HomeSectionCustomizationTest {
             listOf(
                 "continue",
                 "favorite-live",
+                "favorite-vod",
+                "new-episodes",
                 "downloads",
                 "because-watched",
                 "recommended",
@@ -31,6 +33,8 @@ class HomeSectionCustomizationTest {
             listOf(
                 "متابعة المشاهدة",
                 "قنواتك المفضلة",
+                "المفضلة",
+                "حلقات جديدة لك",
                 "التنزيلات الجارية",
                 "لانك شاهدت",
                 "مقترح لك",
@@ -65,6 +69,27 @@ class HomeSectionCustomizationTest {
 
         assertEquals(listOf("popular-live", "continue"), normalized.take(2))
         assertEquals(HOME_DEFAULT_SECTION_ORDER.size, normalized.size)
+    }
+
+    @Test
+    fun `existing saved order keeps its rows and appends the new sections`() {
+        val saved = listOf(
+            "continue",
+            "favorite-live",
+            "downloads",
+            "because-watched",
+            "recommended",
+            "recent-movies",
+            "recent-series",
+            "top-movies",
+            "top-series",
+            "popular-live",
+        )
+
+        val normalized = normalizeHomeSectionOrder(saved)
+
+        assertEquals(saved, normalized.take(saved.size))
+        assertEquals(listOf("favorite-vod", "new-episodes"), normalized.drop(saved.size))
     }
 
     @Test

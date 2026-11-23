@@ -209,6 +209,7 @@ import sa.hulksa.player.homePlaceholderMode
 import sa.hulksa.player.homePresentationTransitionPending
 import sa.hulksa.player.HomePlaceholderMode
 import sa.hulksa.player.data.HomeHeroTechnicalMetadata
+import sa.hulksa.player.data.LocalEpisodeNotification
 import sa.hulksa.player.data.OperationsAnnouncement
 import sa.hulksa.player.data.OperationsAnnouncementSeverity
 import sa.hulksa.player.data.OperationsDownloadStatus
@@ -2111,11 +2112,53 @@ private fun CinemaHomeScreen(
             .take(28)
             .toList()
     }
+    // Saved VOD favorites reuse the existing per-profile Favorites projection. The Live favorites
+    // row stays separate; this row keeps only movies and series and never scans catalogs on focus.
+    val favoriteProjectionInput = remember(state.catalogs, state.favorites) {
+        FavoriteCatalogProjectionInput(state.catalogs, state.favorites)
+    }
+    val cachedFavoriteProjection = remember(favoriteProjectionInput) {
+        navigationMemory.cachedFavoriteProjection(favoriteProjectionInput)
+    }
+    val favoriteProjectionState by produceState<List<ContentItem>?>(
+        initialValue = cachedFavoriteProjection
+            ?: navigationMemory.lastGoodFavoriteProjection(state.catalogs),
+        key1 = favoriteProjectionInput,
+    ) {
+        value = navigationMemory.favoriteProjection(favoriteProjectionInput)
+    }
+    val savedFavoriteItems = remember(favoriteProjectionState, state.favorites) {
+        homeSavedFavoriteItems(favoriteProjectionState.orEmpty())
+            .filter { item -> "${item.type.name}:${item.id}" in state.favorites }
+    }
+    // New episodes come only from the existing local notification pipeline; no catalog-date
+    // inference and no second polling engine.
+    val newEpisodeNotificationsEnabled = state.operations.features.episodeNotificationsEnabled &&
+        state.episodeNotificationsEnabled
+    val newEpisodeItems = remember(
+        state.localNotifications,
+        state.catalogs[ContentType.SERIES],
+        state.notificationSubscribedSeriesIds,
+        newEpisodeNotificationsEnabled,
+    ) {
+        homeNewEpisodeItems(
+            notifications = state.localNotifications,
+            series = state.catalogs[ContentType.SERIES]?.items.orEmpty(),
+            subscribedSeriesIds = state.notificationSubscribedSeriesIds,
+            enabled = newEpisodeNotificationsEnabled,
+        )
+    }
+    val newEpisodeSeries = remember(newEpisodeItems) { newEpisodeItems.map { it.series } }
+    val newEpisodeBySeriesId = remember(newEpisodeItems) {
+        newEpisodeItems.associate { it.series.id to it.event }
+    }
     // One effective Home row model drives rendering, row indices, LazyColumn keys and focus
     // restoration. Hiding a row never removes its content, and an empty source creates no row.
     val availableHomeContentKeys = remember(
         continueWatching,
         favoriteLive,
+        savedFavoriteItems,
+        newEpisodeSeries,
         activeDownloads,
         becauseYouWatched,
         suggested,
@@ -2128,6 +2171,8 @@ private fun CinemaHomeScreen(
         buildSet {
             if (continueWatching.isNotEmpty()) add("continue")
             if (favoriteLive.isNotEmpty()) add("favorite-live")
+            if (savedFavoriteItems.isNotEmpty()) add("favorite-vod")
+            if (newEpisodeSeries.isNotEmpty()) add("new-episodes")
             if (activeDownloads.isNotEmpty()) add("downloads")
             if (becauseYouWatched.isNotEmpty()) add("because-watched")
             if (suggested.isNotEmpty()) add("recommended")
@@ -2148,6 +2193,31 @@ private fun CinemaHomeScreen(
     // the row that just emptied still has its real previous logical position.
     val homeCustomizationVisibleOrder = remember(homeSectionCustomization) {
         homeSectionCustomizationVisibleOrder(homeSectionCustomization)
+    }
+    // When the last saved favorite or new-episode row disappears while its card owned focus, move
+    // focus to the always-present management trigger instead of leaving it on a detached target.
+    var savedFavoriteRowHadContent by remember { mutableIntStateOf(savedFavoriteItems.size) }
+    var newEpisodeRowHadContent by remember { mutableIntStateOf(newEpisodeSeries.size) }
+    LaunchedEffect(savedFavoriteItems, newEpisodeSeries, showHomeSectionManager, homeModelIsCurrent) {
+        if (!showHomeSectionManager && homeModelIsCurrent) {
+            val rememberedRow = navigationMemory.position(MainDestination.HOME).rowKey
+            if (
+                savedFavoriteRowHadContent > 0 &&
+                savedFavoriteItems.isEmpty() &&
+                rememberedRow == "favorite-vod"
+            ) {
+                runCatching { homeSectionManagerRequester.requestFocus() }
+            }
+            if (
+                newEpisodeRowHadContent > 0 &&
+                newEpisodeSeries.isEmpty() &&
+                rememberedRow == "new-episodes"
+            ) {
+                runCatching { homeSectionManagerRequester.requestFocus() }
+            }
+        }
+        savedFavoriteRowHadContent = savedFavoriteItems.size
+        newEpisodeRowHadContent = newEpisodeSeries.size
     }
     val homeHeroSourceAvailable =
         state.catalogs[ContentType.MOVIE]?.items?.isNotEmpty() == true ||
@@ -2558,6 +2628,23 @@ private fun CinemaHomeScreen(
                             favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                        "favorite-vod" -> HomeBoxedSection(
+                            row.label, row.key, index, savedFavoriteItems, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                        "new-episodes" -> HomeBoxedSection(
+                            row.label, row.key, index, newEpisodeSeries, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                            itemFooter = { series ->
+                                newEpisodeBySeriesId[series.id]?.let { event ->
+                                    HomeNewEpisodeFooter(event)
+                                }
+                            },
                         )
                         "downloads" -> ActiveDownloadsSection(
                             activeDownloads, isTv, onOpenDownloads,
@@ -4514,6 +4601,19 @@ private fun HomePlaceholder(
  * favorite long-press and focus restoration semantics stay identical to the previous Home row.
  */
 @Composable
+private fun HomeNewEpisodeFooter(event: LocalEpisodeNotification) {
+    val colors = LocalHulkColors.current
+    Text(
+        text = homeNewEpisodeLabel(event),
+        color = colors.textMuted,
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
 private fun HomeBoxedSection(
     title: String,
     rowKey: String,
@@ -4531,6 +4631,7 @@ private fun HomeBoxedSection(
     homeRestoreOwner: HomeFocusRestoreOwner,
     firstItemFocusRequester: FocusRequester? = null,
     rowFocusTarget: HomeRowFocusTarget? = null,
+    itemFooter: (@Composable (ContentItem) -> Unit)? = null,
 ) {
     val colors = LocalHulkColors.current
     val adaptiveUi = LocalAdaptiveUi.current
@@ -4673,6 +4774,9 @@ private fun HomeBoxedSection(
                         modifier = itemModifier.width(boxedCardWidth),
                         onLongClick = { onToggleFavorite(item) },
                         onFocused = saveFocus,
+                        footerAction = itemFooter?.let { footer ->
+                            @Composable { footer(item) }
+                        },
                     )
 
                     ContentType.LIVE -> LiveChannelHomeCard(

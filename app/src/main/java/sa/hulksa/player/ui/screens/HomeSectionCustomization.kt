@@ -7,6 +7,10 @@ import androidx.compose.runtime.setValue
 import sa.hulksa.player.data.AccountProfileStateScope
 import sa.hulksa.player.data.AccountProfileStateStore
 import sa.hulksa.player.data.LegacyProfileStatePolicy
+import sa.hulksa.player.data.LocalEpisodeNotification
+import sa.hulksa.player.data.LocalNotificationItem
+import sa.hulksa.player.model.ContentItem
+import sa.hulksa.player.model.ContentType
 
 /**
  * One stable Home content row. Keys are the LazyColumn identities and navigation-memory values;
@@ -20,6 +24,8 @@ internal data class HomeSectionDefinition(
 internal val HOME_SECTION_DEFINITIONS = listOf(
     HomeSectionDefinition("continue", "متابعة المشاهدة"),
     HomeSectionDefinition("favorite-live", "قنواتك المفضلة"),
+    HomeSectionDefinition("favorite-vod", "المفضلة"),
+    HomeSectionDefinition("new-episodes", "حلقات جديدة لك"),
     HomeSectionDefinition("downloads", "التنزيلات الجارية"),
     HomeSectionDefinition("because-watched", "لانك شاهدت"),
     HomeSectionDefinition("recommended", "مقترح لك"),
@@ -54,6 +60,66 @@ internal data class HomeSectionRow(
     val hasContent: Boolean,
     val visible: Boolean,
 )
+
+/** Bounded Home rails; the full collection remains in the existing destinations. */
+internal const val HOME_SAVED_FAVORITES_LIMIT = 28
+internal const val HOME_NEW_EPISODES_LIMIT = 20
+
+internal data class HomeNewEpisodeItem(
+    val series: ContentItem,
+    val event: LocalEpisodeNotification,
+)
+
+/**
+ * Saved VOD favorites only. Live channels keep their separate `favorite-live` row. The input is
+ * the existing favorites projection, so ordering and stable identities are the established ones.
+ */
+internal fun homeSavedFavoriteItems(
+    items: List<ContentItem>,
+    limit: Int = HOME_SAVED_FAVORITES_LIMIT,
+): List<ContentItem> = items.asSequence()
+    .filter { it.type == ContentType.MOVIE || it.type == ContentType.SERIES }
+    .distinctBy { "${it.type}:${it.id}" }
+    .take(limit.coerceAtLeast(0))
+    .toList()
+
+/**
+ * Distinct resolvable series with a genuinely detected new-episode event. The existing local
+ * notification list is already newest-first and profile-scoped; the first event per series is the
+ * truthful latest one. Disabled notifications, unsubscribed series and missing catalog items are
+ * omitted instead of being inferred.
+ */
+internal fun homeNewEpisodeItems(
+    notifications: List<LocalNotificationItem>,
+    series: List<ContentItem>,
+    subscribedSeriesIds: Set<Int>,
+    enabled: Boolean,
+    limit: Int = HOME_NEW_EPISODES_LIMIT,
+): List<HomeNewEpisodeItem> {
+    if (!enabled || subscribedSeriesIds.isEmpty()) return emptyList()
+    val seriesById = series.asSequence()
+        .filter { it.type == ContentType.SERIES }
+        .associateBy(ContentItem::id)
+    val seenSeriesIds = hashSetOf<Int>()
+    return notifications.asSequence()
+        .filterIsInstance<LocalNotificationItem.Episode>()
+        .map { it.notification }
+        .filter { event ->
+            event.seriesId in subscribedSeriesIds && seenSeriesIds.add(event.seriesId)
+        }
+        .mapNotNull { event ->
+            seriesById[event.seriesId]?.let { item -> HomeNewEpisodeItem(item, event) }
+        }
+        .take(limit.coerceAtLeast(0))
+        .toList()
+}
+
+internal fun homeNewEpisodeLabel(event: LocalEpisodeNotification): String =
+    if (event.seasonNumber > 0 && event.episodeNumber > 0) {
+        "الموسم ${event.seasonNumber} • الحلقة ${event.episodeNumber}"
+    } else {
+        "حلقة جديدة"
+    }
 
 /**
  * Known keys in committed order, then genuinely new rows appended in the stable definition order.
