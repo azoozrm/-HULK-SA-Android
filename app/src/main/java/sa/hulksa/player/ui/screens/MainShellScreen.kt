@@ -2006,6 +2006,11 @@ private fun CinemaHomeScreen(
         }.take(4)
     }
     val context = LocalContext.current
+    val homeAdaptiveUi = LocalAdaptiveUi.current
+    // Compact phones keep the accepted five-action header; the management icon lives at the
+    // start of the content area there. TV and rail/tablet layouts have room for it in the header.
+    val showContentManageAction =
+        !isTv && homeAdaptiveUi.navigationType != HulkNavigationType.RAIL
     // One committed Home customization owner per account/profile. The manager interaction scope is
     // captured when it opens so a later profile switch/logout cannot redirect an in-flight write.
     val homeStateScope = context.homeSectionStateScope()
@@ -2027,6 +2032,11 @@ private fun CinemaHomeScreen(
             showHomeSectionManager = false
             homeSectionManagerScope = null
         }
+    }
+    val openHomeSectionManager: () -> Unit = {
+        homeSectionManagerScope = context.homeSectionStateScope()
+        restoreHomeSectionManagerFocus = true
+        showHomeSectionManager = true
     }
     var pendingContinueRowFocus by remember { mutableStateOf<HomeEmptyRowFocusRequest?>(null) }
     var nextContinueRowFocusRequestId by remember { mutableLongStateOf(0L) }
@@ -2231,7 +2241,10 @@ private fun CinemaHomeScreen(
         persistentAnnouncement = state.operations.persistentAnnouncement,
     )
 
-    var rowCursor = homeContentRowCursorStart(isTv)
+    var rowCursor = homeContentRowCursorStart(
+        isTv = isTv,
+        hasContentManageAction = showContentManageAction,
+    )
     val messageRow = if (hasHomeMessages) rowCursor++ else -1
     if (homeNoticeCopy != null) rowCursor++
     val rowIndexByKey = buildMap {
@@ -2412,6 +2425,8 @@ private fun CinemaHomeScreen(
                         { onToggleFavorite(featured) }, onRefresh, loading,
                         unreadNotificationCount = state.unreadNotificationCount,
                         onOpenNotifications = onOpenNotifications,
+                        onManageHomeSections = openHomeSectionManager,
+                        manageSectionsRequester = homeSectionManagerRequester,
                         topActions = homeTopActions,
                         notificationBellModifier = homeNotificationBellModifier,
                         watchModifier = Modifier.focusRequester(homeHeroFocusRequester),
@@ -2436,6 +2451,8 @@ private fun CinemaHomeScreen(
                         isTv = isTv,
                         unreadNotificationCount = state.unreadNotificationCount,
                         onOpenNotifications = onOpenNotifications,
+                        onManageHomeSections = openHomeSectionManager,
+                        manageSectionsRequester = homeSectionManagerRequester,
                         onHeaderFocused = homeRestoreOwner::onHeaderFocused,
                         errorTitle = homeErrorCopy?.title,
                         errorBody = homeErrorCopy?.body,
@@ -2455,26 +2472,23 @@ private fun CinemaHomeScreen(
                 }
             }
         }
-        // Home-only management action at the start of the content-section area. It is a separate
-        // LazyColumn item so it remains reachable when no content row is currently visible.
-        item(key = "home-section-manage") {
-            HomeSectionPadding(isTv) {
-                Box(Modifier.fillMaxWidth()) {
-                    FocusButton(
-                        text = "ادارة الرئيسية",
-                        onClick = {
-                            homeSectionManagerScope = context.homeSectionStateScope()
-                            restoreHomeSectionManagerFocus = true
-                            showHomeSectionManager = true
-                        },
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .focusRequester(homeSectionManagerRequester),
-                        primary = false,
-                        compact = true,
-                        onFocused = { homeRestoreOwner.onContentFocused(null) },
-                        trailingIcon = Icons.Rounded.Tune,
-                    )
+        if (showContentManageAction) {
+            // Compact phone: icon-only action at the start of the content area so the accepted
+            // five-action header is preserved; TV/rail use the header action instead.
+            item(key = "home-section-manage") {
+                HomeSectionPadding(isTv) {
+                    Box(Modifier.fillMaxWidth()) {
+                        Box(Modifier.align(Alignment.CenterStart)) {
+                            RoundAction(
+                                icon = Icons.Rounded.Tune,
+                                description = "ادارة الرئيسية",
+                                onClick = openHomeSectionManager,
+                                compact = true,
+                                requester = homeSectionManagerRequester,
+                                onFocused = { homeRestoreOwner.onContentFocused(null) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -3213,8 +3227,11 @@ private fun HomeSectionHeadingText(
 /** First list index that holds a Home content row: only the Hero/placeholder occupies index 0. */
 internal fun homeRowCursorStart(isTv: Boolean): Int = 1
 
-/** First Home content row after the hero block and the always-present management action. */
-internal fun homeContentRowCursorStart(isTv: Boolean): Int = homeRowCursorStart(isTv) + 1
+/** First Home content row after the hero block and, on compact phones, the management icon. */
+internal fun homeContentRowCursorStart(
+    isTv: Boolean,
+    hasContentManageAction: Boolean = !isTv,
+): Int = homeRowCursorStart(isTv) + if (hasContentManageAction) 1 else 0
 
 /** Original Home hero title/subtitle block, shared by every header variant. */
 @Composable
@@ -3224,6 +3241,21 @@ private fun CinemaHeroTitle(modifier: Modifier = Modifier) {
         Text("الرئيسية", color = colors.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("توصيات ومحتوى جديد", color = colors.textMuted, fontSize = 11.sp)
     }
+}
+
+@Composable
+private fun HomeHeaderManageAction(
+    onClick: () -> Unit,
+    requester: FocusRequester?,
+    onFocused: () -> Unit,
+) {
+    RoundAction(
+        icon = Icons.Rounded.Tune,
+        description = "ادارة الرئيسية",
+        onClick = onClick,
+        requester = requester,
+        onFocused = onFocused,
+    )
 }
 
 @Composable
@@ -3237,6 +3269,8 @@ private fun CinemaHero(
     isLoading: Boolean,
     unreadNotificationCount: Int,
     onOpenNotifications: () -> Unit,
+    onManageHomeSections: () -> Unit,
+    manageSectionsRequester: FocusRequester? = null,
     topActions: @Composable () -> Unit,
     notificationBellModifier: Modifier = Modifier,
     watchModifier: Modifier = Modifier,
@@ -3499,6 +3533,12 @@ private fun CinemaHero(
                         isTv = isTv,
                         onClick = onOpenNotifications,
                         modifier = notificationBellModifier,
+                        onFocused = onHeaderFocused,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    HomeHeaderManageAction(
+                        onClick = onManageHomeSections,
+                        requester = manageSectionsRequester,
                         onFocused = onHeaderFocused,
                     )
                     Spacer(Modifier.width(8.dp))
@@ -4354,6 +4394,8 @@ private fun HomePlaceholder(
     isTv: Boolean,
     unreadNotificationCount: Int,
     onOpenNotifications: () -> Unit,
+    onManageHomeSections: () -> Unit,
+    manageSectionsRequester: FocusRequester? = null,
     onHeaderFocused: () -> Unit = {},
     errorTitle: String? = null,
     errorBody: String? = null,
@@ -4390,20 +4432,30 @@ private fun HomePlaceholder(
                 topActions()
             }
         } else {
-            NotificationBellButton(
-                unreadCount = unreadNotificationCount,
-                isTv = isTv,
-                onClick = onOpenNotifications,
-                onFocused = onHeaderFocused,
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .then(if (isTv) Modifier else Modifier.statusBarsPadding())
                     .padding(
                         horizontal = if (isTv) HOME_HEADER_TV_HORIZONTAL_PADDING_DP.dp else HERO_PHONE_HEADER_HORIZONTAL_PADDING_DP.dp,
                         vertical = if (isTv) 18.dp else 10.dp,
-                    )
-                    .then(notificationBellModifier),
-            )
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NotificationBellButton(
+                    unreadCount = unreadNotificationCount,
+                    isTv = isTv,
+                    onClick = onOpenNotifications,
+                    onFocused = onHeaderFocused,
+                    modifier = notificationBellModifier,
+                )
+                Spacer(Modifier.width(8.dp))
+                HomeHeaderManageAction(
+                    onClick = onManageHomeSections,
+                    requester = manageSectionsRequester,
+                    onFocused = onHeaderFocused,
+                )
+            }
         }
         when (
             homePlaceholderMode(

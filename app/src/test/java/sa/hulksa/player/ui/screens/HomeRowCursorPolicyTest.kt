@@ -11,8 +11,12 @@ class HomeRowCursorPolicyTest {
     }
 
     @Test
-    fun `home content rows start after the hero and the management action`() {
-        assertEquals(2, homeContentRowCursorStart(isTv = true))
+    fun `home content rows start after the adaptive management action`() {
+        assertEquals(1, homeContentRowCursorStart(isTv = true))
         assertEquals(2, homeContentRowCursorStart(isTv = false))
+        assertEquals(
+            1,
+            homeContentRowCursorStart(isTv = false, hasContentManageAction = false),
+        )
     }
 }
