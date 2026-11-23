@@ -84,22 +84,77 @@ internal fun homeSavedFavoriteItems(
     .toList()
 
 /**
+ * Bounded profile-qualified series targets for the Home new-episode row. The complete profile
+ * series catalog is the authoritative metadata source when it is already loaded; the bounded Home
+ * presentation subset is deliberately not used, so a genuine event for a series outside that
+ * subset stays eligible. While the complete catalog is not loaded yet, the existing stored
+ * notification target (the same target notification opening uses) is the cached metadata. Once the
+ * complete catalog is available, a series that is no longer present is omitted instead of being
+ * resurrected from stale notification data.
+ */
+internal fun resolveHomeNewEpisodeSeriesTargets(
+    notifications: List<LocalNotificationItem>,
+    subscribedSeriesIds: Set<Int>,
+    activeAccountId: String?,
+    activeProfileId: String,
+    seriesCatalog: List<ContentItem>?,
+): Map<Int, ContentItem> {
+    if (activeAccountId.isNullOrBlank() || activeProfileId.isBlank()) return emptyMap()
+    if (subscribedSeriesIds.isEmpty()) return emptyMap()
+    val catalogById = seriesCatalog?.asSequence()
+        ?.filter { it.type == ContentType.SERIES }
+        ?.associateBy(ContentItem::id)
+    val targets = LinkedHashMap<Int, ContentItem>()
+    notifications.asSequence()
+        .filterIsInstance<LocalNotificationItem.Episode>()
+        .map { it.notification }
+        .filter { event ->
+            event.seriesId > 0 &&
+                event.accountId == activeAccountId &&
+                event.profileId == activeProfileId &&
+                event.seriesId in subscribedSeriesIds &&
+                event.seriesId !in targets
+        }
+        .forEach { event ->
+            val resolved = catalogById?.get(event.seriesId) ?: if (seriesCatalog == null) {
+                storedNotificationSeriesTarget(event)
+            } else {
+                null
+            }
+            if (resolved != null) targets[event.seriesId] = resolved
+        }
+    return targets
+}
+
+private fun storedNotificationSeriesTarget(event: LocalEpisodeNotification): ContentItem? {
+    if (event.seriesName.isBlank()) return null
+    return ContentItem(
+        id = event.seriesId,
+        name = event.seriesName,
+        categoryId = event.categoryId,
+        type = ContentType.SERIES,
+        posterUrl = event.posterUrl,
+        rating = null,
+        year = null,
+        containerExtension = null,
+    )
+}
+
+/**
  * Distinct resolvable series with a genuinely detected new-episode event. The existing local
  * notification list is already newest-first and profile-scoped; the first event per series is the
- * truthful latest one. Disabled notifications, unsubscribed series and missing catalog items are
- * omitted instead of being inferred.
+ * truthful latest one. [seriesById] is the bounded resolver output above, so eligibility is not
+ * limited by the compact Home catalog. Disabled notifications, unsubscribed series and unresolved
+ * series are omitted instead of being inferred.
  */
 internal fun homeNewEpisodeItems(
     notifications: List<LocalNotificationItem>,
-    series: List<ContentItem>,
+    seriesById: Map<Int, ContentItem>,
     subscribedSeriesIds: Set<Int>,
     enabled: Boolean,
     limit: Int = HOME_NEW_EPISODES_LIMIT,
 ): List<HomeNewEpisodeItem> {
-    if (!enabled || subscribedSeriesIds.isEmpty()) return emptyList()
-    val seriesById = series.asSequence()
-        .filter { it.type == ContentType.SERIES }
-        .associateBy(ContentItem::id)
+    if (!enabled || subscribedSeriesIds.isEmpty() || seriesById.isEmpty()) return emptyList()
     val seenSeriesIds = hashSetOf<Int>()
     return notifications.asSequence()
         .filterIsInstance<LocalNotificationItem.Episode>()

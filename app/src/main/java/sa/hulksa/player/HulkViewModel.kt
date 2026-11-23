@@ -130,6 +130,7 @@ import sa.hulksa.player.ui.screens.HOME_CATALOG_LIMIT
 import sa.hulksa.player.ui.screens.compactHomeLiveCatalogForHome
 import sa.hulksa.player.ui.screens.homeBootstrapPersonalizationKey
 import sa.hulksa.player.ui.screens.reconcileHomeBootstrapCatalogs
+import sa.hulksa.player.ui.screens.resolveHomeNewEpisodeSeriesTargets
 import sa.hulksa.player.ui.screens.selectHomeBootstrapSeed
 import sa.hulksa.player.security.CredentialEnvelopeRemovalException
 import sa.hulksa.player.tv.TvDeepLinkDispatchDecision
@@ -248,6 +249,12 @@ data class HulkUiState(
     val seriesEpisodeTarget: SeriesEpisodeTarget? = null,
     val notificationSubscribedSeriesIds: Set<Int> = emptySet(),
     val localNotifications: List<LocalNotificationItem> = emptyList(),
+    /**
+     * Bounded `seriesId -> series` targets for the Home new-episode row, resolved from the complete
+     * profile catalog (or the stored notification target while it is not loaded yet). It is never
+     * the full catalog and never the compact Home subset.
+     */
+    val homeNewEpisodeSeries: Map<Int, ContentItem> = emptyMap(),
     val unreadNotificationCount: Int = 0,
     val episodeNotificationsEnabled: Boolean = true,
     val notificationPopup: EpisodeNotificationPopup? = null,
@@ -835,6 +842,15 @@ class HulkViewModel internal constructor(
                 viewModelScope.launch { refreshLiveForeignSportsPresentation() }
             }
             refreshHomePreparationState()
+            if (type == ContentType.SERIES) {
+                val state = mutableState.value
+                publishHomeNewEpisodeSeriesTargets(
+                    profileId = profileStore.activeProfileId(),
+                    accountId = localEpisodeNotificationStore.activeAccountId(),
+                    notifications = state.localNotifications,
+                    subscribedSeriesIds = state.notificationSubscribedSeriesIds,
+                )
+            }
             resolvePendingTvDeepLink()
             scheduleTvPlatformSync(immediate = false)
             session?.let { activeSession ->
@@ -871,6 +887,8 @@ class HulkViewModel internal constructor(
     private var playerProgressPersistenceJob: Job? = null
     private var playerProgressProfileOwner: String? = null
     private var notificationScanJob: Job? = null
+    private var homeNewEpisodeSeriesJob: Job? = null
+    private var homeNewEpisodeSeriesOwner: String? = null
     private var pendingNotificationScanTrigger: NotificationScanTrigger? = null
     private var foregroundNotificationScanJob: Job? = null
     private var foregroundNotificationScanWake = MutableStateFlow(0L)
@@ -3260,6 +3278,58 @@ class HulkViewModel internal constructor(
                 notificationPopup = retainedPopup,
             )
         }
+        publishHomeNewEpisodeSeriesTargets(
+            profileId = profile.id,
+            accountId = localEpisodeNotificationStore.activeAccountId(),
+            notifications = notificationCenterItems,
+            subscribedSeriesIds = safeSubscribed,
+        )
+    }
+
+    /**
+     * Resolves the bounded Home new-episode targets from the complete profile series catalog off the
+     * main thread. The complete catalog can be a large provider list, so it is never scanned by
+     * Compose or by the focus path, and it is not copied into Home presentation. Results computed
+     * for another profile/account or an older catalog revision are discarded.
+     */
+    private fun publishHomeNewEpisodeSeriesTargets(
+        profileId: String,
+        accountId: String?,
+        notifications: List<LocalNotificationItem>,
+        subscribedSeriesIds: Set<Int>,
+    ) {
+        homeNewEpisodeSeriesJob?.cancel()
+        if (homeNewEpisodeSeriesOwner != profileId) {
+            homeNewEpisodeSeriesOwner = profileId
+            if (mutableState.value.homeNewEpisodeSeries.isNotEmpty()) {
+                mutableState.update { it.copy(homeNewEpisodeSeries = emptyMap()) }
+            }
+        }
+        if (accountId.isNullOrBlank() || notifications.isEmpty() || subscribedSeriesIds.isEmpty()) {
+            if (mutableState.value.homeNewEpisodeSeries.isNotEmpty()) {
+                mutableState.update { it.copy(homeNewEpisodeSeries = emptyMap()) }
+            }
+            return
+        }
+        val seriesCatalog = loadedCatalogs[ContentType.SERIES]?.items
+        homeNewEpisodeSeriesJob = viewModelScope.launch {
+            val targets = withContext(Dispatchers.Default) {
+                resolveHomeNewEpisodeSeriesTargets(
+                    notifications = notifications,
+                    subscribedSeriesIds = subscribedSeriesIds,
+                    activeAccountId = accountId,
+                    activeProfileId = profileId,
+                    seriesCatalog = seriesCatalog,
+                )
+            }
+            if (
+                profileStore.activeProfileId() != profileId ||
+                localEpisodeNotificationStore.activeAccountId() != accountId
+            ) {
+                return@launch
+            }
+            mutableState.update { it.copy(homeNewEpisodeSeries = targets) }
+        }
     }
 
     private fun openNotificationTarget(notification: LocalEpisodeNotification): String? {
@@ -3895,6 +3965,8 @@ class HulkViewModel internal constructor(
                     )
                 }
                 val downloadSettings = withContext(Dispatchers.IO) { downloadRepository.settings() }
+                homeNewEpisodeSeriesJob?.cancel()
+                homeNewEpisodeSeriesOwner = null
                 mutableState.value = HulkUiState(
                     isStarting = false,
                     downloads = emptyList(),
@@ -4553,6 +4625,15 @@ class HulkViewModel internal constructor(
             )
         }
         refreshHomePreparationState()
+        if (type == ContentType.SERIES) {
+            val state = mutableState.value
+            publishHomeNewEpisodeSeriesTargets(
+                profileId = profileId,
+                accountId = localEpisodeNotificationStore.activeAccountId(),
+                notifications = state.localNotifications,
+                subscribedSeriesIds = state.notificationSubscribedSeriesIds,
+            )
+        }
         hulkPerfLog {
             "catalogCachePublished type=$type items=${catalog.items.size} " +
                 "homeItems=${home.items.size}"

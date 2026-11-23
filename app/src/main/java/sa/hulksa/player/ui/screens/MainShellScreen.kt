@@ -2137,13 +2137,13 @@ private fun CinemaHomeScreen(
         state.episodeNotificationsEnabled
     val newEpisodeItems = remember(
         state.localNotifications,
-        state.catalogs[ContentType.SERIES],
+        state.homeNewEpisodeSeries,
         state.notificationSubscribedSeriesIds,
         newEpisodeNotificationsEnabled,
     ) {
         homeNewEpisodeItems(
             notifications = state.localNotifications,
-            series = state.catalogs[ContentType.SERIES]?.items.orEmpty(),
+            seriesById = state.homeNewEpisodeSeries,
             subscribedSeriesIds = state.notificationSubscribedSeriesIds,
             enabled = newEpisodeNotificationsEnabled,
         )
