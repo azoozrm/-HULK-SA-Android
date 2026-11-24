@@ -6,6 +6,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 HOME_SECTIONS = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens/HomeSectionCustomization.kt"
 MAIN_SHELL = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens/MainShellScreen.kt"
+COMPONENTS = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/components/HulkComponents.kt"
 
 
 class HomeR04NewRowsContractTest(unittest.TestCase):
@@ -41,7 +42,33 @@ class HomeR04NewRowsContractTest(unittest.TestCase):
         self.assertIn("state.operations.features.episodeNotificationsEnabled", shell)
         self.assertIn("homeNewEpisodeItems(", shell)
         self.assertIn('"new-episodes" -> HomeBoxedSection(', shell)
-        self.assertIn("HomeNewEpisodeFooter", shell)
+        self.assertIn("HomeNewEpisodeMetadata", shell)
+
+    def test_new_episode_cards_reuse_the_single_series_metadata_slot(self) -> None:
+        shell = MAIN_SHELL.read_text(encoding="utf-8")
+        components = COMPONENTS.read_text(encoding="utf-8")
+
+        # R10 supersedes the appended two-line footer and its reserved blank count line.
+        self.assertNotIn("HomeNewEpisodeFooter", shell)
+        self.assertNotIn("footerAction = itemFooter", shell)
+        # Episode information replaces the accepted single metadata line; the pending count is a
+        # passive artwork badge, so both cards measure identically.
+        self.assertIn("footerMetadata = metadata", shell)
+        self.assertIn("itemMetadata = { series ->", shell)
+        self.assertIn("itemBadge = { series ->", shell)
+        self.assertIn("homeNewEpisodeArtworkBadge(item.episodeCount)", shell)
+        self.assertIn("artworkBadge = itemBadge?.invoke(item)", shell)
+        self.assertIn("footerMetadata: (@Composable () -> Unit)? = null", components)
+        self.assertIn("artworkBadge: BoxedCardArtworkBadge? = null", components)
+        # The shared card draws the badge inside the square artwork on the physical TOP LEFT
+        # corner, opposite the existing saved-heart badge, with the full phrase for accessibility.
+        self.assertIn("AbsoluteAlignment.TopLeft", components)
+        self.assertIn("clearAndSetSemantics { contentDescription = badge.contentDescription }", components)
+
+    def test_new_episode_badge_mapping_is_accessible_and_absent_for_one(self) -> None:
+        source = HOME_SECTIONS.read_text(encoding="utf-8")
+        self.assertIn("internal fun homeNewEpisodeArtworkBadge(count: Int)", source)
+        self.assertIn("BoxedCardArtworkBadge(text = count.toString(), contentDescription = description)", source)
 
     def test_manager_model_keeps_empty_and_hidden_rows_available(self) -> None:
         source = HOME_SECTIONS.read_text(encoding="utf-8")

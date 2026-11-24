@@ -255,6 +255,7 @@ import sa.hulksa.player.ui.components.ChannelListItem
 import sa.hulksa.player.ui.components.UniversalPosterCard
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
 import sa.hulksa.player.ui.components.SeriesCatalogBoxedCard
+import sa.hulksa.player.ui.components.BoxedCardArtworkBadge
 import sa.hulksa.player.ui.components.BoxedHistoryCard
 import sa.hulksa.player.ui.components.seriesHistoryIdentityText
 import sa.hulksa.player.ui.components.historyPrimaryTitle
@@ -2642,9 +2643,14 @@ private fun CinemaHomeScreen(
                             favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
-                            itemFooter = { series ->
+                            itemMetadata = { series ->
                                 newEpisodeBySeriesId[series.id]?.let { item ->
-                                    HomeNewEpisodeFooter(item.event, item.episodeCount)
+                                    HomeNewEpisodeMetadata(homeNewEpisodeLabel(item.event))
+                                }
+                            },
+                            itemBadge = { series ->
+                                newEpisodeBySeriesId[series.id]?.let { item ->
+                                    homeNewEpisodeArtworkBadge(item.episodeCount)
                                 }
                             },
                         )
@@ -4598,37 +4604,31 @@ private fun HomePlaceholder(
 }
 
 /**
+ * Home "new episodes" cards keep the accepted series card's single metadata slot: episode
+ * information replaces the normal rating/season summary there. Pending counts are a passive badge
+ * over the artwork, so the outer card matches the reference series card exactly.
+ */
+@Composable
+private fun HomeNewEpisodeMetadata(label: String) {
+    val colors = LocalHulkColors.current
+    Text(
+        text = label,
+        color = colors.text,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/**
  * Home catalog row on the accepted boxed card family. Movies and Series keep their own truthful
  * footers; live entries use the contained-logo Home live card. Row key, item keys, order, caps,
  * favorite long-press and focus restoration semantics stay identical to the previous Home row.
+ *
+ * [itemMetadata] and [itemBadge] are opt-in decorations used only by `new-episodes`: metadata
+ * replaces the series card's single metadata line and the badge is a passive artwork mark.
  */
-@Composable
-private fun HomeNewEpisodeFooter(event: LocalEpisodeNotification, episodeCount: Int) {
-    val colors = LocalHulkColors.current
-    // Only this row reserves the approved count line, so every card in the row stays aligned.
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = homeNewEpisodeLabel(event),
-            color = colors.textMuted,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            // A non-breaking space keeps the reserved count line's exact height when the series
-            // has one episode, so every card in this row stays aligned.
-            text = homeNewEpisodeCountLabel(episodeCount) ?: "\u00A0",
-            color = colors.gold,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            minLines = 1,
-            overflow = TextOverflow.Clip,
-        )
-    }
-}
-
 @Composable
 private fun HomeBoxedSection(
     title: String,
@@ -4647,7 +4647,8 @@ private fun HomeBoxedSection(
     homeRestoreOwner: HomeFocusRestoreOwner,
     firstItemFocusRequester: FocusRequester? = null,
     rowFocusTarget: HomeRowFocusTarget? = null,
-    itemFooter: (@Composable (ContentItem) -> Unit)? = null,
+    itemMetadata: (@Composable (ContentItem) -> Unit)? = null,
+    itemBadge: ((ContentItem) -> BoxedCardArtworkBadge?)? = null,
 ) {
     val colors = LocalHulkColors.current
     val adaptiveUi = LocalAdaptiveUi.current
@@ -4783,17 +4784,21 @@ private fun HomeBoxedSection(
                         onFocused = saveFocus,
                     )
 
-                    ContentType.SERIES -> SeriesCatalogBoxedCard(
-                        item = item,
-                        isFavorite = favorites.contains(item),
-                        onClick = { onOpen(item) },
-                        modifier = itemModifier.width(boxedCardWidth),
-                        onLongClick = { onToggleFavorite(item) },
-                        onFocused = saveFocus,
-                        footerAction = itemFooter?.let { footer ->
-                            @Composable { footer(item) }
-                        },
-                    )
+                    ContentType.SERIES -> {
+                        val metadata = itemMetadata?.let { content ->
+                            @Composable { content(item) }
+                        }
+                        SeriesCatalogBoxedCard(
+                            item = item,
+                            isFavorite = favorites.contains(item),
+                            onClick = { onOpen(item) },
+                            modifier = itemModifier.width(boxedCardWidth),
+                            onLongClick = { onToggleFavorite(item) },
+                            onFocused = saveFocus,
+                            footerMetadata = metadata,
+                            artworkBadge = itemBadge?.invoke(item),
+                        )
+                    }
 
                     ContentType.LIVE -> LiveChannelHomeCard(
                         name = item.name,

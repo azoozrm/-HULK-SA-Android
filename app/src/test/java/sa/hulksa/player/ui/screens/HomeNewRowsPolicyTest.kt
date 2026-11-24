@@ -127,6 +127,27 @@ class HomeNewRowsPolicyTest {
     }
 
     @Test
+    fun `pending count badge is numeric with the full Arabic phrase and absent for one`() {
+        assertNull(homeNewEpisodeArtworkBadge(0))
+        assertNull(homeNewEpisodeArtworkBadge(1))
+
+        homeNewEpisodeArtworkBadge(2)?.let { badge ->
+            assertEquals("2", badge.text)
+            assertEquals("حلقتان جديدتان", badge.contentDescription)
+        } ?: throw AssertionError("two pending episodes must show a badge")
+
+        homeNewEpisodeArtworkBadge(3)?.let { badge ->
+            assertEquals("3", badge.text)
+            assertEquals("3 حلقات جديدة", badge.contentDescription)
+        } ?: throw AssertionError("three pending episodes must show a badge")
+
+        homeNewEpisodeArtworkBadge(11)?.let { badge ->
+            assertEquals("11", badge.text)
+            assertEquals("11 حلقة جديدة", badge.contentDescription)
+        } ?: throw AssertionError("eleven pending episodes must show a badge")
+    }
+
+    @Test
     fun `read notifications leave the row and reduce the exact count`() {
         val series = listOf(content(10, ContentType.SERIES, "Series 10"))
         val notifications = listOf(

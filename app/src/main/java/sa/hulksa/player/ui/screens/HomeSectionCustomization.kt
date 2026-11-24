@@ -13,6 +13,7 @@ import sa.hulksa.player.data.playbackIsCompleted
 import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
 import sa.hulksa.player.model.HistoryEntry
+import sa.hulksa.player.ui.components.BoxedCardArtworkBadge
 
 /**
  * One stable Home content row. Keys are the LazyColumn identities and navigation-memory values;
@@ -377,6 +378,15 @@ internal fun homeNewEpisodeCountLabel(count: Int): String? = when {
     count <= 10 -> "$count حلقات جديدة"
     else -> "$count حلقة جديدة"
 }
+
+/**
+ * Passive artwork badge for the Home new-episode card: the short visible number plus the full
+ * Arabic phrase for accessibility. Exactly one pending episode returns null and reserves nothing.
+ */
+internal fun homeNewEpisodeArtworkBadge(count: Int): BoxedCardArtworkBadge? =
+    homeNewEpisodeCountLabel(count)?.let { description ->
+        BoxedCardArtworkBadge(text = count.toString(), contentDescription = description)
+    }
 
 internal fun homeNewEpisodeLabel(event: LocalEpisodeNotification): String =
     if (event.seasonNumber > 0 && event.episodeNumber > 0) {
