@@ -9,6 +9,19 @@ import sa.hulksa.player.security.persistableExternalUrlOrNull
 
 internal const val USER_LIBRARY_PREFERENCES_BASE = "hulk_user_library"
 
+/**
+ * The existing authoritative playback completion policy. A non-live entry is completed once its
+ * persisted position reaches this fraction of the known duration; opening details, starting
+ * playback or partial viewing below it is not completion. It is single-sourced here so Watch Next,
+ * Home and resume eligibility cannot drift apart.
+ */
+internal const val PLAYBACK_COMPLETED_RATIO = 0.92
+
+internal fun playbackIsCompleted(positionMs: Long, durationMs: Long): Boolean =
+    durationMs > 0L &&
+        positionMs > 0L &&
+        positionMs.toDouble() / durationMs >= PLAYBACK_COMPLETED_RATIO
+
 internal enum class HistoryDocumentState {
     MISSING,
     VALID,

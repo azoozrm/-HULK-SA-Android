@@ -110,7 +110,7 @@ internal fun historyPublicationAllowed(
 internal fun resumePositionForHistory(entries: List<HistoryEntry>, key: String): Long {
     val entry = entries.firstOrNull { it.key == key } ?: return 0L
     return entry.positionMs.takeIf {
-        entry.durationMs <= 0L || entry.positionMs.toDouble() / entry.durationMs < COMPLETED_RATIO
+        entry.durationMs <= 0L || !playbackIsCompleted(entry.positionMs, entry.durationMs)
     }?.coerceAtLeast(0L) ?: 0L
 }
 
@@ -843,5 +843,3 @@ class UserLibrary internal constructor(
         const val MAX_HISTORY = 100
     }
 }
-
-private const val COMPLETED_RATIO = .92

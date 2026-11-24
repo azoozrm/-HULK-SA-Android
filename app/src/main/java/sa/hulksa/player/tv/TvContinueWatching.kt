@@ -5,12 +5,12 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.abs
+import sa.hulksa.player.data.playbackIsCompleted
 import sa.hulksa.player.model.HistoryEntry
 import sa.hulksa.player.model.ProfileKind
 import sa.hulksa.player.security.isCredentialBearingIptvUrl
 
 internal const val TV_PROGRAM_PROVIDER_PREFIX = "hulk:v230:"
-private const val COMPLETED_RATIO = 0.92
 private const val DEFAULT_MAX_PROGRAMS = 20
 private const val FIRST_PROGRESS_SYNC_MS = 5_000L
 private const val MEANINGFUL_PROGRESS_MS = 12_000L
@@ -126,7 +126,7 @@ internal fun isTvContinueWatchingEligible(entry: HistoryEntry): Boolean =
         entry.positionMs > 0L &&
         entry.durationMs > 0L &&
         entry.positionMs < entry.durationMs &&
-        entry.positionMs.toDouble() / entry.durationMs < COMPLETED_RATIO
+        !playbackIsCompleted(entry.positionMs, entry.durationMs)
 
 internal fun shouldSyncTvProgress(
     lastSyncedPositionMs: Long,
@@ -134,9 +134,8 @@ internal fun shouldSyncTvProgress(
     durationMs: Long,
 ): Boolean {
     if (durationMs <= 0L || currentPositionMs <= 0L) return false
-    val lastSyncedCompleted = lastSyncedPositionMs > 0L &&
-        lastSyncedPositionMs.toDouble() / durationMs >= COMPLETED_RATIO
-    val currentCompleted = currentPositionMs.toDouble() / durationMs >= COMPLETED_RATIO
+    val lastSyncedCompleted = playbackIsCompleted(lastSyncedPositionMs, durationMs)
+    val currentCompleted = playbackIsCompleted(currentPositionMs, durationMs)
     if (currentCompleted) return !lastSyncedCompleted
     if (currentPositionMs >= durationMs) return false
     if (lastSyncedPositionMs < FIRST_PROGRESS_SYNC_MS) {

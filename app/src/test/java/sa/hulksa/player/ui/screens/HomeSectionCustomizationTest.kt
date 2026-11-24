@@ -18,14 +18,14 @@ class HomeSectionCustomizationTest {
                 "favorite-live",
                 "favorite-vod",
                 "new-episodes",
-                "downloads",
-                "because-watched",
-                "recommended",
                 "recent-movies",
                 "recent-series",
+                "because-watched",
+                "recommended",
+                "popular-live",
                 "top-movies",
                 "top-series",
-                "popular-live",
+                "downloads",
             ),
             HOME_DEFAULT_SECTION_ORDER,
         )
@@ -35,17 +35,64 @@ class HomeSectionCustomizationTest {
                 "قنواتك المفضلة",
                 "المفضلة",
                 "حلقات جديدة لك",
-                "التنزيلات الجارية",
-                "لانك شاهدت",
-                "مقترح لك",
                 "احدث اضافات NEO 4K — افلام",
                 "احدث اضافات NEO 4K — مسلسلات",
+                "لانك شاهدت",
+                "مقترح لك",
+                "قنوات مقترحة لك",
                 "الاعلى تقييما — افلام",
                 "الاعلى تقييما — مسلسلات",
-                "قنوات مقترحة لك",
+                "التنزيلات الجارية",
             ),
             HOME_SECTION_DEFINITIONS.map(HomeSectionDefinition::label),
         )
+    }
+
+    @Test
+    fun `saved order that matches a previous default is preserved, not reset`() {
+        val previousDefault = listOf(
+            "continue",
+            "favorite-live",
+            "favorite-vod",
+            "new-episodes",
+            "downloads",
+            "because-watched",
+            "recommended",
+            "recent-movies",
+            "recent-series",
+            "top-movies",
+            "top-series",
+            "popular-live",
+        )
+
+        assertEquals(previousDefault, normalizeHomeSectionOrder(previousDefault))
+    }
+
+    @Test
+    fun `saved order with missing keys keeps its relative order and appends in default order`() {
+        val saved = listOf("popular-live", "continue", "top-series")
+
+        val normalized = normalizeHomeSectionOrder(saved)
+
+        assertEquals(saved, normalized.take(saved.size))
+        assertEquals(
+            HOME_DEFAULT_SECTION_ORDER.filterNot { it in saved },
+            normalized.drop(saved.size),
+        )
+    }
+
+    @Test
+    fun `hidden preferences keep their committed order under the approved default`() {
+        val customization = HomeSectionCustomization(
+            order = HOME_DEFAULT_SECTION_ORDER,
+            hidden = setOf("recommended", "downloads"),
+        )
+
+        val rows = homeSectionRows(customization, HOME_DEFAULT_SECTION_ORDER.toSet())
+
+        assertEquals(HOME_DEFAULT_SECTION_ORDER, rows.map(HomeSectionRow::key))
+        assertEquals(setOf("recommended", "downloads"), rows.filter { it.hidden }.map { it.key }.toSet())
+        assertTrue(rows.filter { it.hidden }.none { it.visible })
     }
 
     @Test
@@ -225,6 +272,88 @@ class HomeSectionCustomizationTest {
         draft.cancel()
 
         assertEquals(HOME_DEFAULT_SECTION_ORDER, draft.committedKeys)
+    }
+
+    @Test
+    fun `moving row is revealed by stable key against complete viewport bounds`() {
+        // Row laid out above the viewport: scroll back by exactly the clipped top.
+        assertEquals(
+            -58,
+            homeSectionRevealScrollDelta(
+                visibleRows = listOf(HomeSectionRowViewportItem("downloads", offset = -58, size = 96)),
+                sectionKey = "downloads",
+                viewportStart = 0,
+                viewportEnd = 640,
+            ),
+        )
+        // Row partially below the viewport: scroll forward by exactly the clipped bottom.
+        assertEquals(
+            40,
+            homeSectionRevealScrollDelta(
+                visibleRows = listOf(HomeSectionRowViewportItem("downloads", offset = 600, size = 96)),
+                sectionKey = "downloads",
+                viewportStart = 0,
+                viewportEnd = 656,
+            ),
+        )
+        // Fully visible: no scroll. Exactly at the edge is still fully visible.
+        assertEquals(
+            0,
+            homeSectionRevealScrollDelta(
+                visibleRows = listOf(HomeSectionRowViewportItem("downloads", offset = 0, size = 96)),
+                sectionKey = "downloads",
+                viewportStart = 0,
+                viewportEnd = 640,
+            ),
+        )
+        assertEquals(
+            0,
+            homeSectionRevealScrollDelta(
+                visibleRows = listOf(HomeSectionRowViewportItem("downloads", offset = 544, size = 96)),
+                sectionKey = "downloads",
+                viewportStart = 0,
+                viewportEnd = 640,
+            ),
+        )
+        // Not laid out: the caller scrolls to the item index by stable identity.
+        assertNull(
+            homeSectionRevealScrollDelta(
+                visibleRows = listOf(HomeSectionRowViewportItem("continue", offset = 0, size = 96)),
+                sectionKey = "downloads",
+                viewportStart = 0,
+                viewportEnd = 640,
+            ),
+        )
+    }
+
+    @Test
+    fun `rapid successive and reversed moves stay exact and never skip a position`() {
+        val draft = HomeSectionOrderDraft(listOf("a", "b", "c", "d", "e"))
+        draft.start()
+        repeat(4) { draft.move("e", draft.displayKeys.indexOf("e") - 1) }
+        assertEquals(listOf("e", "a", "b", "c", "d"), draft.displayKeys)
+        // Upper boundary holds without wrapping or dropping the row.
+        repeat(3) { draft.move("e", draft.displayKeys.indexOf("e") - 1) }
+        assertEquals(listOf("e", "a", "b", "c", "d"), draft.displayKeys)
+        // Immediate reversal works from the boundary one step at a time.
+        draft.move("e", 1)
+        assertEquals(listOf("a", "e", "b", "c", "d"), draft.displayKeys)
+        draft.move("e", 0)
+        assertEquals(listOf("e", "a", "b", "c", "d"), draft.displayKeys)
+        // Lower boundary holds too.
+        repeat(6) { draft.move("e", draft.displayKeys.indexOf("e") + 1) }
+        assertEquals(listOf("a", "b", "c", "d", "e"), draft.displayKeys)
+    }
+
+    @Test
+    fun `commit still happens exactly once after a boundary move`() {
+        val draft = HomeSectionOrderDraft(listOf("a", "b", "c"))
+        draft.start()
+        draft.move("c", 1)
+        draft.move("c", 0)
+        assertEquals(listOf("c", "a", "b"), draft.commit())
+        assertNull(draft.commit())
+        assertFalse(draft.isMoving)
     }
 
     @Test

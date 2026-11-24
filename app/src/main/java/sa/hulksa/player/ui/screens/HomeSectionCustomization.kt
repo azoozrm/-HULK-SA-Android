@@ -9,12 +9,16 @@ import sa.hulksa.player.data.AccountProfileStateStore
 import sa.hulksa.player.data.LegacyProfileStatePolicy
 import sa.hulksa.player.data.LocalEpisodeNotification
 import sa.hulksa.player.data.LocalNotificationItem
+import sa.hulksa.player.data.playbackIsCompleted
 import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
+import sa.hulksa.player.model.HistoryEntry
 
 /**
  * One stable Home content row. Keys are the LazyColumn identities and navigation-memory values;
- * labels are the accepted Home wording and must not be renamed by customization.
+ * labels are the accepted Home wording and must not be renamed by customization. The order below is
+ * the owner-approved default order (R09) and is the migration append order for saved orders that
+ * predate a row.
  */
 internal data class HomeSectionDefinition(
     val key: String,
@@ -26,14 +30,14 @@ internal val HOME_SECTION_DEFINITIONS = listOf(
     HomeSectionDefinition("favorite-live", "قنواتك المفضلة"),
     HomeSectionDefinition("favorite-vod", "المفضلة"),
     HomeSectionDefinition("new-episodes", "حلقات جديدة لك"),
-    HomeSectionDefinition("downloads", "التنزيلات الجارية"),
-    HomeSectionDefinition("because-watched", "لانك شاهدت"),
-    HomeSectionDefinition("recommended", "مقترح لك"),
     HomeSectionDefinition("recent-movies", "احدث اضافات NEO 4K — افلام"),
     HomeSectionDefinition("recent-series", "احدث اضافات NEO 4K — مسلسلات"),
+    HomeSectionDefinition("because-watched", "لانك شاهدت"),
+    HomeSectionDefinition("recommended", "مقترح لك"),
+    HomeSectionDefinition("popular-live", "قنوات مقترحة لك"),
     HomeSectionDefinition("top-movies", "الاعلى تقييما — افلام"),
     HomeSectionDefinition("top-series", "الاعلى تقييما — مسلسلات"),
-    HomeSectionDefinition("popular-live", "قنوات مقترحة لك"),
+    HomeSectionDefinition("downloads", "التنزيلات الجارية"),
 )
 
 internal val HOME_DEFAULT_SECTION_ORDER: List<String> =
@@ -68,6 +72,7 @@ internal const val HOME_NEW_EPISODES_LIMIT = 20
 internal data class HomeNewEpisodeItem(
     val series: ContentItem,
     val event: LocalEpisodeNotification,
+    val episodeCount: Int,
 )
 
 /**
@@ -141,32 +146,236 @@ private fun storedNotificationSeriesTarget(event: LocalEpisodeNotification): Con
 }
 
 /**
- * Distinct resolvable series with a genuinely detected new-episode event. The existing local
- * notification list is already newest-first and profile-scoped; the first event per series is the
- * truthful latest one. [seriesById] is the bounded resolver output above, so eligibility is not
- * limited by the compact Home catalog. Disabled notifications, unsubscribed series and unresolved
- * series are omitted instead of being inferred.
+ * Completed-episode index for the Home new-episode row, derived from the existing persisted
+ * playback completion policy and existing history identity. Only genuine completion hides a card;
+ * opening details, starting playback or partial progress stays eligible. A history entry is matched
+ * to an event by the persisted series identity plus either the episode stream id or the
+ * season/episode numbers the playback record already carries. Entries without a persisted series
+ * identity are never treated as completed, so the row can never hide a card speculatively.
+ */
+internal class HomeCompletedEpisodeIndex(history: List<HistoryEntry>) {
+    private val completedEpisodeIds: Set<Pair<Int, Int>>
+    private val completedEpisodeNumbers: Set<Triple<Int, Int, Int>>
+
+    init {
+        val completedSeriesEntries = history.asSequence()
+            .filter { entry ->
+                !entry.isLive &&
+                    entry.parentContentId != null &&
+                    (
+                        entry.streamKind.equals("series", ignoreCase = true) ||
+                            entry.key.startsWith("SERIES:")
+                        ) &&
+                    playbackIsCompleted(entry.positionMs, entry.durationMs)
+            }
+            .toList()
+        completedEpisodeIds = completedSeriesEntries.mapNotNullTo(hashSetOf()) { entry ->
+            val seriesId = entry.parentContentId ?: return@mapNotNullTo null
+            entry.streamId.takeIf { it > 0 }?.let { episodeId -> seriesId to episodeId }
+        }
+        completedEpisodeNumbers = completedSeriesEntries.mapNotNullTo(hashSetOf()) { entry ->
+            val seriesId = entry.parentContentId ?: return@mapNotNullTo null
+            val season = entry.season?.takeIf { it > 0 } ?: return@mapNotNullTo null
+            val episode = entry.episodeNumber?.takeIf { it > 0 } ?: return@mapNotNullTo null
+            Triple(seriesId, season, episode)
+        }
+    }
+
+    fun isCompleted(event: LocalEpisodeNotification): Boolean {
+        val episodeId = event.episodeId
+        if (episodeId != null && event.seriesId to episodeId in completedEpisodeIds) return true
+        if (event.seasonNumber <= 0 || event.episodeNumber <= 0) return false
+        return Triple(event.seriesId, event.seasonNumber, event.episodeNumber) in
+            completedEpisodeNumbers
+    }
+}
+
+/**
+ * One card per series with at least one remaining eligible detected episode. Equivalent
+ * notification events for the same logical episode are grouped *before* eligibility is decided:
+ * the stored stable key, the same valid season/episode numbers, or the same provider episode id
+ * (only while the numbers do not conflict) make one logical episode. If any equivalent event is
+ * read or its viewing is completed, that logical episode is suppressed; otherwise it is counted
+ * exactly once. Read or completed duplicates therefore cannot keep a hidden episode on Home.
+ * [seriesById] is the bounded resolver output above, so eligibility is not limited by the compact
+ * Home catalog. Disabled notifications, unsubscribed series and unresolved series are omitted
+ * instead of being inferred. The footer is the highest season/episode among the remaining logical
+ * episodes, never the newest notification timestamp; series keep the newest-remaining order and the
+ * 20-series cap is applied after eligibility and grouping.
  */
 internal fun homeNewEpisodeItems(
     notifications: List<LocalNotificationItem>,
     seriesById: Map<Int, ContentItem>,
     subscribedSeriesIds: Set<Int>,
     enabled: Boolean,
+    history: List<HistoryEntry> = emptyList(),
     limit: Int = HOME_NEW_EPISODES_LIMIT,
 ): List<HomeNewEpisodeItem> {
     if (!enabled || subscribedSeriesIds.isEmpty() || seriesById.isEmpty()) return emptyList()
-    val seenSeriesIds = hashSetOf<Int>()
-    return notifications.asSequence()
+    val completedIndex = HomeCompletedEpisodeIndex(history)
+    val eventsBySeries = LinkedHashMap<Int, MutableList<LocalEpisodeNotification>>()
+    notifications.asSequence()
         .filterIsInstance<LocalNotificationItem.Episode>()
-        .map { it.notification }
-        .filter { event ->
-            event.seriesId in subscribedSeriesIds && seenSeriesIds.add(event.seriesId)
+        .map(LocalNotificationItem.Episode::notification)
+        .filter { event -> event.seriesId in subscribedSeriesIds && event.seriesId in seriesById }
+        .forEach { event ->
+            eventsBySeries.getOrPut(event.seriesId) { mutableListOf() } += event
         }
-        .mapNotNull { event ->
-            seriesById[event.seriesId]?.let { item -> HomeNewEpisodeItem(item, event) }
-        }
+    val cards = eventsBySeries.entries.mapNotNull { (seriesId, events) ->
+        val pending = homePendingLogicalEpisodes(events, completedIndex)
+        if (pending.isEmpty()) return@mapNotNull null
+        val series = seriesById[seriesId] ?: return@mapNotNull null
+        HomeSeriesNewEpisodes(
+            series = series,
+            pending = pending,
+            firstEventIndex = pending.minOf(HomePendingEpisode::firstEventIndex),
+        )
+    }
+    return cards.asSequence()
+        .sortedBy(HomeSeriesNewEpisodes::firstEventIndex)
         .take(limit.coerceAtLeast(0))
+        .map { card ->
+            HomeNewEpisodeItem(
+                series = card.series,
+                event = card.pending.maxWithOrNull(HOME_PENDING_EPISODE_ORDER)?.event
+                    ?: card.pending.first().event,
+                episodeCount = card.pending.size,
+            )
+        }
         .toList()
+}
+
+private data class HomeSeriesNewEpisodes(
+    val series: ContentItem,
+    val pending: List<HomePendingEpisode>,
+    val firstEventIndex: Int,
+)
+
+private data class HomeLogicalEpisode(
+    val events: List<LocalEpisodeNotification>,
+    val firstEventIndex: Int,
+)
+
+private data class HomePendingEpisode(
+    val event: LocalEpisodeNotification,
+    val firstEventIndex: Int,
+)
+
+private val HOME_EPISODE_ORDER: Comparator<LocalEpisodeNotification> =
+    compareBy(LocalEpisodeNotification::seasonNumber, LocalEpisodeNotification::episodeNumber)
+
+private val HOME_PENDING_EPISODE_ORDER: Comparator<HomePendingEpisode> =
+    compareBy({ it.event.seasonNumber }, { it.event.episodeNumber })
+
+/**
+ * Equivalence classes for the stored events of one series. Events are merged transitively by the
+ * existing stable episode key, by identical valid season/episode identity, and by the same provider
+ * episode id. Two events that both carry valid but different season/episode numbers are never merged
+ * by id, so unrelated episodes cannot collapse into one count.
+ */
+private fun homeLogicalEpisodeGroups(
+    events: List<LocalEpisodeNotification>,
+): List<HomeLogicalEpisode> {
+    if (events.isEmpty()) return emptyList()
+    val parent = IntArray(events.size) { it }
+
+    fun find(index: Int): Int {
+        var root = index
+        while (parent[root] != root) root = parent[root]
+        var current = index
+        while (parent[current] != current) {
+            val next = parent[current]
+            parent[current] = root
+            current = next
+        }
+        return root
+    }
+
+    fun union(first: Int, second: Int) {
+        val firstRoot = find(first)
+        val secondRoot = find(second)
+        if (firstRoot != secondRoot) parent[secondRoot] = firstRoot
+    }
+
+    val firstByStableKey = HashMap<String, Int>()
+    val firstByNumber = HashMap<Pair<Int, Int>, Int>()
+    val firstByEpisodeId = HashMap<Int, Int>()
+
+    events.forEachIndexed { index, event ->
+        event.episodeStableKey.trim().takeIf(String::isNotEmpty)?.let { stableKey ->
+            val previous = firstByStableKey[stableKey]
+            if (previous == null) {
+                firstByStableKey[stableKey] = index
+            } else {
+                union(previous, index)
+            }
+        }
+        val hasValidNumbers = event.seasonNumber > 0 && event.episodeNumber > 0
+        if (hasValidNumbers) {
+            val number = event.seasonNumber to event.episodeNumber
+            val previous = firstByNumber[number]
+            if (previous == null) {
+                firstByNumber[number] = index
+            } else {
+                union(previous, index)
+            }
+        }
+        event.episodeId?.takeIf { it > 0 }?.let { episodeId ->
+            val previous = firstByEpisodeId[episodeId]
+            if (previous == null) {
+                firstByEpisodeId[episodeId] = index
+            } else {
+                val previousEvent = events[previous]
+                val previousHasValidNumbers =
+                    previousEvent.seasonNumber > 0 && previousEvent.episodeNumber > 0
+                val sameNumbers = previousEvent.seasonNumber == event.seasonNumber &&
+                    previousEvent.episodeNumber == event.episodeNumber
+                if (!previousHasValidNumbers || !hasValidNumbers || sameNumbers) {
+                    union(previous, index)
+                }
+            }
+        }
+    }
+
+    val groups = LinkedHashMap<Int, MutableList<Pair<Int, LocalEpisodeNotification>>>()
+    events.forEachIndexed { index, event ->
+        groups.getOrPut(find(index)) { mutableListOf() } += index to event
+    }
+    return groups.values.map { members ->
+        HomeLogicalEpisode(
+            events = members.map { it.second },
+            firstEventIndex = members.minOf { it.first },
+        )
+    }
+}
+
+/**
+ * Remaining logical episodes of one series: a logical episode is suppressed when any equivalent
+ * notification is read or when the authoritative playback history confirms completion.
+ */
+private fun homePendingLogicalEpisodes(
+    events: List<LocalEpisodeNotification>,
+    completedIndex: HomeCompletedEpisodeIndex,
+): List<HomePendingEpisode> = homeLogicalEpisodeGroups(events).mapNotNull { group ->
+    val suppressed = group.events.any { it.read } || group.events.any(completedIndex::isCompleted)
+    if (suppressed) {
+        null
+    } else {
+        group.events.maxWithOrNull(HOME_EPISODE_ORDER)?.let { newest ->
+            HomePendingEpisode(event = newest, firstEventIndex = group.firstEventIndex)
+        }
+    }
+}
+
+/**
+ * Approved multiple-episode indicator. One remaining episode keeps the existing season/episode
+ * footer only; two uses the Arabic dual form; 3..10 the plural form and 11+ the singular form.
+ */
+internal fun homeNewEpisodeCountLabel(count: Int): String? = when {
+    count <= 1 -> null
+    count == 2 -> "حلقتان جديدتان"
+    count <= 10 -> "$count حلقات جديدة"
+    else -> "$count حلقة جديدة"
 }
 
 internal fun homeNewEpisodeLabel(event: LocalEpisodeNotification): String =
@@ -251,6 +460,34 @@ internal fun moveHomeSectionKey(
     val to = targetIndex.coerceIn(0, keys.lastIndex)
     if (to == from) return keys
     return keys.toMutableList().apply { add(to, removeAt(from)) }
+}
+
+/** One laid-out manager row in viewport coordinates, keyed by the stable section key. */
+internal data class HomeSectionRowViewportItem(
+    val key: String,
+    val offset: Int,
+    val size: Int,
+)
+
+/**
+ * Smallest non-animated scroll delta that makes the moving row completely visible inside the
+ * manager list viewport, resolved by stable row identity rather than a list index. Null means the
+ * row is not laid out at all (the caller scrolls to its item index); zero means it is already fully
+ * visible. A row that is laid out but clipped by an edge still returns the exact deficit, so it can
+ * never stay attached half-hidden at the upper or lower boundary.
+ */
+internal fun homeSectionRevealScrollDelta(
+    visibleRows: List<HomeSectionRowViewportItem>,
+    sectionKey: String,
+    viewportStart: Int,
+    viewportEnd: Int,
+): Int? {
+    val row = visibleRows.firstOrNull { it.key == sectionKey } ?: return null
+    return when {
+        row.offset < viewportStart -> row.offset - viewportStart
+        row.offset + row.size > viewportEnd -> row.offset + row.size - viewportEnd
+        else -> 0
+    }
 }
 
 /**

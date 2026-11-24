@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,6 +75,9 @@ import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 
+/** Bounded frames used to reveal and refocus the moving row after one remote step. */
+private const val MOVING_ROW_REVEAL_ATTEMPTS = 3
+
 /**
  * Home-only ordering and hide/show manager.
  *
@@ -99,6 +103,8 @@ internal fun HomeSectionManagerDialog(
     var backSequenceConsumed by remember { mutableStateOf(false) }
     var dragPointerY by remember { mutableFloatStateOf(Float.NaN) }
     var listWindowBounds by remember { mutableStateOf<Rect?>(null) }
+    var focusedRowKey by remember { mutableStateOf<String?>(null) }
+    var focusRestoreKey by remember { mutableStateOf<String?>(null) }
     val displayKeys = orderDraft.displayKeys
     val rowsByKey = remember(rows) { rows.associateBy(HomeSectionRow::key) }
     val displayRows = remember(displayKeys, rowsByKey) {
@@ -118,14 +124,51 @@ internal fun HomeSectionManagerDialog(
     }
 
     fun cancelMove() {
+        val restoredKey = movingKey
         orderDraft.cancel()
         finishMove()
+        // The committed order snaps back: bring the row the customer was moving back into view.
+        if (restoredKey != null) focusRestoreKey = restoredKey
     }
 
     fun commitMove() {
         val committed = orderDraft.commit() ?: return
         finishMove()
         commitOrder(committed)
+    }
+
+    fun moveMovingRow(delta: Int) {
+        val key = movingKey ?: return
+        val keys = orderDraft.displayKeys
+        val index = keys.indexOf(key)
+        if (index < 0) return
+        val target = index + delta
+        if (target in keys.indices) orderDraft.move(key, target)
+    }
+
+    /**
+     * Makes one stable row completely visible inside the list viewport and keeps focus on it.
+     * The target is resolved by key, and a row that is laid out but clipped by either edge is
+     * scrolled by the exact deficit instead of being left attached at the boundary. Each bounded
+     * attempt re-measures the real layout, so a frame that still shows the previous order cannot
+     * leave the row half-hidden, and focus is re-requested whenever it does not own the row.
+     */
+    suspend fun revealAndFocusRow(key: String) {
+        repeat(MOVING_ROW_REVEAL_ATTEMPTS) {
+            val index = orderDraft.displayKeys.indexOf(key)
+            if (index < 0) return
+            val delta = listState.movingRowRevealDelta(key)
+            when {
+                delta == null -> listState.scrollToItem(index)
+                delta != 0 -> listState.scrollBy(delta.toFloat())
+            }
+            withFrameNanos { }
+            // Idempotent when the row already owns focus; recovers a row whose focus was dropped
+            // while its item was clipped by the viewport.
+            runCatching { rowFocusRequesters[key]?.requestFocus() }
+            withFrameNanos { }
+            if (delta == 0 && focusedRowKey == key) return
+        }
     }
 
     val applyDragPointer: (Float) -> Unit = { pointerY ->
@@ -175,17 +218,17 @@ internal fun HomeSectionManagerDialog(
             withFrameNanos { }
         }
     }
-    // A remote move keeps the moved row attached, revealed and focused after each step.
+    // A remote move keeps the moved row fully revealed and focused after each step.
     LaunchedEffect(displayKeys, movingKey, remoteMoving) {
         val key = movingKey ?: return@LaunchedEffect
         if (!remoteMoving) return@LaunchedEffect
-        val index = displayKeys.indexOf(key)
-        if (index < 0) return@LaunchedEffect
-        if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
-            listState.scrollToItem(index)
-            withFrameNanos { }
-            runCatching { rowFocusRequesters[key]?.requestFocus() }
-        }
+        revealAndFocusRow(key)
+    }
+    // Cancelling the draft restores the committed order; reveal the row that was being moved.
+    LaunchedEffect(focusRestoreKey, displayKeys) {
+        val key = focusRestoreKey ?: return@LaunchedEffect
+        revealAndFocusRow(key)
+        focusRestoreKey = null
     }
     LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -222,16 +265,28 @@ internal fun HomeSectionManagerDialog(
                         // the draft, keeps the manager open and its release can never close it.
                         val isBack =
                             event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BACK
-                        if (isBack && (movingKey != null || backSequenceConsumed)) {
-                            if (event.type == KeyEventType.KeyDown) {
-                                if (movingKey != null) cancelMove()
-                                backSequenceConsumed = true
-                            } else if (event.type == KeyEventType.KeyUp) {
-                                backSequenceConsumed = false
+                        val movingNow = movingKey != null && remoteMoving
+                        when {
+                            isBack && (movingKey != null || backSequenceConsumed) -> {
+                                if (event.type == KeyEventType.KeyDown) {
+                                    if (movingKey != null) cancelMove()
+                                    backSequenceConsumed = true
+                                } else if (event.type == KeyEventType.KeyUp) {
+                                    backSequenceConsumed = false
+                                }
+                                true
                             }
-                            true
-                        } else {
-                            false
+                            // One owner for remote movement: the draft row is moved here, so a
+                            // transient focus loss can never strand or double-handle a direction.
+                            movingNow && event.key == Key.DirectionUp -> {
+                                if (event.type == KeyEventType.KeyUp) moveMovingRow(-1)
+                                true
+                            }
+                            movingNow && event.key == Key.DirectionDown -> {
+                                if (event.type == KeyEventType.KeyUp) moveMovingRow(1)
+                                true
+                            }
+                            else -> false
                         }
                     },
             ) {
@@ -288,17 +343,14 @@ internal fun HomeSectionManagerDialog(
                                     remoteMoving = true
                                 }
                             },
-                            onMoveUp = {
-                                val index = orderDraft.displayKeys.indexOf(row.key)
-                                if (index > 0) orderDraft.move(row.key, index - 1)
-                            },
-                            onMoveDown = {
-                                val index = orderDraft.displayKeys.indexOf(row.key)
-                                if (index in 0 until orderDraft.displayKeys.lastIndex) {
-                                    orderDraft.move(row.key, index + 1)
+                            onCommitMove = { commitMove() },
+                            onFocusChange = { focused ->
+                                if (focused) {
+                                    focusedRowKey = row.key
+                                } else if (focusedRowKey == row.key) {
+                                    focusedRowKey = null
                                 }
                             },
-                            onCommitMove = { commitMove() },
                             onDragStart = { pointerY ->
                                 if (movingKey == null) {
                                     dragPointerY = pointerY
@@ -346,9 +398,8 @@ private fun HomeSectionManagerRow(
     moving: Boolean,
     onToggle: () -> Unit,
     onEnterMove: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
     onCommitMove: () -> Unit,
+    onFocusChange: (Boolean) -> Unit,
     onDragStart: (Float) -> Unit,
     onDragMove: (Float) -> Unit,
     onDrop: () -> Unit,
@@ -363,9 +414,8 @@ private fun HomeSectionManagerRow(
     val rowTopWindow = remember { mutableFloatStateOf(0f) }
     val currentOnToggle by rememberUpdatedState(onToggle)
     val currentOnEnterMove by rememberUpdatedState(onEnterMove)
-    val currentOnMoveUp by rememberUpdatedState(onMoveUp)
-    val currentOnMoveDown by rememberUpdatedState(onMoveDown)
     val currentOnCommitMove by rememberUpdatedState(onCommitMove)
+    val currentOnFocusChange by rememberUpdatedState(onFocusChange)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDragMove by rememberUpdatedState(onDragMove)
     val currentOnDrop by rememberUpdatedState(onDrop)
@@ -397,11 +447,16 @@ private fun HomeSectionManagerRow(
             .onGloballyPositioned { coordinates ->
                 rowTopWindow.floatValue = coordinates.boundsInWindow().top
             }
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                currentOnFocusChange(it.isFocused)
+            }
             .focusable()
             .onPreviewKeyEvent { event ->
                 val selectKey = event.key == Key.Enter || event.key == Key.DirectionCenter
                 when {
+                    // Direction keys are owned by the dialog while a draft is moving; the row only
+                    // keeps the accepted commit gesture for its own move release.
                     moving -> when {
                         selectKey -> {
                             if (event.type == KeyEventType.KeyUp) {
@@ -411,14 +466,6 @@ private fun HomeSectionManagerRow(
                                     currentOnCommitMove()
                                 }
                             }
-                            true
-                        }
-                        event.key == Key.DirectionUp -> {
-                            if (event.type == KeyEventType.KeyUp) currentOnMoveUp()
-                            true
-                        }
-                        event.key == Key.DirectionDown -> {
-                            if (event.type == KeyEventType.KeyUp) currentOnMoveDown()
                             true
                         }
                         else -> false
@@ -541,4 +588,19 @@ private fun HomeSectionManagerRow(
             modifier = Modifier.size(18.dp),
         )
     }
+}
+
+/** Current clipped delta for one row by stable key; null when it is not laid out at all. */
+private fun LazyListState.movingRowRevealDelta(key: String): Int? {
+    val layout = layoutInfo
+    val visibleRows = layout.visibleItemsInfo.mapNotNull { item ->
+        val itemKey = item.key as? String ?: return@mapNotNull null
+        HomeSectionRowViewportItem(key = itemKey, offset = item.offset, size = item.size)
+    }
+    return homeSectionRevealScrollDelta(
+        visibleRows = visibleRows,
+        sectionKey = key,
+        viewportStart = layout.viewportStartOffset,
+        viewportEnd = layout.viewportEndOffset,
+    )
 }

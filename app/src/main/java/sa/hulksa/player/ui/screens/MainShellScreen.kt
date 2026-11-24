@@ -2140,17 +2140,19 @@ private fun CinemaHomeScreen(
         state.homeNewEpisodeSeries,
         state.notificationSubscribedSeriesIds,
         newEpisodeNotificationsEnabled,
+        state.history,
     ) {
         homeNewEpisodeItems(
             notifications = state.localNotifications,
             seriesById = state.homeNewEpisodeSeries,
             subscribedSeriesIds = state.notificationSubscribedSeriesIds,
             enabled = newEpisodeNotificationsEnabled,
+            history = state.history,
         )
     }
     val newEpisodeSeries = remember(newEpisodeItems) { newEpisodeItems.map { it.series } }
     val newEpisodeBySeriesId = remember(newEpisodeItems) {
-        newEpisodeItems.associate { it.series.id to it.event }
+        newEpisodeItems.associateBy { it.series.id }
     }
     // One effective Home row model drives rendering, row indices, LazyColumn keys and focus
     // restoration. Hiding a row never removes its content, and an empty source creates no row.
@@ -2641,8 +2643,8 @@ private fun CinemaHomeScreen(
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                             itemFooter = { series ->
-                                newEpisodeBySeriesId[series.id]?.let { event ->
-                                    HomeNewEpisodeFooter(event)
+                                newEpisodeBySeriesId[series.id]?.let { item ->
+                                    HomeNewEpisodeFooter(item.event, item.episodeCount)
                                 }
                             },
                         )
@@ -4601,16 +4603,30 @@ private fun HomePlaceholder(
  * favorite long-press and focus restoration semantics stay identical to the previous Home row.
  */
 @Composable
-private fun HomeNewEpisodeFooter(event: LocalEpisodeNotification) {
+private fun HomeNewEpisodeFooter(event: LocalEpisodeNotification, episodeCount: Int) {
     val colors = LocalHulkColors.current
-    Text(
-        text = homeNewEpisodeLabel(event),
-        color = colors.textMuted,
-        fontSize = 9.sp,
-        fontWeight = FontWeight.Medium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    // Only this row reserves the approved count line, so every card in the row stays aligned.
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = homeNewEpisodeLabel(event),
+            color = colors.textMuted,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            // A non-breaking space keeps the reserved count line's exact height when the series
+            // has one episode, so every card in this row stays aligned.
+            text = homeNewEpisodeCountLabel(episodeCount) ?: "\u00A0",
+            color = colors.gold,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            minLines = 1,
+            overflow = TextOverflow.Clip,
+        )
+    }
 }
 
 @Composable
