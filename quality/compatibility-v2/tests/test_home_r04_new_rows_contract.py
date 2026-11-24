@@ -70,6 +70,22 @@ class HomeR04NewRowsContractTest(unittest.TestCase):
         self.assertIn("internal fun homeNewEpisodeArtworkBadge(count: Int)", source)
         self.assertIn("BoxedCardArtworkBadge(text = count.toString(), contentDescription = description)", source)
 
+    def test_new_episode_badge_uses_notification_counter_appearance(self) -> None:
+        components = COMPONENTS.read_text(encoding="utf-8")
+        start = components.index("artworkBadge?.let { badge ->")
+        block = components[start : components.index("Column(", start)]
+
+        # R12: accepted notification-counter paint, still inside the 24dp/7dp badge geometry.
+        self.assertIn(".size(24.dp)", block)
+        self.assertIn(".padding(7.dp)", block)
+        self.assertIn(".background(colors.goldBright)", block)
+        self.assertIn(".border(1.dp, colors.background, CircleShape)", block)
+        self.assertIn("color = Color.Black", block)
+        self.assertIn("fontWeight = FontWeight.Black", block)
+        self.assertIn("lineHeight = 14.sp", block)
+        self.assertNotIn("Color.Black.copy(alpha = .78f)", block)
+        self.assertNotIn("Color.White.copy(alpha = .16f)", block)
+
     def test_manager_model_keeps_empty_and_hidden_rows_available(self) -> None:
         source = HOME_SECTIONS.read_text(encoding="utf-8")
         shell = MAIN_SHELL.read_text(encoding="utf-8")

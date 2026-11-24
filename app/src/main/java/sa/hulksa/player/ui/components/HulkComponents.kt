@@ -1152,23 +1152,28 @@ internal fun BoxedCatalogCard(
             artworkBadge?.let { badge ->
                 // Same geometry as the accepted saved-heart badge, on the opposite physical corner.
                 // It is inside the square artwork, so it cannot change the card measurement.
+                // R12 appearance follows the notification counter (goldBright body, black numeral,
+                // 1dp background border); the 24dp/7dp geometry is the accepted badge's, not the
+                // notification badge's 18dp box, so its text offset is not copied.
                 Box(
                     modifier = Modifier
                         .align(AbsoluteAlignment.TopLeft)
                         .padding(7.dp)
                         .size(24.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = .78f))
-                        .border(1.dp, Color.White.copy(alpha = .16f), CircleShape)
+                        .background(colors.goldBright)
+                        .border(1.dp, colors.background, CircleShape)
                         .clearAndSetSemantics { contentDescription = badge.contentDescription },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = badge.text,
-                        color = colors.gold,
+                        color = Color.Black,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Black,
                         maxLines = 1,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
