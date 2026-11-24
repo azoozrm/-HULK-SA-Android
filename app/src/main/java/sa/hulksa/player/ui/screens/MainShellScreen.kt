@@ -4616,6 +4616,10 @@ private fun HomeNewEpisodeMetadata(label: String) {
         color = colors.text,
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
+        // The inherited Material tracking adds ~10dp across this 20-character Arabic line, which
+        // would clip the episode number in the 105dp phone card. Keep the accepted 10sp size and
+        // let the line use its natural Arabic tracking instead of shrinking the font.
+        letterSpacing = 0.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
