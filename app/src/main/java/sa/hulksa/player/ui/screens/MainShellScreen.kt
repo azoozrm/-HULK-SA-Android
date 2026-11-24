@@ -4611,17 +4611,17 @@ private fun HomePlaceholder(
 @Composable
 private fun HomeNewEpisodeMetadata(label: String) {
     val colors = LocalHulkColors.current
+    val adaptiveUi = LocalAdaptiveUi.current
+    // Same accepted gold season/episode treatment as the Continue Watching card.
     Text(
         text = label,
-        color = colors.text,
-        fontSize = 10.sp,
+        color = colors.gold,
+        fontSize = if (adaptiveUi.isTelevision) 10.sp else 9.sp,
+        lineHeight = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
         fontWeight = FontWeight.Bold,
-        // The inherited Material tracking adds ~10dp across this 20-character Arabic line, which
-        // would clip the episode number in the 105dp phone card. Keep the accepted 10sp size and
-        // let the line use its natural Arabic tracking instead of shrinking the font.
-        letterSpacing = 0.sp,
         maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        minLines = 1,
+        textAlign = TextAlign.Center,
     )
 }
 

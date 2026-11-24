@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1180,29 +1181,68 @@ internal fun BoxedCatalogCard(
                 .padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = item.name,
-                color = colors.text,
-                fontWeight = FontWeight.Bold,
-                fontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
-                lineHeight = if (adaptiveUi.isTelevision) 15.sp else 14.sp,
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(5.dp))
             if (footerMetadata != null) {
-                // Same accepted single metadata row and typography; the override replaces the
-                // rating/season group instead of adding another footer row.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    footerMetadata()
+                // R11 footer balance: the probe keeps the accepted R10 content height (two title
+                // line boxes + 5dp + one metadata line), while the real one/two-line title and the
+                // caller's episode line sit as one tight group centered inside it. The card
+                // measurement therefore stays exactly the accepted series-card height.
+                val titleFontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp
+                val titleLineHeight = if (adaptiveUi.isTelevision) 15.sp else 14.sp
+                val titleStyle = LocalTextStyle.current.copy(
+                    fontSize = titleFontSize,
+                    lineHeight = titleLineHeight,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Box(Modifier.fillMaxWidth()) {
+                    Column(Modifier.clearAndSetSemantics { }) {
+                        Text(
+                            text = "\u00A0\n\u00A0",
+                            style = titleStyle,
+                            color = Color.Transparent,
+                            maxLines = 2,
+                            minLines = 2,
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            text = "\u00A0",
+                            color = Color.Transparent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            minLines = 1,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.matchParentSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = item.name,
+                            color = colors.text,
+                            style = titleStyle,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        footerMetadata()
+                    }
                 }
             } else {
+                Text(
+                    text = item.name,
+                    color = colors.text,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
+                    lineHeight = if (adaptiveUi.isTelevision) 15.sp else 14.sp,
+                    maxLines = 2,
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(5.dp))
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
