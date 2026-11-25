@@ -295,7 +295,6 @@ internal fun HomeSectionManagerDialog(
             ) {
                 ManagementDialogHeader(
                     title = "ادارة الرئيسية",
-                    scope = "الرئيسية فقط",
                     closeDescription = if (movingKey != null) "الغاء الترتيب" else "اغلاق",
                     onClose = {
                         if (movingKey != null) cancelMove() else onDismiss()

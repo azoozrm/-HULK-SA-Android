@@ -5,16 +5,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -72,14 +69,16 @@ internal fun homeSectionIcon(sectionKey: String): ImageVector = when (sectionKey
 }
 
 /**
- * Shared header of the four management windows: a centered management glyph/title, a compact
- * scope line, and the close action at the physical LEFT. The close action is intentionally outside
- * the centered group so it can never shift the title.
+ * Shared header of the four management windows: a centered management glyph/title and the close
+ * action at the physical LEFT. The close action is intentionally outside the centered group so it
+ * can never shift the title.
+ *
+ * The header carries no scope/subtitle line (owner R03): none of the four windows shows one, so no
+ * empty slot is reserved and the freed space goes into the header's bottom gap.
  */
 @Composable
 internal fun ManagementDialogHeader(
     title: String,
-    scope: String,
     closeDescription: String,
     onClose: () -> Unit,
     closeFocusRequester: FocusRequester? = null,
@@ -88,7 +87,8 @@ internal fun ManagementDialogHeader(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp),
+            .testTag("management-dialog-header")
+            .padding(bottom = 14.dp),
     ) {
         Column(
             modifier = Modifier
@@ -120,12 +120,6 @@ internal fun ManagementDialogHeader(
                     )
                 }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = scope,
-                color = colors.textMuted,
-                fontSize = 10.sp,
-            )
         }
         ManagementCloseButton(
             description = closeDescription,
@@ -171,95 +165,68 @@ private fun ManagementCloseButton(
 }
 
 private data class ManagementHint(
-    val key: String,
+    /** Remote key or touch word shown as the key indicator, or null when the back glyph is drawn. */
+    val key: String?,
     val label: String,
-    val accent: Boolean,
+    /** Optional qualifier between the key and the label, e.g. the browser's `مطولا`. */
+    val qualifier: String? = null,
+    val backIcon: Boolean = false,
 )
 
 /**
- * Fixed contextual bar. TV hints follow the physical RIGHT-to-LEFT order of the owner reference;
- * phone hints describe the touch gestures instead of remote keys. Hints are passive: they add no
- * focus stop and never scroll with the list.
+ * Fixed contextual bar of the four management dialogs. TV hints follow the physical RIGHT-to-LEFT
+ * order of the owner reference; phone hints describe the touch gestures instead of remote keys.
+ * Hints are passive: they add no focus stop and never scroll with the list.
+ *
+ * R03/R04 presentation is the shared [RemoteHintStrip], the same component the Live channel browser
+ * uses: one integrated line of light 10sp tokens under a hairline, no chips, BACK drawn with the
+ * app's back glyph facing physically right. Meaning, wording, physical order and behaviour are
+ * unchanged.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ManagementHintBar(
     isTv: Boolean,
     moving: Boolean,
     reorderEnabled: Boolean,
 ) {
-    val colors = LocalHulkColors.current
     val hints = when {
         isTv && moving -> listOf(
-            ManagementHint("OK", "حفظ", true),
-            ManagementHint("↑ ↓", "تحريك", false),
-            ManagementHint("BACK", "الغاء", false),
+            ManagementHint("OK", "حفظ"),
+            ManagementHint("↑ ↓", "تحريك"),
+            ManagementHint(null, "الغاء", backIcon = true),
         )
         isTv -> buildList {
-            add(ManagementHint("OK", "اظهار / اخفاء", true))
-            if (reorderEnabled) add(ManagementHint("OK مطول", "ترتيب", true))
-            add(ManagementHint("BACK", "حفظ وخروج", false))
+            add(ManagementHint("OK", "اظهار / اخفاء"))
+            if (reorderEnabled) add(ManagementHint("OK", "ترتيب", qualifier = "مطولا"))
+            add(ManagementHint(null, "حفظ وخروج", backIcon = true))
         }
         moving -> listOf(
-            ManagementHint("اسحب", "تحريك", true),
-            ManagementHint("افلت", "حفظ", false),
+            ManagementHint("اسحب", "تحريك"),
+            ManagementHint("افلت", "حفظ"),
         )
         else -> buildList {
-            add(ManagementHint("اضغط", "اظهار / اخفاء", true))
-            if (reorderEnabled) add(ManagementHint("اضغط مطولا", "ترتيب", true))
+            add(ManagementHint("اضغط", "اظهار / اخفاء"))
+            if (reorderEnabled) add(ManagementHint("اضغط", "ترتيب", qualifier = "مطولا"))
         }
     }
     Column(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(1.dp)
                 .background(NeoNeutralSurfaces.stroke),
         )
-        Spacer(Modifier.height(7.dp))
-        // Groups keep the approved physical RIGHT-to-LEFT order in the ambient RTL row; the
-        // FlowRow wraps to additional centered lines when a narrow window cannot fit one line.
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            hints.forEach { hint ->
-                // Inside each group the keycap is physically LEFT of its Arabic label; pin the
-                // order so RTL cannot reverse it.
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        val keyShape = RoundedCornerShape(5.dp)
-                        Box(
-                            modifier = Modifier
-                                .clip(keyShape)
-                                .background(NeoNeutralSurfaces.control)
-                                .border(
-                                    1.dp,
-                                    if (hint.accent) colors.goldBright else NeoNeutralSurfaces.stroke,
-                                    keyShape,
-                                )
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                text = hint.key,
-                                color = if (hint.accent) colors.goldBright else colors.textMuted,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Text(
-                            text = hint.label,
-                            color = colors.textMuted,
-                            fontSize = 10.sp,
-                        )
-                    }
-                }
-            }
-        }
+        Spacer(Modifier.height(9.dp))
+        RemoteHintStrip(
+            items = hints.map { hint ->
+                RemoteHintItem(
+                    key = hint.key,
+                    label = hint.label,
+                    qualifier = hint.qualifier,
+                    backIcon = hint.backIcon,
+                )
+            },
+        )
     }
 }

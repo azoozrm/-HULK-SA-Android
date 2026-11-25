@@ -5500,7 +5500,6 @@ internal fun PosterCatalogScreen(
                     managerScope = null
                 },
                 title = "ادارة الفئات",
-                scopeText = if (seriesCategoryManagement) "المسلسلات" else "الافلام",
                 emptyText = "لا توجد فئات",
                 liveStyle = true,
                 onCommitOrder = { ids ->
@@ -6293,7 +6292,6 @@ private fun LiveCatalogScreen(
                 managerScope = null
             },
             title = "ادارة الفئات",
-            scopeText = "البث المباشر",
             emptyText = "لا توجد فئات",
             liveStyle = true,
             onCommitOrder = { ids ->
@@ -9875,7 +9873,6 @@ private fun CategoryManagerDialog(
     onToggle: (String) -> Unit,
     onDismiss: () -> Unit,
     title: String,
-    scopeText: String,
     emptyText: String,
     liveStyle: Boolean = false,
     onCommitOrder: ((List<String>) -> Unit)? = null,
@@ -10033,7 +10030,6 @@ private fun CategoryManagerDialog(
             ) {
                 ManagementDialogHeader(
                     title = title,
-                    scope = scopeText,
                     closeDescription = if (movingId != null) "الغاء الترتيب" else "اغلاق",
                     onClose = {
                         if (movingId != null) cancelMove() else onDismiss()

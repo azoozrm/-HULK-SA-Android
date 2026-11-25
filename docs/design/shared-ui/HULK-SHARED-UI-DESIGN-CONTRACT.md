@@ -1902,8 +1902,10 @@ states and focus semantics are unchanged.
 
 - Fixed centered header: management glyph `Icons.Rounded.Tune` **physically LEFT of** the title
   `ادارة الرئيسية` / `ادارة الفئات`; pin the inner glyph/title order to LTR so inherited RTL
-  cannot mirror it. A compact scope line (`الرئيسية فقط`, `البث المباشر`, `الافلام`,
-  `المسلسلات`); close X at the physical LEFT (`AbsoluteAlignment.CenterLeft`).
+  cannot mirror it; close X at the physical LEFT (`AbsoluteAlignment.CenterLeft`).
+  **No** window carries a scope/subtitle line (owner R03): the section-name line is dropped from the
+  Home manager and from the Live/Movies/Series category managers, not blanked, and the freed space
+  moves into the header's bottom gap so the title block stays intentional.
 - One independently scrolling list between the fixed header and the fixed hint bar. The user never
   has to scroll to a final row to save or exit; the header/footer stay reachable within safe window
   bounds at TV, phone, tablet and foldable constraints.
@@ -1946,8 +1948,23 @@ Home section icons are matched by stable registry key, never by row index or lab
 TV, physical RIGHT→LEFT, normal mode: `OK` `اظهار / اخفاء`; `OK مطول` `ترتيب`;
 `BACK` `حفظ وخروج`. Reorder mode: `OK` `حفظ`; `↑ ↓` `تحريك`; `BACK` `الغاء`. Within each hint
 group the remote keycap is **physically LEFT of** its Arabic label; pin that inner order to LTR.
-Use readable 10sp labels / 9sp keycaps from the existing typography, and a `FlowRow` wrapping
-fallback on narrow windows; never silently truncate or shrink the hints to force one line. Short OK toggles
+The strip is one shared component (`RemoteHintStrip`) used by the four management dialogs **and**
+the Live channel browser, so both surfaces speak the same visual language: one integrated line of
+10sp / 14sp Medium tokens under a 1dp `NeoNeutralSurfaces.stroke` rule, groups separated by a 12dp
+hairline with 10dp padding, key indicator in `goldBright` and label in `textMuted`. No chips or
+per-hint boxes. BACK is the app's `Icons.AutoMirrored.Rounded.ArrowBack` glyph instead of the word, and long-press
+uses the `مطولا` qualifier beside the `OK` token rather than a text chip reading `OK مطول`.
+The single-row layout is chosen only when the **measured** groups and separators fit the available
+width; a fixed dp breakpoint is not valid because the required width depends on the active font
+scale and on each window's labels (the browser row measures 297.5dp at font scale 1.0). When the row
+does not fit, the groups stack into centred lines like the browser's own narrow branch; never
+silently truncate, shrink or clip the hints.
+
+RTL requirement (R04): the back glyph must face **physically RIGHT**. The hint groups are pinned to
+LTR so the key always sits left of its label, which would also un-mirror the back vector, so
+`RemoteBackKey` re-establishes `LayoutDirection.Rtl` around the glyph itself. The Live browser
+footer uses the same strip with `OK` `اختيار القناة`, `OK` `مطولا` `اضافة او ازالة من المفضلة`, and
+the back glyph for `اغلاق`, keeping its established physical right-to-left group order. Short OK toggles
 once; long OK enters the draft without toggling; BACK while moving cancels only that draft and
 returns to normal; OK commits once. Consume complete key sequences to prevent duplicate actions.
 The moving row keeps its stable identity, focus, neutral body, gold movement edge and gold
@@ -1959,4 +1976,5 @@ rows, an unconsumed drop commits once, and cancellation/disposal discards the dr
 remote key hints with touch-specific hints; the X closes/cancels as above.
 
 Status at adoption: design ACCEPTED; R02 physical-order and hint-typography corrections applied;
-implementation, build, device and exact-candidate owner visual acceptance PENDING.
+R03 subtitle removal in all four headers and shared hint strip applied; R04 extended the strip to the Live channel browser and pinned the back glyph to physical right; implementation, build, device and
+exact-candidate owner visual acceptance PENDING.

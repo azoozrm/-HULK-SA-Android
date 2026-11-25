@@ -6,6 +6,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCREENS = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens"
 HOME_MANAGER = SCREENS / "HomeSectionManagerDialog.kt"
+LIVE_BROWSER = SCREENS / "LiveChannelBrowser.kt"
+STRIP = SCREENS / "RemoteHintStrip.kt"
 MAIN_SHELL = SCREENS / "MainShellScreen.kt"
 CHROME = SCREENS / "ManagementDialogChrome.kt"
 
@@ -14,7 +16,10 @@ class UnifiedManagementDialogsContractTest(unittest.TestCase):
     def test_home_manager_uses_the_unified_chrome_and_no_footer_button(self) -> None:
         home = HOME_MANAGER.read_text(encoding="utf-8")
         self.assertIn('title = "ادارة الرئيسية"', home)
-        self.assertIn('scope = "الرئيسية فقط"', home)
+        # R03: the Home manager has no scope subtitle and must not reserve an empty slot for one.
+        self.assertNotIn("الرئيسية فقط", home)
+        self.assertNotIn("scope =", home)
+        self.assertNotIn("scopeText", home)
         self.assertIn("ManagementDialogHeader(", home)
         self.assertIn("ManagementHintBar(", home)
         self.assertIn("homeSectionIcon(row.key)", home)
@@ -34,8 +39,35 @@ class UnifiedManagementDialogsContractTest(unittest.TestCase):
         self.assertIn("if (movingId != null) cancelMove() else onDismiss()", manager)
         self.assertNotIn('"تم"', manager)
         self.assertNotIn("لترتيب الفئات", manager)
-        self.assertIn('scopeText = if (seriesCategoryManagement) "المسلسلات" else "الافلام"', shell)
-        self.assertIn('scopeText = "البث المباشر"', shell)
+        # R03: the category managers no longer show a section-name subtitle either.
+        self.assertNotIn("scopeText", shell)
+        self.assertNotIn('scope = "البث المباشر"', shell)
+
+    def test_shared_strip_is_used_by_the_dialogs_and_the_live_browser(self) -> None:
+        strip = STRIP.read_text(encoding="utf-8")
+        chrome = CHROME.read_text(encoding="utf-8")
+        browser = LIVE_BROWSER.read_text(encoding="utf-8")
+        self.assertIn("internal fun RemoteHintStrip(", strip)
+        self.assertIn("internal fun RemoteBackKey(", strip)
+        self.assertIn("ManagementHintBar(", chrome)
+        self.assertIn("RemoteHintStrip(", chrome)
+        # R04: the Live channel browser footer reuses the same strip, not its own instruction row.
+        self.assertIn("RemoteHintStrip(", browser)
+        self.assertIn('RemoteHintItem(null, "اغلاق", backIcon = true, backDescription = "رجوع")', browser)
+        self.assertIn('RemoteHintItem("OK", "اضافة او ازالة من المفضلة", qualifier = "مطولا")', browser)
+        self.assertIn('RemoteHintItem("OK", "اختيار القناة")', browser)
+        for retired in ("fun InstructionToken(", "fun InstructionDivider(", "fun SelectInstructionGroup(",
+                        "fun FavoriteInstructionGroup(", "fun CloseInstructionGroup("):
+            self.assertNotIn(retired, browser)
+
+    def test_back_glyph_is_pinned_to_physical_right(self) -> None:
+        strip = STRIP.read_text(encoding="utf-8")
+        # The hint groups are pinned LTR for key/label order, so the auto-mirrored back vector must
+        # re-establish RTL at the glyph itself to face physically right.
+        body = strip[strip.index("internal fun RemoteBackKey("):]
+        self.assertIn("CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl)", body)
+        self.assertIn("Icons.AutoMirrored.Rounded.ArrowBack", body)
+        self.assertIn('testTag("management-hint-back-icon")', body)
 
     def test_home_icon_mapping_is_by_stable_key_with_exact_rounded_vectors(self) -> None:
         chrome = CHROME.read_text(encoding="utf-8")
@@ -59,12 +91,12 @@ class UnifiedManagementDialogsContractTest(unittest.TestCase):
     def test_header_close_is_physical_left_and_hints_cover_both_modes(self) -> None:
         chrome = CHROME.read_text(encoding="utf-8")
         self.assertIn("AbsoluteAlignment.CenterLeft", chrome)
-        self.assertIn('ManagementHint("OK", "اظهار / اخفاء", true)', chrome)
-        self.assertIn('ManagementHint("OK مطول", "ترتيب", true)', chrome)
-        self.assertIn('ManagementHint("BACK", "حفظ وخروج", false)', chrome)
-        self.assertIn('ManagementHint("OK", "حفظ", true)', chrome)
-        self.assertIn('ManagementHint("↑ ↓", "تحريك", false)', chrome)
-        self.assertIn('ManagementHint("BACK", "الغاء", false)', chrome)
+        self.assertIn('ManagementHint("OK", "اظهار / اخفاء")', chrome)
+        self.assertIn('ManagementHint("OK", "ترتيب", qualifier = "مطولا")', chrome)
+        self.assertIn('ManagementHint(null, "حفظ وخروج", backIcon = true)', chrome)
+        self.assertIn('ManagementHint("OK", "حفظ")', chrome)
+        self.assertIn('ManagementHint("↑ ↓", "تحريك")', chrome)
+        self.assertIn('ManagementHint(null, "الغاء", backIcon = true)', chrome)
         self.assertIn("NeoNeutralSurfaces.modal", HOME_MANAGER.read_text(encoding="utf-8"))
         self.assertIn("NeoNeutralSurfaces.control", chrome)
         # R02 physical order and readable adaptive hint typography.
@@ -72,11 +104,26 @@ class UnifiedManagementDialogsContractTest(unittest.TestCase):
             "CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr)",
             chrome,
         )
-        self.assertIn("FlowRow(", chrome)
         self.assertIn('testTag("management-header-icon")', chrome)
-        self.assertIn("fontSize = 10.sp", chrome)
-        self.assertIn("fontSize = 9.sp", chrome)
+        # R03: one cohesive pill per hint and no scope/subtitle line in any window.
+        self.assertNotIn("scope: String?", chrome)
+        self.assertNotIn("scope =", chrome)
+        self.assertIn("padding(bottom = 14.dp)", chrome)
+        strip = STRIP.read_text(encoding="utf-8")
+        self.assertIn('groupTestTag: String = "management-hint-group"', strip)
+        self.assertIn('barTestTag: String = "management-hint-bar"', strip)
+        # R03: one integrated strip like the Live channel browser footer.
+        # R04 final: the row/stack choice comes from the measured content, not a fixed breakpoint.
+        self.assertIn("SubcomposeLayout(", strip)
+        self.assertIn("rowWidth <= availableWidth", strip)
+        self.assertNotIn("wrapBreakpoint", strip)
+        self.assertIn("RemoteHintDivider()", strip)
+        self.assertIn("Icons.AutoMirrored.Rounded.ArrowBack", strip)
+        self.assertIn("fontSize = 10.sp", strip)
+        self.assertIn("lineHeight = 14.sp", strip)
+        self.assertNotIn("FlowRow(", strip)
         self.assertNotIn("fontSize = 8.sp", chrome)
+        self.assertNotIn("fontSize = 9.sp", chrome)
 
 
 if __name__ == "__main__":
