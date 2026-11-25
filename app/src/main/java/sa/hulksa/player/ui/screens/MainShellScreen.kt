@@ -135,6 +135,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -145,6 +146,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -5498,11 +5500,7 @@ internal fun PosterCatalogScreen(
                     managerScope = null
                 },
                 title = "ادارة الفئات",
-                scopeText = if (seriesCategoryManagement) {
-                    "الترتيب والاخفاء يطبقان على فئات المسلسلات"
-                } else {
-                    "الترتيب والاخفاء يطبقان على فئات الافلام"
-                },
+                scopeText = if (seriesCategoryManagement) "المسلسلات" else "الافلام",
                 emptyText = "لا توجد فئات",
                 liveStyle = true,
                 onCommitOrder = { ids ->
@@ -6295,7 +6293,7 @@ private fun LiveCatalogScreen(
                 managerScope = null
             },
             title = "ادارة الفئات",
-            scopeText = "الترتيب والاخفاء يطبقان على البث ومستعرض القنوات",
+            scopeText = "البث المباشر",
             emptyText = "لا توجد فئات",
             liveStyle = true,
             onCommitOrder = { ids ->
@@ -9897,6 +9895,7 @@ private fun CategoryManagerDialog(
     var dragPointerY by remember { mutableFloatStateOf(Float.NaN) }
     var listWindowBounds by remember { mutableStateOf<Rect?>(null) }
     val displayIds = orderDraft.displayIds
+    val movingIndex = movingId?.let { displayIds.indexOf(it) } ?: -1
     val displayCategories = remember(displayIds, categories) {
         val byId = categories.associateBy(Category::id)
         (displayIds.mapNotNull(byId::get) + categories.filterNot { it.id in displayIds })
@@ -10009,7 +10008,7 @@ private fun CategoryManagerDialog(
             Column(
                 modifier = Modifier
                     .width(dialogWidth)
-                    .heightIn(max = dialogHeight)
+                    .height(dialogHeight)
                     .clip(shape)
                     .background(NeoNeutralSurfaces.modal)
                     .border(1.dp, NeoNeutralSurfaces.stroke, shape)
@@ -10032,42 +10031,30 @@ private fun CategoryManagerDialog(
                         }
                     },
             ) {
-                Text(title, color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    scopeText,
-                    color = colors.textMuted,
-                    fontSize = 11.sp,
+                ManagementDialogHeader(
+                    title = title,
+                    scope = scopeText,
+                    closeDescription = if (movingId != null) "الغاء الترتيب" else "اغلاق",
+                    onClose = {
+                        if (movingId != null) cancelMove() else onDismiss()
+                    },
+                    closeFocusRequester = if (categories.isEmpty()) initialFocusRequester else null,
                 )
-                if (reorderEnabled) {
-                    Spacer(Modifier.height(4.dp))
-                    if (adaptiveUi.isTelevision) {
-                        Text(
-                            "لترتيب الفئات اضغط مطولا OK ، حرك بالسهمين لاعلى ولاسفل ، ثم اضغط OK للحفظ",
-                            color = colors.textMuted,
-                            fontSize = 9.sp,
-                        )
-                        Text(
-                            "للالغاء اضغط BACK",
-                            color = colors.textMuted,
-                            fontSize = 9.sp,
-                        )
-                    } else {
-                        Text(
-                            "لترتيب الفئات اضغط مطولا على الفئة ، اسحبها الى مكانها ، ثم افلتها للحفظ",
-                            color = colors.textMuted,
-                            fontSize = 9.sp,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
                 if (categories.isEmpty()) {
-                    Text(emptyText, color = colors.textMuted, fontSize = 12.sp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(emptyText, color = colors.textMuted, fontSize = 12.sp)
+                    }
                 } else {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
-                            .weight(1f, fill = false)
+                            .weight(1f)
+                            .fillMaxWidth()
                             .onGloballyPositioned { listWindowBounds = it.boundsInWindow() },
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -10076,6 +10063,9 @@ private fun CategoryManagerDialog(
                                 category = category,
                                 hidden = category.id in hiddenIds,
                                 moving = movingId == category.id,
+                                canMoveUp = movingId == category.id && movingIndex > 0,
+                                canMoveDown = movingId == category.id &&
+                                    movingIndex in 0 until displayIds.lastIndex,
                                 reorderEnabled = reorderEnabled,
                                 onToggle = { if (movingId == null) onToggle(category.id) },
                                 onEnterMove = {
@@ -10098,8 +10088,6 @@ private fun CategoryManagerDialog(
                                 onCommitMove = { commitMove() },
                                 onDragStart = { pointerY ->
                                     if (movingId == null) {
-                                        // Bind this gesture's real pointer coordinate before the
-                                        // auto-scroll loop can read it.
                                         dragPointerY = pointerY
                                         orderDraft.start()
                                         movingId = category.id
@@ -10121,17 +10109,10 @@ private fun CategoryManagerDialog(
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                FocusButton(
-                    "تم",
-                    onClick = { if (movingId == null) onDismiss() },
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .then(
-                            if (categories.isEmpty()) Modifier.focusRequester(initialFocusRequester) else Modifier,
-                        ),
-                    compact = true,
-                    scaleOnFocus = !liveStyle,
+                ManagementHintBar(
+                    isTv = adaptiveUi.isTelevision,
+                    moving = movingId != null,
+                    reorderEnabled = reorderEnabled,
                 )
             }
         }
@@ -10143,6 +10124,8 @@ private fun LiveCategoryManagerRow(
     category: Category,
     hidden: Boolean,
     moving: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     reorderEnabled: Boolean,
     onToggle: () -> Unit,
     onEnterMove: () -> Unit,
@@ -10194,6 +10177,35 @@ private fun LiveCategoryManagerRow(
                 },
                 shape = shape,
             )
+            .drawWithContent {
+                drawContent()
+                if (moving) {
+                    val triangle = 5.dp.toPx()
+                    val centerX = size.width / 2f
+                    if (canMoveUp) {
+                        drawPath(
+                            Path().apply {
+                                moveTo(centerX, 0f)
+                                lineTo(centerX - triangle, triangle)
+                                lineTo(centerX + triangle, triangle)
+                                close()
+                            },
+                            colors.goldBright,
+                        )
+                    }
+                    if (canMoveDown) {
+                        drawPath(
+                            Path().apply {
+                                moveTo(centerX, size.height)
+                                lineTo(centerX - triangle, size.height - triangle)
+                                lineTo(centerX + triangle, size.height - triangle)
+                                close()
+                            },
+                            colors.goldBright,
+                        )
+                    }
+                }
+            }
             .then(
                 if (reorderEnabled && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
             )

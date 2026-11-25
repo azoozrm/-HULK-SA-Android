@@ -207,6 +207,10 @@ separate existing behavior.
 Use the accepted Live manager composition: centered bounded dark dialog, fixed title/scope line,
 one scrolling category list and the fixed centered `تم` footer. Adapt within actual safe window
 constraints; keep header/footer and all controls reachable at relevant font scales and sizes.
+
+**Superseded for the Home, Live, Movies and Series managers by section 20** (owner decision
+2026-11-25): those four windows keep a fixed header and a fixed contextual hint bar, remove the
+long instruction paragraphs and the bottom `تم` button, and close/save from any list position.
 Scope wording describes the actual affected section/consumers; do not copy channel-specific text
 into Movies or Series.
 
@@ -232,7 +236,8 @@ server-category ordering/hiding.
 
 An ordinary swipe before long-press belongs to list scrolling. Focus never toggles visibility.
 Hide/show commits independently of order drafting: cancelling a later reorder does not undo an
-earlier intentional visibility toggle. Closing/`تم` must not implicitly save an unfinished move.
+earlier intentional visibility toggle. Closing (X or BACK) must not implicitly save an unfinished
+move.
 Modal input remains exclusive and ordinary closure restores the management trigger/context.
 
 ### 4.3 State ownership, adoption and regression boundary
@@ -1883,3 +1888,75 @@ approved exception; do not reintroduce the old warm surface family.
 
 Status at adoption: design approved, repository implementation/migration, build, device
 and exact-candidate visual acceptance pending.
+
+
+## 20. Unified management dialogs (owner-approved 2026-11-25)
+
+The owner approved the attached two-state management reference and adopted one window family for
+Home section management and the Live/Movies/Series category managers. This supersedes only the
+manager chrome requirements in section 4.2 for these four dialogs: the long instruction paragraphs
+and the bottom `تم` footer are removed. Persistence, state ownership, toggling, ordering, hidden
+states and focus semantics are unchanged.
+
+### 20.1 Window composition
+
+- Fixed centered header: management glyph `Icons.Rounded.Tune` **physically LEFT of** the title
+  `ادارة الرئيسية` / `ادارة الفئات`; pin the inner glyph/title order to LTR so inherited RTL
+  cannot mirror it. A compact scope line (`الرئيسية فقط`, `البث المباشر`, `الافلام`,
+  `المسلسلات`); close X at the physical LEFT (`AbsoluteAlignment.CenterLeft`).
+- One independently scrolling list between the fixed header and the fixed hint bar. The user never
+  has to scroll to a final row to save or exit; the header/footer stay reachable within safe window
+  bounds at TV, phone, tablet and foldable constraints.
+- No bottom `تم`; no long instructional paragraphs. The X closes in normal mode. During an
+  unfinished draft move the X cancels the draft and keeps the window open; it never commits or
+  bypasses cancellation. BACK in normal mode closes immediately, retaining committed changes.
+- Use `NeoNeutralSurfaces.modal` for the window, `.card` for rows, `.control` for moving rows and
+  keycaps, `.stroke` for ordinary borders. Preserve the accepted typography, gold identity and
+  in-bounds focus edge. Do not reproduce mockup glow, gradients or olive/yellow row backing.
+
+### 20.2 Row anatomy and icons
+
+Physical RTL row: section icon at the far RIGHT (Home rows only), section/category name immediately
+to its left, visibility eye on the LEFT, reorder handle at the far LEFT. Do not mirror these
+positions. Hidden rows keep muted name/icon and VisibilityOff; they remain manageable and
+reorderable. Visibility and reorder icons keep their established state colors; the section icon
+uses the existing sidebar foreground role (muted when hidden). Complete provider category names may
+wrap; do not silently truncate them. Live/Movies/Series rows use no invented provider-category
+icons.
+
+Home section icons are matched by stable registry key, never by row index or label:
+
+| Key | Icon |
+| --- | --- |
+| `continue` | `Icons.Rounded.PlayArrow` |
+| `favorite-live` | `Icons.Rounded.LiveTv` |
+| `favorite-vod` | `Icons.Rounded.Favorite` |
+| `new-episodes` | `Icons.Rounded.Tv` |
+| `recent-movies` | `Icons.Rounded.Movie` |
+| `recent-series` | `Icons.Rounded.Tv` |
+| `because-watched` | `Icons.Rounded.Schedule` |
+| `recommended` | `Icons.Rounded.VideoLibrary` |
+| `popular-live` | `Icons.Rounded.LiveTv` |
+| `top-movies` | `Icons.Rounded.Star` |
+| `top-series` | `Icons.Rounded.Star` |
+| `downloads` | `Icons.Rounded.Download` |
+
+### 20.3 Fixed remote and touch hints
+
+TV, physical RIGHT→LEFT, normal mode: `OK` `اظهار / اخفاء`; `OK مطول` `ترتيب`;
+`BACK` `حفظ وخروج`. Reorder mode: `OK` `حفظ`; `↑ ↓` `تحريك`; `BACK` `الغاء`. Within each hint
+group the remote keycap is **physically LEFT of** its Arabic label; pin that inner order to LTR.
+Use readable 10sp labels / 9sp keycaps from the existing typography, and a `FlowRow` wrapping
+fallback on narrow windows; never silently truncate or shrink the hints to force one line. Short OK toggles
+once; long OK enters the draft without toggling; BACK while moving cancels only that draft and
+returns to normal; OK commits once. Consume complete key sequences to prevent duplicate actions.
+The moving row keeps its stable identity, focus, neutral body, gold movement edge and gold
+directional indicators where movement is available, without changing row geometry or clipping
+adjacent rows.
+
+Phone/tablet: ordinary tap toggles, long press starts the drag, edge auto-scroll follows laid-out
+rows, an unconsumed drop commits once, and cancellation/disposal discards the draft. Replace the
+remote key hints with touch-specific hints; the X closes/cancels as above.
+
+Status at adoption: design ACCEPTED; R02 physical-order and hint-typography corrections applied;
+implementation, build, device and exact-candidate owner visual acceptance PENDING.

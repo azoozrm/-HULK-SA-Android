@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -44,10 +44,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -71,7 +74,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.withTimeoutOrNull
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
-import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 
@@ -106,6 +108,7 @@ internal fun HomeSectionManagerDialog(
     var focusedRowKey by remember { mutableStateOf<String?>(null) }
     var focusRestoreKey by remember { mutableStateOf<String?>(null) }
     val displayKeys = orderDraft.displayKeys
+    val movingIndex = movingKey?.let { displayKeys.indexOf(it) } ?: -1
     val rowsByKey = remember(rows) { rows.associateBy(HomeSectionRow::key) }
     val displayRows = remember(displayKeys, rowsByKey) {
         displayKeys.mapNotNull(rowsByKey::get)
@@ -255,7 +258,7 @@ internal fun HomeSectionManagerDialog(
             Column(
                 modifier = Modifier
                     .width(dialogWidth)
-                    .heightIn(max = dialogHeight)
+                    .height(dialogHeight)
                     .clip(shape)
                     .background(NeoNeutralSurfaces.modal)
                     .border(1.dp, NeoNeutralSurfaces.stroke, shape)
@@ -290,100 +293,85 @@ internal fun HomeSectionManagerDialog(
                         }
                     },
             ) {
-                Text(
-                    "ترتيب اقسام الرئيسية",
-                    color = colors.text,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
+                ManagementDialogHeader(
+                    title = "ادارة الرئيسية",
+                    scope = "الرئيسية فقط",
+                    closeDescription = if (movingKey != null) "الغاء الترتيب" else "اغلاق",
+                    onClose = {
+                        if (movingKey != null) cancelMove() else onDismiss()
+                    },
+                    closeFocusRequester = if (displayRows.isEmpty()) initialFocusRequester else null,
                 )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    "الترتيب والاخفاء يطبقان على الرئيسية فقط",
-                    color = colors.textMuted,
-                    fontSize = 11.sp,
-                )
-                Spacer(Modifier.height(4.dp))
-                if (adaptiveUi.isTelevision) {
-                    Text(
-                        "لترتيب الاقسام اضغط مطولا OK ، حرك بالسهمين لاعلى ولاسفل ، ثم اضغط OK للحفظ",
-                        color = colors.textMuted,
-                        fontSize = 9.sp,
-                    )
-                    Text(
-                        "للالغاء اضغط BACK",
-                        color = colors.textMuted,
-                        fontSize = 9.sp,
-                    )
+                if (displayRows.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("لا توجد اقسام", color = colors.textMuted, fontSize = 12.sp)
+                    }
                 } else {
-                    Text(
-                        "لترتيب الاقسام اضغط مطولا على القسم ، اسحبه الى مكانه ، ثم افلته للحفظ",
-                        color = colors.textMuted,
-                        fontSize = 9.sp,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .onGloballyPositioned { listWindowBounds = it.boundsInWindow() },
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(displayRows, key = HomeSectionRow::key) { row ->
-                        HomeSectionManagerRow(
-                            sectionKey = row.key,
-                            label = row.label,
-                            hidden = row.hidden,
-                            moving = movingKey == row.key,
-                            onToggle = { if (movingKey == null) onToggle(row.key) },
-                            onEnterMove = {
-                                if (movingKey == null) {
-                                    orderDraft.start()
-                                    movingKey = row.key
-                                    remoteMoving = true
-                                }
-                            },
-                            onCommitMove = { commitMove() },
-                            onFocusChange = { focused ->
-                                if (focused) {
-                                    focusedRowKey = row.key
-                                } else if (focusedRowKey == row.key) {
-                                    focusedRowKey = null
-                                }
-                            },
-                            onDragStart = { pointerY ->
-                                if (movingKey == null) {
-                                    dragPointerY = pointerY
-                                    orderDraft.start()
-                                    movingKey = row.key
-                                    remoteMoving = false
-                                    dragActive = true
-                                }
-                            },
-                            onDragMove = applyDragPointer,
-                            onDrop = { commitMove() },
-                            onDragCancel = { cancelMove() },
-                            modifier = if (row.key == displayRows.firstOrNull()?.key) {
-                                Modifier.focusRequester(initialFocusRequester)
-                            } else {
-                                Modifier
-                            },
-                            focusRequester = rowFocusRequesters[row.key],
-                        )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .onGloballyPositioned { listWindowBounds = it.boundsInWindow() },
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(displayRows, key = HomeSectionRow::key) { row ->
+                            HomeSectionManagerRow(
+                                sectionKey = row.key,
+                                label = row.label,
+                                icon = homeSectionIcon(row.key),
+                                hidden = row.hidden,
+                                moving = movingKey == row.key,
+                                canMoveUp = movingKey == row.key && movingIndex > 0,
+                                canMoveDown = movingKey == row.key &&
+                                    movingIndex in 0 until displayKeys.lastIndex,
+                                onToggle = { if (movingKey == null) onToggle(row.key) },
+                                onEnterMove = {
+                                    if (movingKey == null) {
+                                        orderDraft.start()
+                                        movingKey = row.key
+                                        remoteMoving = true
+                                    }
+                                },
+                                onCommitMove = { commitMove() },
+                                onFocusChange = { focused ->
+                                    if (focused) {
+                                        focusedRowKey = row.key
+                                    } else if (focusedRowKey == row.key) {
+                                        focusedRowKey = null
+                                    }
+                                },
+                                onDragStart = { pointerY ->
+                                    if (movingKey == null) {
+                                        dragPointerY = pointerY
+                                        orderDraft.start()
+                                        movingKey = row.key
+                                        remoteMoving = false
+                                        dragActive = true
+                                    }
+                                },
+                                onDragMove = applyDragPointer,
+                                onDrop = { commitMove() },
+                                onDragCancel = { cancelMove() },
+                                modifier = if (row.key == displayRows.firstOrNull()?.key) {
+                                    Modifier.focusRequester(initialFocusRequester)
+                                } else {
+                                    Modifier
+                                },
+                                focusRequester = rowFocusRequesters[row.key],
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                FocusButton(
-                    "تم",
-                    onClick = { if (movingKey == null) onDismiss() },
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .then(
-                            if (displayRows.isEmpty()) Modifier.focusRequester(initialFocusRequester)
-                            else Modifier,
-                        ),
-                    compact = true,
-                    scaleOnFocus = false,
+                ManagementHintBar(
+                    isTv = adaptiveUi.isTelevision,
+                    moving = movingKey != null,
+                    reorderEnabled = true,
                 )
             }
         }
@@ -394,8 +382,11 @@ internal fun HomeSectionManagerDialog(
 private fun HomeSectionManagerRow(
     sectionKey: String,
     label: String,
+    icon: ImageVector,
     hidden: Boolean,
     moving: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     onToggle: () -> Unit,
     onEnterMove: () -> Unit,
     onCommitMove: () -> Unit,
@@ -441,6 +432,35 @@ private fun HomeSectionManagerRow(
                 },
                 shape = shape,
             )
+            .drawWithContent {
+                drawContent()
+                if (moving) {
+                    val triangle = 5.dp.toPx()
+                    val centerX = size.width / 2f
+                    if (canMoveUp) {
+                        drawPath(
+                            Path().apply {
+                                moveTo(centerX, 0f)
+                                lineTo(centerX - triangle, triangle)
+                                lineTo(centerX + triangle, triangle)
+                                close()
+                            },
+                            colors.goldBright,
+                        )
+                    }
+                    if (canMoveDown) {
+                        drawPath(
+                            Path().apply {
+                                moveTo(centerX, size.height)
+                                lineTo(centerX - triangle, size.height - triangle)
+                                lineTo(centerX + triangle, size.height - triangle)
+                                close()
+                            },
+                            colors.goldBright,
+                        )
+                    }
+                }
+            }
             .then(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
             )
@@ -566,6 +586,12 @@ private fun HomeSectionManagerRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (hidden) colors.textMuted else colors.text,
+            modifier = Modifier.size(18.dp),
+        )
         Text(
             text = label,
             color = if (hidden) colors.textMuted else colors.text,
