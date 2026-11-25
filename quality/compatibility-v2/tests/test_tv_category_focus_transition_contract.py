@@ -6,6 +6,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MAIN_SHELL = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens/MainShellScreen.kt"
 TV_GRID = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens/TvCatalogGrid.kt"
+MANAGEMENT_CHROME = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens/ManagementDialogChrome.kt"
 
 
 class TvCategoryFocusTransitionContractTest(unittest.TestCase):
@@ -219,12 +220,20 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertNotIn("favoritesTarget", poster)
         self.assertNotIn("showCategoryOrdering", poster)
         self.assertNotIn("CatalogInteractionHints", live)
-        # Reorder guidance lives inside the manager for both sections, with no focus stops.
-        self.assertIn("if (reorderEnabled) {", manager)
-        self.assertIn("لترتيب الفئات اضغط مطولا OK ، حرك بالسهمين لاعلى ولاسفل ، ثم اضغط OK للحفظ", manager)
-        self.assertIn("للالغاء اضغط BACK", manager)
-        self.assertIn("لترتيب الفئات اضغط مطولا على الفئة ، اسحبها الى مكانها ، ثم افلتها للحفظ", manager)
-        self.assertNotIn("focusRequester", manager[manager.index("if (reorderEnabled) {"):manager.index("Spacer(Modifier.height(10.dp))")])
+        # The unified manager chrome owns the fixed header/footer hints; the old instruction
+        # paragraphs and the bottom "تم" button are superseded.
+        self.assertIn("ManagementDialogHeader(", manager)
+        self.assertIn("ManagementHintBar(", manager)
+        self.assertNotIn("لترتيب الفئات", manager)
+        self.assertNotIn('"تم"', manager)
+        chrome = MANAGEMENT_CHROME.read_text(encoding="utf-8")
+        self.assertIn('ManagementHint("OK", "اظهار / اخفاء")', chrome)
+        self.assertIn('ManagementHint("OK", "ترتيب", qualifier = "مطولا")', chrome)
+        self.assertIn('ManagementHint("BACK", "حفظ وخروج")', chrome)
+        self.assertIn('ManagementHint("OK", "حفظ")', chrome)
+        self.assertIn('ManagementHint("↑ ↓", "تحريك")', chrome)
+        self.assertIn('ManagementHint("BACK", "الغاء")', chrome)
+        self.assertIn("AbsoluteAlignment.CenterLeft", chrome)
 
     def test_source_owned_handoffs_cover_search_live_and_catalog_content(self) -> None:
         header = self.section("private fun CatalogHeader(", "@Composable\nprivate fun CategoryBar(")

@@ -838,65 +838,11 @@ internal fun LiveChannelBrowser(
         }
     }
 
-    @Composable
-    fun InstructionToken(text: String) {
-        Text(
-            text = text,
-            color = colors.textMuted,
-            fontSize = hintFontSize,
-            lineHeight = hintLineHeight,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
-
-    @Composable
-    fun InstructionDivider() {
-        Box(
-            Modifier
-                .width(1.dp)
-                .height(12.dp)
-                .background(Color.White.copy(alpha = .18f)),
-        )
-    }
-
-    @Composable
-    fun SelectInstructionGroup() {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            InstructionToken("اختيار القناة")
-            InstructionToken(":")
-            InstructionToken("OK")
-        }
-    }
-
-    @Composable
-    fun FavoriteInstructionGroup() {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            InstructionToken("اضافة او ازالة من المفضلة")
-            InstructionToken(":")
-            InstructionToken("مطولا")
-            InstructionToken("OK")
-        }
-    }
-
-    @Composable
-    fun CloseInstructionGroup() {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            InstructionToken("رجوع")
-            InstructionToken(":")
-            InstructionToken("اغلاق")
-        }
-    }
-
+    /**
+     * R04: the browser speaks the same hint language as the four management dialogs through the
+     * shared [RemoteHintStrip] (10sp/14sp tokens, hairline dividers, back glyph facing right).
+     * Wording, actions and the physical RIGHT-to-LEFT group order are unchanged.
+     */
     @Composable
     fun BrowserInstructions() {
         if (!tvLayout) {
@@ -911,31 +857,15 @@ internal fun LiveChannelBrowser(
             )
             return
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-            if (maxWidth >= 640.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CloseInstructionGroup()
-                    Box(Modifier.padding(horizontal = 9.dp)) { InstructionDivider() }
-                    FavoriteInstructionGroup()
-                    Box(Modifier.padding(horizontal = 9.dp)) { InstructionDivider() }
-                    SelectInstructionGroup()
-                }
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    SelectInstructionGroup()
-                    FavoriteInstructionGroup()
-                    CloseInstructionGroup()
-                }
-            }
-        }
+        RemoteHintStrip(
+            items = listOf(
+                RemoteHintItem("OK", "اختيار القناة"),
+                RemoteHintItem("OK", "اضافة او ازالة من المفضلة", qualifier = "مطولا"),
+                RemoteHintItem("BACK", "اغلاق"),
+            ),
+            barTestTag = "live-hint-bar",
+            groupTestTag = "live-hint-group",
+        )
     }
 
     val shellShape = RoundedCornerShape(if (tvLayout) 22.dp else 18.dp)
