@@ -229,10 +229,10 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         chrome = MANAGEMENT_CHROME.read_text(encoding="utf-8")
         self.assertIn('ManagementHint("OK", "اظهار / اخفاء")', chrome)
         self.assertIn('ManagementHint("OK", "ترتيب", qualifier = "مطولا")', chrome)
-        self.assertIn('ManagementHint(null, "حفظ وخروج", backIcon = true)', chrome)
+        self.assertIn('ManagementHint("BACK", "حفظ وخروج")', chrome)
         self.assertIn('ManagementHint("OK", "حفظ")', chrome)
         self.assertIn('ManagementHint("↑ ↓", "تحريك")', chrome)
-        self.assertIn('ManagementHint(null, "الغاء", backIcon = true)', chrome)
+        self.assertIn('ManagementHint("BACK", "الغاء")', chrome)
         self.assertIn("AbsoluteAlignment.CenterLeft", chrome)
 
     def test_source_owned_handoffs_cover_search_live_and_catalog_content(self) -> None:

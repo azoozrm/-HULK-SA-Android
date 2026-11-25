@@ -859,9 +859,9 @@ internal fun LiveChannelBrowser(
         }
         RemoteHintStrip(
             items = listOf(
-                RemoteHintItem(null, "اغلاق", backIcon = true, backDescription = "رجوع"),
-                RemoteHintItem("OK", "اضافة او ازالة من المفضلة", qualifier = "مطولا"),
                 RemoteHintItem("OK", "اختيار القناة"),
+                RemoteHintItem("OK", "اضافة او ازالة من المفضلة", qualifier = "مطولا"),
+                RemoteHintItem("BACK", "اغلاق"),
             ),
             barTestTag = "live-hint-bar",
             groupTestTag = "live-hint-group",

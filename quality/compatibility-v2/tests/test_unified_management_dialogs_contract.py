@@ -48,26 +48,40 @@ class UnifiedManagementDialogsContractTest(unittest.TestCase):
         chrome = CHROME.read_text(encoding="utf-8")
         browser = LIVE_BROWSER.read_text(encoding="utf-8")
         self.assertIn("internal fun RemoteHintStrip(", strip)
-        self.assertIn("internal fun RemoteBackKey(", strip)
+        self.assertIn("private fun RemoteKeycap(", strip)
         self.assertIn("ManagementHintBar(", chrome)
         self.assertIn("RemoteHintStrip(", chrome)
         # R04: the Live channel browser footer reuses the same strip, not its own instruction row.
         self.assertIn("RemoteHintStrip(", browser)
-        self.assertIn('RemoteHintItem(null, "اغلاق", backIcon = true, backDescription = "رجوع")', browser)
-        self.assertIn('RemoteHintItem("OK", "اضافة او ازالة من المفضلة", qualifier = "مطولا")', browser)
-        self.assertIn('RemoteHintItem("OK", "اختيار القناة")', browser)
+        self.assertIn('RemoteHintItem("BACK", "اغلاق")', browser)
         for retired in ("fun InstructionToken(", "fun InstructionDivider(", "fun SelectInstructionGroup(",
-                        "fun FavoriteInstructionGroup(", "fun CloseInstructionGroup("):
+                        "fun FavoriteInstructionGroup(", "fun CloseInstructionGroup(", "RemoteBackKey("):
             self.assertNotIn(retired, browser)
 
-    def test_back_glyph_is_pinned_to_physical_right(self) -> None:
+    def test_hints_use_outlined_keycaps_and_no_back_arrow(self) -> None:
         strip = STRIP.read_text(encoding="utf-8")
-        # The hint groups are pinned LTR for key/label order, so the auto-mirrored back vector must
-        # re-establish RTL at the glyph itself to face physically right.
-        body = strip[strip.index("internal fun RemoteBackKey("):]
-        self.assertIn("CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl)", body)
-        self.assertIn("Icons.AutoMirrored.Rounded.ArrowBack", body)
-        self.assertIn('testTag("management-hint-back-icon")', body)
+        browser = LIVE_BROWSER.read_text(encoding="utf-8")
+        # R05: OK and BACK are outlined keycaps. The arrow treatment is superseded and must be gone.
+        self.assertNotIn("ArrowBack", strip)
+        self.assertNotIn("RemoteBackKey", strip)
+        self.assertIn("private fun RemoteKeycap(", strip)
+        self.assertIn('testTag("management-hint-keycap")', strip)
+        self.assertIn("RoundedCornerShape(5.dp)", strip)
+        self.assertIn(".border(1.dp, NeoNeutralSurfaces.stroke, shape)", strip)
+        # A keycap is a passive indicator, never a button.
+        keycap = strip[strip.index("private fun RemoteKeycap("):]
+        self.assertNotIn("clickable", keycap)
+        self.assertNotIn("focusable", keycap)
+        # The colon sits between the keycap/qualifier and the Arabic label.
+        self.assertIn('text = ":"', strip)
+        # Browser content and order per the owner packet.
+        self.assertIn('RemoteHintItem("OK", "اختيار القناة")', browser)
+        self.assertIn('RemoteHintItem("OK", "اضافة او ازالة من المفضلة", qualifier = "مطولا")', browser)
+        self.assertIn('RemoteHintItem("BACK", "اغلاق")', browser)
+        self.assertLess(
+            browser.index('RemoteHintItem("OK", "اختيار القناة")'),
+            browser.index('RemoteHintItem("BACK", "اغلاق")'),
+        )
 
     def test_home_icon_mapping_is_by_stable_key_with_exact_rounded_vectors(self) -> None:
         chrome = CHROME.read_text(encoding="utf-8")
@@ -93,10 +107,10 @@ class UnifiedManagementDialogsContractTest(unittest.TestCase):
         self.assertIn("AbsoluteAlignment.CenterLeft", chrome)
         self.assertIn('ManagementHint("OK", "اظهار / اخفاء")', chrome)
         self.assertIn('ManagementHint("OK", "ترتيب", qualifier = "مطولا")', chrome)
-        self.assertIn('ManagementHint(null, "حفظ وخروج", backIcon = true)', chrome)
+        self.assertIn('ManagementHint("BACK", "حفظ وخروج")', chrome)
         self.assertIn('ManagementHint("OK", "حفظ")', chrome)
         self.assertIn('ManagementHint("↑ ↓", "تحريك")', chrome)
-        self.assertIn('ManagementHint(null, "الغاء", backIcon = true)', chrome)
+        self.assertIn('ManagementHint("BACK", "الغاء")', chrome)
         self.assertIn("NeoNeutralSurfaces.modal", HOME_MANAGER.read_text(encoding="utf-8"))
         self.assertIn("NeoNeutralSurfaces.control", chrome)
         # R02 physical order and readable adaptive hint typography.
@@ -118,7 +132,7 @@ class UnifiedManagementDialogsContractTest(unittest.TestCase):
         self.assertIn("rowWidth <= availableWidth", strip)
         self.assertNotIn("wrapBreakpoint", strip)
         self.assertIn("RemoteHintDivider()", strip)
-        self.assertIn("Icons.AutoMirrored.Rounded.ArrowBack", strip)
+        self.assertIn("private fun RemoteKeycap(caption: String)", strip)
         self.assertIn("fontSize = 10.sp", strip)
         self.assertIn("lineHeight = 14.sp", strip)
         self.assertNotIn("FlowRow(", strip)

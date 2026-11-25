@@ -1945,26 +1945,32 @@ Home section icons are matched by stable registry key, never by row index or lab
 
 ### 20.3 Fixed remote and touch hints
 
-TV, physical RIGHT→LEFT, normal mode: `OK` `اظهار / اخفاء`; `OK مطول` `ترتيب`;
-`BACK` `حفظ وخروج`. Reorder mode: `OK` `حفظ`; `↑ ↓` `تحريك`; `BACK` `الغاء`. Within each hint
-group the remote keycap is **physically LEFT of** its Arabic label; pin that inner order to LTR.
-The strip is one shared component (`RemoteHintStrip`) used by the four management dialogs **and**
-the Live channel browser, so both surfaces speak the same visual language: one integrated line of
-10sp / 14sp Medium tokens under a 1dp `NeoNeutralSurfaces.stroke` rule, groups separated by a 12dp
-hairline with 10dp padding, key indicator in `goldBright` and label in `textMuted`. No chips or
-per-hint boxes. BACK is the app's `Icons.AutoMirrored.Rounded.ArrowBack` glyph instead of the word, and long-press
-uses the `مطولا` qualifier beside the `OK` token rather than a text chip reading `OK مطول`.
-The single-row layout is chosen only when the **measured** groups and separators fit the available
-width; a fixed dp breakpoint is not valid because the required width depends on the active font
-scale and on each window's labels (the browser row measures 297.5dp at font scale 1.0). When the row
-does not fit, the groups stack into centred lines like the browser's own narrow branch; never
-silently truncate, shrink or clip the hints.
+TV, physical RIGHT→LEFT, normal mode: `اظهار / اخفاء : [OK]`; `ترتيب : مطولا [OK]`;
+`حفظ وخروج : [BACK]`. Reorder mode: `حفظ : [OK]`; `تحريك : [↑ ↓]`; `الغاء : [BACK]`. Square
+brackets denote outlined keycaps, not literal characters.
 
-RTL requirement (R04): the back glyph must face **physically RIGHT**. The hint groups are pinned to
-LTR so the key always sits left of its label, which would also un-mirror the back vector, so
-`RemoteBackKey` re-establishes `LayoutDirection.Rtl` around the glyph itself. The Live browser
-footer uses the same strip with `OK` `اختيار القناة`, `OK` `مطولا` `اضافة او ازالة من المفضلة`, and
-the back glyph for `اغلاق`, keeping its established physical right-to-left group order. Short OK toggles
+Physical order inside a group, left to right: the outlined keycap, the optional `مطولا` qualifier,
+the colon, then the Arabic action label — pin that inner order to LTR so the inherited RTL direction
+cannot move the keycap to the right of its label. Reading right-to-left therefore gives
+`label : qualifier [KEY]`.
+
+`OK`, `BACK` and the arrows key share one outlined keycap treatment: `RoundedCornerShape(5.dp)`,
+1dp `NeoNeutralSurfaces.stroke` border on a `NeoNeutralSurfaces.control` fill, 10sp bold
+`goldBright` caption, 5dp horizontal padding, content-driven width. Keycaps are passive indicators:
+they are never clickable and never take focus. **The R04 back-arrow treatment is superseded — do not
+draw an arrow for BACK.**
+
+The strip is one shared component (`RemoteHintStrip`) used by the four management dialogs **and**
+the Live channel browser: one integrated line of 10sp / 14sp Medium labels under a 1dp
+`NeoNeutralSurfaces.stroke` rule, groups separated by a 12dp hairline with 8dp padding, label tokens
+in `textMuted`. The single-row layout is chosen only when the **measured** groups and separators fit
+the available width; a fixed dp breakpoint is not valid because the required width depends on the
+active font scale and on each window's wording (management measures 308dp and the browser 357dp at
+font scale 1.0). When the row does not fit, the groups stack into centred lines; never silently
+truncate, shrink or clip the hints.
+
+Browser content, physically right to left: `اختيار القناة : [OK]`,
+`اضافة او ازالة من المفضلة : مطولا [OK]`, `اغلاق : [BACK]`. Short OK toggles
 once; long OK enters the draft without toggling; BACK while moving cancels only that draft and
 returns to normal; OK commits once. Consume complete key sequences to prevent duplicate actions.
 The moving row keeps its stable identity, focus, neutral body, gold movement edge and gold
@@ -1976,5 +1982,5 @@ rows, an unconsumed drop commits once, and cancellation/disposal discards the dr
 remote key hints with touch-specific hints; the X closes/cancels as above.
 
 Status at adoption: design ACCEPTED; R02 physical-order and hint-typography corrections applied;
-R03 subtitle removal in all four headers and shared hint strip applied; R04 extended the strip to the Live channel browser and pinned the back glyph to physical right; implementation, build, device and
+R03 subtitle removal in all four headers and shared hint strip applied; R04 extended the strip to the Live channel browser; R05 replaced the plain key text and back arrow with outlined OK/BACK keycaps; implementation, build, device and
 exact-candidate owner visual acceptance PENDING.

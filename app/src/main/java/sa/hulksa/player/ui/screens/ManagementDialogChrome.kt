@@ -165,24 +165,13 @@ private fun ManagementCloseButton(
 }
 
 private data class ManagementHint(
-    /** Remote key or touch word shown as the key indicator, or null when the back glyph is drawn. */
-    val key: String?,
+    /** Keycap caption: `OK`, `BACK` or the arrows key. */
+    val key: String,
     val label: String,
-    /** Optional qualifier between the key and the label, e.g. the browser's `مطولا`. */
+    /** Optional qualifier between the keycap and the colon, e.g. `مطولا`. */
     val qualifier: String? = null,
-    val backIcon: Boolean = false,
 )
 
-/**
- * Fixed contextual bar of the four management dialogs. TV hints follow the physical RIGHT-to-LEFT
- * order of the owner reference; phone hints describe the touch gestures instead of remote keys.
- * Hints are passive: they add no focus stop and never scroll with the list.
- *
- * R03/R04 presentation is the shared [RemoteHintStrip], the same component the Live channel browser
- * uses: one integrated line of light 10sp tokens under a hairline, no chips, BACK drawn with the
- * app's back glyph facing physically right. Meaning, wording, physical order and behaviour are
- * unchanged.
- */
 @Composable
 internal fun ManagementHintBar(
     isTv: Boolean,
@@ -193,12 +182,12 @@ internal fun ManagementHintBar(
         isTv && moving -> listOf(
             ManagementHint("OK", "حفظ"),
             ManagementHint("↑ ↓", "تحريك"),
-            ManagementHint(null, "الغاء", backIcon = true),
+            ManagementHint("BACK", "الغاء"),
         )
         isTv -> buildList {
             add(ManagementHint("OK", "اظهار / اخفاء"))
             if (reorderEnabled) add(ManagementHint("OK", "ترتيب", qualifier = "مطولا"))
-            add(ManagementHint(null, "حفظ وخروج", backIcon = true))
+            add(ManagementHint("BACK", "حفظ وخروج"))
         }
         moving -> listOf(
             ManagementHint("اسحب", "تحريك"),
@@ -224,7 +213,6 @@ internal fun ManagementHintBar(
                     key = hint.key,
                     label = hint.label,
                     qualifier = hint.qualifier,
-                    backIcon = hint.backIcon,
                 )
             },
         )

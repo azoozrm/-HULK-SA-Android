@@ -1,6 +1,7 @@
 package sa.hulksa.player.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,17 +9,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -30,19 +29,19 @@ import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 
 /**
- * One passive remote/touch hint: an optional key token (or the back glyph) plus its Arabic label.
+ * One passive remote/touch hint.
  *
- * The strip is shared by the four management dialogs and the Live channel browser so both surfaces
- * speak the same visual language (R04).
+ * Physical order inside a group, left to right: the outlined keycap, the optional `مطولا`
+ * qualifier, the colon, then the Arabic action label — so reading right-to-left gives
+ * `label : qualifier [KEY]` exactly as the owner specified. The strip is shared by the four
+ * management dialogs and the Live channel browser.
  */
 internal data class RemoteHintItem(
-    val key: String?,
+    /** Keycap caption such as `OK`, `BACK` or `↑ ↓`; rendered inside the outlined keycap. */
+    val key: String,
     val label: String,
-    /** Optional qualifier between the key and the label, e.g. the browser's `مطولا`. */
+    /** Optional qualifier between the keycap and the colon, e.g. `مطولا`. */
     val qualifier: String? = null,
-    val backIcon: Boolean = false,
-    /** Content description for the back glyph; ignored for text keys. */
-    val backDescription: String = "BACK",
 )
 
 /**
@@ -73,7 +72,7 @@ internal fun RemoteHintStrip(
         val children = subcompose(HintSlot.Content) {
             items.forEachIndexed { index, item ->
                 if (index > 0) {
-                    Box(Modifier.padding(horizontal = 10.dp)) { RemoteHintDivider() }
+                    Box(Modifier.padding(horizontal = 8.dp)) { RemoteHintDivider() }
                 }
                 RemoteHintGroup(item, groupTestTag)
             }
@@ -126,26 +125,15 @@ private fun RemoteHintDivider() {
 @Composable
 private fun RemoteHintGroup(item: RemoteHintItem, groupTestTag: String) {
     val colors = LocalHulkColors.current
-    // Inside each group the key indicator is physically LEFT of its Arabic label; pin the order so
-    // RTL cannot reverse it.
+    // Pin the group to LTR so the inherited RTL direction cannot move the keycap to the right of
+    // the label: physically the keycap is always the leftmost element of its group.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
             modifier = Modifier.testTag(groupTestTag),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (item.backIcon) {
-                RemoteBackKey(description = item.backDescription)
-            } else if (item.key != null) {
-                Text(
-                    text = item.key,
-                    color = colors.goldBright,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-            }
+            RemoteKeycap(item.key)
             if (item.qualifier != null) {
                 Text(
                     text = item.qualifier,
@@ -156,6 +144,14 @@ private fun RemoteHintGroup(item: RemoteHintItem, groupTestTag: String) {
                     maxLines = 1,
                 )
             }
+            Text(
+                text = ":",
+                color = colors.textMuted,
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
             Text(
                 text = item.label,
                 color = colors.textMuted,
@@ -169,21 +165,29 @@ private fun RemoteHintGroup(item: RemoteHintItem, groupTestTag: String) {
 }
 
 /**
- * Back key glyph. It must face physically RIGHT in this RTL product, so the auto-mirrored vector is
- * composed under an explicit RTL direction even though the surrounding hint group is pinned to LTR
- * for its key/label order.
+ * Outlined remote keycap. Every keycap shares the same corner radius, border, typography, padding
+ * and vertical alignment, so `OK` and `BACK` read as one family; the width is content-driven.
+ * A keycap is a passive indicator: it is not clickable and never takes focus.
  */
 @Composable
-internal fun RemoteBackKey(description: String) {
+private fun RemoteKeycap(caption: String) {
     val colors = LocalHulkColors.current
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = description,
-            tint = colors.goldBright,
-            modifier = Modifier
-                .size(16.dp)
-                .testTag("management-hint-back-icon"),
+    val shape = RoundedCornerShape(5.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(NeoNeutralSurfaces.control)
+            .border(1.dp, NeoNeutralSurfaces.stroke, shape)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .testTag("management-hint-keycap"),
+    ) {
+        Text(
+            text = caption,
+            color = colors.goldBright,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
         )
     }
 }
