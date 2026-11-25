@@ -10,6 +10,7 @@ HOME_HISTORY = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens/HomeHi
 MOBILE_ACTIONS = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/MobileMainTopActions.kt"
 HOME_FACTS = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens/HomeHeroFacts.kt"
 HOME_HERO_POLICY = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens/HomeHeroCopyPolicy.kt"
+HOME_SECTIONS = REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens/HomeSectionCustomization.kt"
 
 
 class HomeR05WiringContractTest(unittest.TestCase):
@@ -62,10 +63,15 @@ class HomeR05WiringContractTest(unittest.TestCase):
             "HomeSectionHeadingText(title, isTv)",
         ):
             self.assertIn(heading, shell)
-        # The single last-channel card is replaced by the customer's Live favorites row.
+        # The single last-channel card is replaced by the customer's Live favorites row, now
+        # rendered through the one effective ordered/visible Home section model.
         self.assertNotIn('HomeSectionHeadingText("اخر قناة شاهدتها", isTv)', shell)
-        self.assertIn('HomeBoxedSection("قنواتك المفضلة"', shell)
-        self.assertIn('if (favoriteLive.isNotEmpty()) {', shell)
+        self.assertIn(
+            'HomeSectionDefinition("favorite-live", "قنواتك المفضلة")',
+            HOME_SECTIONS.read_text(encoding="utf-8"),
+        )
+        self.assertIn("visibleHomeSectionRows.forEach { row ->", shell)
+        self.assertIn('"favorite-live" -> HomeBoxedSection(', shell)
         self.assertIn("Box(Modifier.fillMaxWidth().padding(horizontal = if (isTv) TV_PAGE_GUTTER else 0.dp))", shell)
 
     def test_title_style_preserves_font_and_exact_two_line_slot(self) -> None:

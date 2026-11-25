@@ -209,6 +209,7 @@ import sa.hulksa.player.homePlaceholderMode
 import sa.hulksa.player.homePresentationTransitionPending
 import sa.hulksa.player.HomePlaceholderMode
 import sa.hulksa.player.data.HomeHeroTechnicalMetadata
+import sa.hulksa.player.data.LocalEpisodeNotification
 import sa.hulksa.player.data.OperationsAnnouncement
 import sa.hulksa.player.data.OperationsAnnouncementSeverity
 import sa.hulksa.player.data.OperationsDownloadStatus
@@ -254,6 +255,7 @@ import sa.hulksa.player.ui.components.ChannelListItem
 import sa.hulksa.player.ui.components.UniversalPosterCard
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
 import sa.hulksa.player.ui.components.SeriesCatalogBoxedCard
+import sa.hulksa.player.ui.components.BoxedCardArtworkBadge
 import sa.hulksa.player.ui.components.BoxedHistoryCard
 import sa.hulksa.player.ui.components.seriesHistoryIdentityText
 import sa.hulksa.player.ui.components.historyPrimaryTitle
@@ -263,6 +265,7 @@ import sa.hulksa.player.ui.components.HulkTextField
 import sa.hulksa.player.ui.components.LiveChannelHomeCard
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -752,20 +755,6 @@ internal data class HomeContentSnapshot(
     val popularMovies: List<ContentItem>,
     val popularSeries: List<ContentItem>,
     val featuredCandidates: List<ContentItem>,
-)
-
-/** Stable LazyColumn content-row order used by Continue Watching's post-removal handoff. */
-private val HOME_CONTENT_ROW_ORDER = listOf(
-    "continue",
-    "favorite-live",
-    "downloads",
-    "because-watched",
-    "recommended",
-    "recent-movies",
-    "recent-series",
-    "top-movies",
-    "top-series",
-    "popular-live",
 )
 
 internal fun homeHeroIdentity(item: ContentItem): String = "${item.type}:${item.id}"
@@ -2019,6 +2008,42 @@ private fun CinemaHomeScreen(
                 it.status == OfflineStatus.WAITING_STORAGE
         }.take(4)
     }
+    val context = LocalContext.current
+    val homeAdaptiveUi = LocalAdaptiveUi.current
+    // Compact phones keep the accepted five-action header; the management icon lives at the
+    // start of the content area there. TV and rail/tablet layouts have room for it in the header.
+    val showContentManageAction =
+        !isTv && homeAdaptiveUi.navigationType != HulkNavigationType.RAIL
+    // One committed Home customization owner per account/profile. The manager interaction scope is
+    // captured when it opens so a later profile switch/logout cannot redirect an in-flight write.
+    val homeStateScope = context.homeSectionStateScope()
+    var homeSectionCustomization by remember(homeStateScope) {
+        mutableStateOf(context.homeSectionCustomization())
+    }
+    var showHomeSectionManager by remember { mutableStateOf(false) }
+    var homeSectionManagerScope by remember { mutableStateOf<AccountProfileStateScope?>(null) }
+    var restoreHomeSectionManagerFocus by remember { mutableStateOf(false) }
+    val homeSectionManagerRequester = remember { FocusRequester() }
+    val homeSectionManagerSessionActive = remember { mutableStateOf(true) }
+    DisposableEffect(Unit) {
+        onDispose { homeSectionManagerSessionActive.value = false }
+    }
+    // An account/profile switch or logout invalidates an open manager session before any stale
+    // draft or visibility toggle can reach persistence.
+    LaunchedEffect(homeStateScope) {
+        if (showHomeSectionManager) {
+            showHomeSectionManager = false
+            homeSectionManagerScope = null
+        }
+    }
+    val openHomeSectionManager: () -> Unit = {
+        val scope = context.homeSectionStateScope()
+        if (scope != null && homeSectionManagerSessionActive.value) {
+            homeSectionManagerScope = scope
+            restoreHomeSectionManagerFocus = true
+            showHomeSectionManager = true
+        }
+    }
     var pendingContinueRowFocus by remember { mutableStateOf<HomeEmptyRowFocusRequest?>(null) }
     var nextContinueRowFocusRequestId by remember { mutableLongStateOf(0L) }
     val homeRemovalSessionActive = remember { mutableStateOf(true) }
@@ -2087,6 +2112,115 @@ private fun CinemaHomeScreen(
             .filterNot { it.type == featured?.type && it.id == featured.id }
             .take(28)
             .toList()
+    }
+    // Saved VOD favorites reuse the existing per-profile Favorites projection. The Live favorites
+    // row stays separate; this row keeps only movies and series and never scans catalogs on focus.
+    val favoriteProjectionInput = remember(state.catalogs, state.favorites) {
+        FavoriteCatalogProjectionInput(state.catalogs, state.favorites)
+    }
+    val cachedFavoriteProjection = remember(favoriteProjectionInput) {
+        navigationMemory.cachedFavoriteProjection(favoriteProjectionInput)
+    }
+    val favoriteProjectionState by produceState<List<ContentItem>?>(
+        initialValue = cachedFavoriteProjection
+            ?: navigationMemory.lastGoodFavoriteProjection(state.catalogs),
+        key1 = favoriteProjectionInput,
+    ) {
+        value = navigationMemory.favoriteProjection(favoriteProjectionInput)
+    }
+    val savedFavoriteItems = remember(favoriteProjectionState, state.favorites) {
+        homeSavedFavoriteItems(favoriteProjectionState.orEmpty())
+            .filter { item -> "${item.type.name}:${item.id}" in state.favorites }
+    }
+    // New episodes come only from the existing local notification pipeline; no catalog-date
+    // inference and no second polling engine.
+    val newEpisodeNotificationsEnabled = state.operations.features.episodeNotificationsEnabled &&
+        state.episodeNotificationsEnabled
+    val newEpisodeItems = remember(
+        state.localNotifications,
+        state.homeNewEpisodeSeries,
+        state.notificationSubscribedSeriesIds,
+        newEpisodeNotificationsEnabled,
+        state.history,
+    ) {
+        homeNewEpisodeItems(
+            notifications = state.localNotifications,
+            seriesById = state.homeNewEpisodeSeries,
+            subscribedSeriesIds = state.notificationSubscribedSeriesIds,
+            enabled = newEpisodeNotificationsEnabled,
+            history = state.history,
+        )
+    }
+    val newEpisodeSeries = remember(newEpisodeItems) { newEpisodeItems.map { it.series } }
+    val newEpisodeBySeriesId = remember(newEpisodeItems) {
+        newEpisodeItems.associateBy { it.series.id }
+    }
+    // One effective Home row model drives rendering, row indices, LazyColumn keys and focus
+    // restoration. Hiding a row never removes its content, and an empty source creates no row.
+    val availableHomeContentKeys = remember(
+        continueWatching,
+        favoriteLive,
+        savedFavoriteItems,
+        newEpisodeSeries,
+        activeDownloads,
+        becauseYouWatched,
+        suggested,
+        homeMovies,
+        homeSeries,
+        popularMovies,
+        popularSeries,
+        suggestedLive,
+    ) {
+        buildSet {
+            if (continueWatching.isNotEmpty()) add("continue")
+            if (favoriteLive.isNotEmpty()) add("favorite-live")
+            if (savedFavoriteItems.isNotEmpty()) add("favorite-vod")
+            if (newEpisodeSeries.isNotEmpty()) add("new-episodes")
+            if (activeDownloads.isNotEmpty()) add("downloads")
+            if (becauseYouWatched.isNotEmpty()) add("because-watched")
+            if (suggested.isNotEmpty()) add("recommended")
+            if (homeMovies.isNotEmpty()) add("recent-movies")
+            if (homeSeries.isNotEmpty()) add("recent-series")
+            if (popularMovies.isNotEmpty()) add("top-movies")
+            if (popularSeries.isNotEmpty()) add("top-series")
+            if (suggestedLive.isNotEmpty()) add("popular-live")
+        }
+    }
+    val homeSectionRowModel = remember(homeSectionCustomization, availableHomeContentKeys) {
+        homeSectionRows(homeSectionCustomization, availableHomeContentKeys)
+    }
+    val visibleHomeSectionRows = remember(homeSectionRowModel) {
+        homeSectionRowModel.filter { it.visible }
+    }
+    // Committed visible order before content availability; Continue Watching removal uses it so
+    // the row that just emptied still has its real previous logical position.
+    val homeCustomizationVisibleOrder = remember(homeSectionCustomization) {
+        homeSectionCustomizationVisibleOrder(homeSectionCustomization)
+    }
+    // When the last saved favorite or new-episode row disappears while its card owned focus, move
+    // focus to the always-present management trigger instead of leaving it on a detached target.
+    var savedFavoriteRowHadContent by remember { mutableIntStateOf(savedFavoriteItems.size) }
+    var newEpisodeRowHadContent by remember { mutableIntStateOf(newEpisodeSeries.size) }
+    LaunchedEffect(savedFavoriteItems, newEpisodeSeries, showHomeSectionManager, homeModelIsCurrent) {
+        if (!showHomeSectionManager && homeModelIsCurrent) {
+            val rememberedRow = navigationMemory.position(MainDestination.HOME).rowKey
+            if (
+                savedFavoriteRowHadContent > 0 &&
+                savedFavoriteItems.isEmpty() &&
+                rememberedRow == "favorite-vod"
+            ) {
+                runCatching { homeSectionManagerRequester.requestFocus() }
+            }
+            if (
+                newEpisodeRowHadContent > 0 &&
+                newEpisodeSeries.isEmpty() &&
+                rememberedRow == "new-episodes"
+            ) {
+                runCatching { homeSectionManagerRequester.requestFocus() }
+            }
+        }
+        savedFavoriteRowHadContent = savedFavoriteItems.size
+        newEpisodeRowHadContent = newEpisodeSeries.size
     }
     val homeHeroSourceAvailable =
         state.catalogs[ContentType.MOVIE]?.items?.isNotEmpty() == true ||
@@ -2184,42 +2318,24 @@ private fun CinemaHomeScreen(
         persistentAnnouncement = state.operations.persistentAnnouncement,
     )
 
-    var rowCursor = homeRowCursorStart(isTv)
-    val messageRow = if (hasHomeMessages) rowCursor++ else -1
-    if (homeNoticeCopy != null) rowCursor++
-    val continueRow = if (continueWatching.isNotEmpty()) rowCursor++ else -1
-    val favoriteLiveRow = if (favoriteLive.isNotEmpty()) rowCursor++ else -1
-    val downloadsRow = if (activeDownloads.isNotEmpty()) rowCursor++ else -1
-    val becauseRow = if (becauseYouWatched.isNotEmpty()) rowCursor++ else -1
-    val recommendedRow = if (suggested.isNotEmpty()) rowCursor++ else -1
-    val moviesRow = if (homeMovies.isNotEmpty()) rowCursor++ else -1
-    val seriesRow = if (homeSeries.isNotEmpty()) rowCursor++ else -1
-    val topMoviesRow = if (popularMovies.isNotEmpty()) rowCursor++ else -1
-    val topSeriesRow = if (popularSeries.isNotEmpty()) rowCursor++ else -1
-    val popularLiveRow = if (suggestedLive.isNotEmpty()) rowCursor++ else -1
-    val rowIndexByKey = mapOf(
-        "home-messages" to messageRow, "continue" to continueRow, "favorite-live" to favoriteLiveRow, "downloads" to downloadsRow, "because-watched" to becauseRow,
-        "recommended" to recommendedRow, "recent-movies" to moviesRow, "recent-series" to seriesRow, "top-movies" to topMoviesRow,
-        "top-series" to topSeriesRow, "favorite-live" to favoriteLiveRow, "popular-live" to popularLiveRow,
+    val rowIndexByKey = homeSectionRowIndices(
+        isTv = isTv,
+        hasMessages = hasHomeMessages,
+        hasNotice = homeNoticeCopy != null,
+        hasContentManageAction = showContentManageAction,
+        contentKeys = visibleHomeSectionRows.map(HomeSectionRow::key),
     )
-    val initialRow = rowIndexByKey[remembered.rowKey]?.takeIf { it >= 0 } ?: 0
+    val messageRow = rowIndexByKey["home-messages"] ?: -1
+    val initialRow = rowIndexByKey[remembered.rowKey] ?: 0
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialRow)
-    val availableHomeContentRows = buildSet {
-        if (activeDownloads.isNotEmpty()) add("downloads")
-        if (becauseYouWatched.isNotEmpty()) add("because-watched")
-        if (suggested.isNotEmpty()) add("recommended")
-        if (homeMovies.isNotEmpty()) add("recent-movies")
-        if (homeSeries.isNotEmpty()) add("recent-series")
-        if (popularMovies.isNotEmpty()) add("top-movies")
-        if (popularSeries.isNotEmpty()) add("top-series")
-        if (favoriteLive.isNotEmpty()) add("favorite-live")
-        if (suggestedLive.isNotEmpty()) add("popular-live")
+    val availableHomeContentRows = remember(visibleHomeSectionRows) {
+        visibleHomeSectionRows.mapTo(linkedSetOf()) { it.key }
     }
     LaunchedEffect(pendingContinueRowFocus?.id, navigationMemory, continueWatching.isEmpty(), availableHomeContentRows) {
         val request = pendingContinueRowFocus ?: return@LaunchedEffect
         if (continueWatching.isNotEmpty()) return@LaunchedEffect
         val targetRow = removalFocusTarget(
-            previousKeys = HOME_CONTENT_ROW_ORDER,
+            previousKeys = homeCustomizationVisibleOrder,
             remainingKeys = availableHomeContentRows.toList(),
             removedKey = "continue",
         )
@@ -2381,6 +2497,8 @@ private fun CinemaHomeScreen(
                         { onToggleFavorite(featured) }, onRefresh, loading,
                         unreadNotificationCount = state.unreadNotificationCount,
                         onOpenNotifications = onOpenNotifications,
+                        onManageHomeSections = openHomeSectionManager,
+                        manageSectionsRequester = homeSectionManagerRequester,
                         topActions = homeTopActions,
                         notificationBellModifier = homeNotificationBellModifier,
                         watchModifier = Modifier.focusRequester(homeHeroFocusRequester),
@@ -2405,6 +2523,8 @@ private fun CinemaHomeScreen(
                         isTv = isTv,
                         unreadNotificationCount = state.unreadNotificationCount,
                         onOpenNotifications = onOpenNotifications,
+                        onManageHomeSections = openHomeSectionManager,
+                        manageSectionsRequester = homeSectionManagerRequester,
                         onHeaderFocused = homeRestoreOwner::onHeaderFocused,
                         errorTitle = homeErrorCopy?.title,
                         errorBody = homeErrorCopy?.body,
@@ -2465,51 +2585,172 @@ private fun CinemaHomeScreen(
                 }
             }
         }
-        if (continueWatching.isNotEmpty()) {
-            item(key = "continue") {
+        if (showContentManageAction) {
+            // Compact phone: the management action follows the hero, eligible service messages and
+            // error/retry notices, then precedes the first customizable content row. It remains
+            // present even when every content row is hidden or unavailable.
+            item(key = "home-section-manage") {
                 HomeSectionPadding(isTv) {
-                    HomeContinueWatchingSection(
-                        title = "متابعة المشاهدة",
-                        rowKey = "continue",
-                        rowIndex = continueRow,
-                        entries = continueWatching,
-                        isTv = isTv,
-                        navigationMemory = navigationMemory,
-                        onOpen = onOpenHistory,
-                        homeModelIsCurrent = homeModelIsCurrent,
-                        railFocusRevision = railFocusRevision,
-                        homeReturnRailBaseline = homeReturnRailBaseline,
-                        homeRestoreOwner = homeRestoreOwner,
-                        removalController = removalController,
-                        onRemoteRemovalStarted = { homeRemovalInputGuard?.begin() },
-                    )
+                    Box(Modifier.fillMaxWidth()) {
+                        Box(Modifier.align(Alignment.CenterStart)) {
+                            RoundAction(
+                                icon = Icons.Rounded.Tune,
+                                description = "ادارة الرئيسية",
+                                onClick = openHomeSectionManager,
+                                compact = true,
+                                requester = homeSectionManagerRequester,
+                                onFocused = { homeRestoreOwner.onContentFocused(null) },
+                            )
+                        }
+                    }
                 }
             }
         }
-        if (favoriteLive.isNotEmpty()) {
-            item(key = "favorite-live") { HomeSectionPadding(isTv) { HomeBoxedSection("قنواتك المفضلة", "favorite-live", favoriteLiveRow, favoriteLive, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("favorite-live"), rowFocusTarget("favorite-live")) } }
+        visibleHomeSectionRows.forEach { row ->
+            val index = rowIndexByKey.getValue(row.key)
+            item(key = row.key) {
+                HomeSectionPadding(isTv) {
+                    when (row.key) {
+                        "continue" -> HomeContinueWatchingSection(
+                            title = row.label,
+                            rowKey = row.key,
+                            rowIndex = index,
+                            entries = continueWatching,
+                            isTv = isTv,
+                            navigationMemory = navigationMemory,
+                            onOpen = onOpenHistory,
+                            homeModelIsCurrent = homeModelIsCurrent,
+                            railFocusRevision = railFocusRevision,
+                            homeReturnRailBaseline = homeReturnRailBaseline,
+                            homeRestoreOwner = homeRestoreOwner,
+                            removalController = removalController,
+                            onRemoteRemovalStarted = { homeRemovalInputGuard?.begin() },
+                        )
+                        "favorite-live" -> HomeBoxedSection(
+                            row.label, row.key, index, favoriteLive, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                        "favorite-vod" -> HomeBoxedSection(
+                            row.label, row.key, index, savedFavoriteItems, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                        "new-episodes" -> HomeBoxedSection(
+                            row.label, row.key, index, newEpisodeSeries, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                            itemMetadata = { series ->
+                                newEpisodeBySeriesId[series.id]?.let { item ->
+                                    HomeNewEpisodeMetadata(homeNewEpisodeLabel(item.event))
+                                }
+                            },
+                            itemBadge = { series ->
+                                newEpisodeBySeriesId[series.id]?.let { item ->
+                                    homeNewEpisodeArtworkBadge(item.episodeCount)
+                                }
+                            },
+                        )
+                        "downloads" -> ActiveDownloadsSection(
+                            activeDownloads, isTv, onOpenDownloads,
+                            rowFocusRequester(row.key), rowFocusTarget(row.key),
+                            onContentFocused = { homeRestoreOwner.onContentFocused(null) },
+                        )
+                        "because-watched" -> HomeBoxedSection(
+                            row.label, row.key, index, becauseYouWatched, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                        "recommended" -> HomeBoxedSection(
+                            row.label, row.key, index, suggested, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                        "recent-movies" -> HomeBoxedSection(
+                            row.label, row.key, index, homeMovies, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                        "recent-series" -> HomeBoxedSection(
+                            row.label, row.key, index, homeSeries, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                        "top-movies" -> HomeBoxedSection(
+                            row.label, row.key, index, popularMovies, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                        "top-series" -> HomeBoxedSection(
+                            row.label, row.key, index, popularSeries, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                        "popular-live" -> HomeBoxedSection(
+                            row.label, row.key, index, suggestedLive, isTv, navigationMemory,
+                            favorites, onOpen, onToggleFavorite, homeModelIsCurrent,
+                            homeModelSettled, railFocusRevision, homeReturnRailBaseline,
+                            homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
+                        )
+                    }
+                }
+            }
         }
-        if (activeDownloads.isNotEmpty()) item(key = "downloads") { HomeSectionPadding(isTv) { ActiveDownloadsSection(activeDownloads, isTv, onOpenDownloads, rowFocusRequester("downloads"), rowFocusTarget("downloads"), onContentFocused = { homeRestoreOwner.onContentFocused(null) }) } }
-        if (becauseYouWatched.isNotEmpty()) {
-            item(key = "because-watched") { HomeSectionPadding(isTv) { HomeBoxedSection("لانك شاهدت", "because-watched", becauseRow, becauseYouWatched, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("because-watched"), rowFocusTarget("because-watched")) } }
+    }
+    fun applyHomeSectionCustomization(updated: HomeSectionCustomization) {
+        val scope = homeSectionManagerScope ?: return
+        val currentScope = context.homeSectionStateScope()
+        if (!canApplyHomeSectionCustomization(
+                hasActiveManagerSession = homeSectionManagerSessionActive.value,
+                capturedScope = scope,
+                currentScope = currentScope,
+            )
+        ) {
+            return
         }
-        if (suggested.isNotEmpty()) {
-            item(key = "recommended") { HomeSectionPadding(isTv) { HomeBoxedSection("مقترح لك", "recommended", recommendedRow, suggested, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("recommended"), rowFocusTarget("recommended")) } }
-        }
-        if (homeMovies.isNotEmpty()) {
-            item(key = "recent-movies") { HomeSectionPadding(isTv) { HomeBoxedSection("احدث اضافات NEO 4K — افلام", "recent-movies", moviesRow, homeMovies, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("recent-movies"), rowFocusTarget("recent-movies")) } }
-        }
-        if (homeSeries.isNotEmpty()) {
-            item(key = "recent-series") { HomeSectionPadding(isTv) { HomeBoxedSection("احدث اضافات NEO 4K — مسلسلات", "recent-series", seriesRow, homeSeries, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("recent-series"), rowFocusTarget("recent-series")) } }
-        }
-        if (popularMovies.isNotEmpty()) {
-            item(key = "top-movies") { HomeSectionPadding(isTv) { HomeBoxedSection("الاعلى تقييما — افلام", "top-movies", topMoviesRow, popularMovies, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("top-movies"), rowFocusTarget("top-movies")) } }
-        }
-        if (popularSeries.isNotEmpty()) {
-            item(key = "top-series") { HomeSectionPadding(isTv) { HomeBoxedSection("الاعلى تقييما — مسلسلات", "top-series", topSeriesRow, popularSeries, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("top-series"), rowFocusTarget("top-series")) } }
-        }
-        if (suggestedLive.isNotEmpty()) {
-            item(key = "popular-live") { HomeSectionPadding(isTv) { HomeBoxedSection("قنوات مقترحة لك", "popular-live", popularLiveRow, suggestedLive, isTv, navigationMemory, favorites, onOpen, onToggleFavorite, homeModelIsCurrent, homeModelSettled, railFocusRevision, homeReturnRailBaseline, homeRestoreOwner, rowFocusRequester("popular-live"), rowFocusTarget("popular-live")) } }
+        homeSectionCustomization = updated
+        context.saveHomeSectionCustomization(scope, updated)
+    }
+    if (showHomeSectionManager) {
+        HomeSectionManagerDialog(
+            rows = homeSectionRowModel,
+            onToggle = { key ->
+                val hidden = if (key in homeSectionCustomization.hidden) {
+                    homeSectionCustomization.hidden - key
+                } else {
+                    homeSectionCustomization.hidden + key
+                }
+                applyHomeSectionCustomization(homeSectionCustomization.copy(hidden = hidden))
+            },
+            onCommitOrder = { order ->
+                applyHomeSectionCustomization(homeSectionCustomization.copy(order = order))
+            },
+            onDismiss = {
+                showHomeSectionManager = false
+                homeSectionManagerScope = null
+                restoreHomeSectionManagerFocus = true
+            },
+        )
+    }
+    LaunchedEffect(showHomeSectionManager) {
+        if (!showHomeSectionManager && restoreHomeSectionManagerFocus) {
+            withFrameNanos { }
+            val restored = runCatching {
+                homeSectionManagerRequester.requestFocus()
+            }.getOrDefault(false)
+            if (!restored) {
+                runCatching { homeEntryFocusRequester?.requestFocus() }
+            }
+            restoreHomeSectionManagerFocus = false
         }
     }
 }
@@ -3087,6 +3328,28 @@ private fun HomeSectionHeadingText(
 /** First list index that holds a Home content row: only the Hero/placeholder occupies index 0. */
 internal fun homeRowCursorStart(isTv: Boolean): Int = 1
 
+/**
+ * Actual LazyColumn indices for the Home order:
+ * Hero, eligible service messages, eligible error notice, compact-phone management icon, then the
+ * visible customized content rows. The optional rows are counted from the same flags that render
+ * them, so a message/error appearing can never leave stale content indices behind.
+ */
+internal fun homeSectionRowIndices(
+    isTv: Boolean,
+    hasMessages: Boolean,
+    hasNotice: Boolean,
+    hasContentManageAction: Boolean,
+    contentKeys: List<String>,
+): Map<String, Int> {
+    var cursor = homeRowCursorStart(isTv)
+    val indices = linkedMapOf<String, Int>()
+    if (hasMessages) indices["home-messages"] = cursor++
+    if (hasNotice) indices["error-notice"] = cursor++
+    if (hasContentManageAction) indices["home-section-manage"] = cursor++
+    contentKeys.forEach { key -> indices[key] = cursor++ }
+    return indices
+}
+
 /** Original Home hero title/subtitle block, shared by every header variant. */
 @Composable
 private fun CinemaHeroTitle(modifier: Modifier = Modifier) {
@@ -3095,6 +3358,21 @@ private fun CinemaHeroTitle(modifier: Modifier = Modifier) {
         Text("الرئيسية", color = colors.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("توصيات ومحتوى جديد", color = colors.textMuted, fontSize = 11.sp)
     }
+}
+
+@Composable
+private fun HomeHeaderManageAction(
+    onClick: () -> Unit,
+    requester: FocusRequester?,
+    onFocused: () -> Unit,
+) {
+    RoundAction(
+        icon = Icons.Rounded.Tune,
+        description = "ادارة الرئيسية",
+        onClick = onClick,
+        requester = requester,
+        onFocused = onFocused,
+    )
 }
 
 @Composable
@@ -3108,6 +3386,8 @@ private fun CinemaHero(
     isLoading: Boolean,
     unreadNotificationCount: Int,
     onOpenNotifications: () -> Unit,
+    onManageHomeSections: () -> Unit,
+    manageSectionsRequester: FocusRequester? = null,
     topActions: @Composable () -> Unit,
     notificationBellModifier: Modifier = Modifier,
     watchModifier: Modifier = Modifier,
@@ -3370,6 +3650,12 @@ private fun CinemaHero(
                         isTv = isTv,
                         onClick = onOpenNotifications,
                         modifier = notificationBellModifier,
+                        onFocused = onHeaderFocused,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    HomeHeaderManageAction(
+                        onClick = onManageHomeSections,
+                        requester = manageSectionsRequester,
                         onFocused = onHeaderFocused,
                     )
                     Spacer(Modifier.width(8.dp))
@@ -4225,6 +4511,8 @@ private fun HomePlaceholder(
     isTv: Boolean,
     unreadNotificationCount: Int,
     onOpenNotifications: () -> Unit,
+    onManageHomeSections: () -> Unit,
+    manageSectionsRequester: FocusRequester? = null,
     onHeaderFocused: () -> Unit = {},
     errorTitle: String? = null,
     errorBody: String? = null,
@@ -4261,20 +4549,30 @@ private fun HomePlaceholder(
                 topActions()
             }
         } else {
-            NotificationBellButton(
-                unreadCount = unreadNotificationCount,
-                isTv = isTv,
-                onClick = onOpenNotifications,
-                onFocused = onHeaderFocused,
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .then(if (isTv) Modifier else Modifier.statusBarsPadding())
                     .padding(
                         horizontal = if (isTv) HOME_HEADER_TV_HORIZONTAL_PADDING_DP.dp else HERO_PHONE_HEADER_HORIZONTAL_PADDING_DP.dp,
                         vertical = if (isTv) 18.dp else 10.dp,
-                    )
-                    .then(notificationBellModifier),
-            )
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NotificationBellButton(
+                    unreadCount = unreadNotificationCount,
+                    isTv = isTv,
+                    onClick = onOpenNotifications,
+                    onFocused = onHeaderFocused,
+                    modifier = notificationBellModifier,
+                )
+                Spacer(Modifier.width(8.dp))
+                HomeHeaderManageAction(
+                    onClick = onManageHomeSections,
+                    requester = manageSectionsRequester,
+                    onFocused = onHeaderFocused,
+                )
+            }
         }
         when (
             homePlaceholderMode(
@@ -4306,9 +4604,34 @@ private fun HomePlaceholder(
 }
 
 /**
+ * Home "new episodes" cards keep the accepted series card's single metadata slot: episode
+ * information replaces the normal rating/season summary there. Pending counts are a passive badge
+ * over the artwork, so the outer card matches the reference series card exactly.
+ */
+@Composable
+private fun HomeNewEpisodeMetadata(label: String) {
+    val colors = LocalHulkColors.current
+    val adaptiveUi = LocalAdaptiveUi.current
+    // Same accepted gold season/episode treatment as the Continue Watching card.
+    Text(
+        text = label,
+        color = colors.gold,
+        fontSize = if (adaptiveUi.isTelevision) 10.sp else 9.sp,
+        lineHeight = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        minLines = 1,
+        textAlign = TextAlign.Center,
+    )
+}
+
+/**
  * Home catalog row on the accepted boxed card family. Movies and Series keep their own truthful
  * footers; live entries use the contained-logo Home live card. Row key, item keys, order, caps,
  * favorite long-press and focus restoration semantics stay identical to the previous Home row.
+ *
+ * [itemMetadata] and [itemBadge] are opt-in decorations used only by `new-episodes`: metadata
+ * replaces the series card's single metadata line and the badge is a passive artwork mark.
  */
 @Composable
 private fun HomeBoxedSection(
@@ -4328,6 +4651,8 @@ private fun HomeBoxedSection(
     homeRestoreOwner: HomeFocusRestoreOwner,
     firstItemFocusRequester: FocusRequester? = null,
     rowFocusTarget: HomeRowFocusTarget? = null,
+    itemMetadata: (@Composable (ContentItem) -> Unit)? = null,
+    itemBadge: ((ContentItem) -> BoxedCardArtworkBadge?)? = null,
 ) {
     val colors = LocalHulkColors.current
     val adaptiveUi = LocalAdaptiveUi.current
@@ -4463,14 +4788,21 @@ private fun HomeBoxedSection(
                         onFocused = saveFocus,
                     )
 
-                    ContentType.SERIES -> SeriesCatalogBoxedCard(
-                        item = item,
-                        isFavorite = favorites.contains(item),
-                        onClick = { onOpen(item) },
-                        modifier = itemModifier.width(boxedCardWidth),
-                        onLongClick = { onToggleFavorite(item) },
-                        onFocused = saveFocus,
-                    )
+                    ContentType.SERIES -> {
+                        val metadata = itemMetadata?.let { content ->
+                            @Composable { content(item) }
+                        }
+                        SeriesCatalogBoxedCard(
+                            item = item,
+                            isFavorite = favorites.contains(item),
+                            onClick = { onOpen(item) },
+                            modifier = itemModifier.width(boxedCardWidth),
+                            onLongClick = { onToggleFavorite(item) },
+                            onFocused = saveFocus,
+                            footerMetadata = metadata,
+                            artworkBadge = itemBadge?.invoke(item),
+                        )
+                    }
 
                     ContentType.LIVE -> LiveChannelHomeCard(
                         name = item.name,
@@ -9679,8 +10011,8 @@ private fun CategoryManagerDialog(
                     .width(dialogWidth)
                     .heightIn(max = dialogHeight)
                     .clip(shape)
-                    .background(colors.surface)
-                    .border(1.dp, colors.line, shape)
+                    .background(NeoNeutralSurfaces.modal)
+                    .border(1.dp, NeoNeutralSurfaces.stroke, shape)
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                     .onPreviewKeyEvent { event ->
                         // While moving, consume the complete BACK sequence: the first press cancels
@@ -9849,17 +10181,16 @@ private fun LiveCategoryManagerRow(
             .clip(shape)
             .background(
                 when {
-                    moving -> colors.gold.copy(alpha = .20f)
-                    hidden -> Color(0xFF10110D)
-                    else -> Color(0xFF181914)
+                    moving -> NeoNeutralSurfaces.control
+                    else -> NeoNeutralSurfaces.card
                 },
             )
             .border(
-                width = if (showFocused) 2.dp else 1.dp,
+                width = if (showFocused || moving) 2.dp else 1.dp,
                 color = when {
                     showFocused -> colors.goldBright
-                    moving -> colors.gold.copy(alpha = .45f)
-                    else -> Color.White.copy(alpha = .07f)
+                    moving -> colors.gold.copy(alpha = .62f)
+                    else -> NeoNeutralSurfaces.stroke
                 },
                 shape = shape,
             )

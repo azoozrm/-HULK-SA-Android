@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -82,6 +83,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -975,9 +977,23 @@ internal fun SeriesEpisodeCountInline(
 }
 
 /**
+ * Passive numeric badge over boxed artwork, opposite the saved-favorite heart. [text] is the short
+ * visible number; [contentDescription] keeps the full accessible phrase. It never changes the card
+ * measurement and is not a separate focus or click target.
+ */
+data class BoxedCardArtworkBadge(
+    val text: String,
+    val contentDescription: String,
+)
+
+/**
  * Shared accepted boxed catalog card: square artwork plus a fixed two-line title and one metadata
  * footer slot. Movies and Series supply their own truthful footer metadata while geometry, focus,
  * long-press favorite, fallback artwork and reserved footer slots stay identical.
+ *
+ * [footerMetadata] replaces the accepted rating/season content inside that same single metadata
+ * row (it never appends a row), and [artworkBadge] draws a passive numeric mark inside the square
+ * artwork. Both default to null so every existing caller keeps its exact appearance.
  */
 @Composable
 internal fun BoxedCatalogCard(
@@ -994,6 +1010,8 @@ internal fun BoxedCatalogCard(
     footerSecondaryIcon: ImageVector,
     footerSeasonCount: Int? = null,
     footerAction: (@Composable () -> Unit)? = null,
+    footerMetadata: (@Composable () -> Unit)? = null,
+    artworkBadge: BoxedCardArtworkBadge? = null,
     artworkFallbackUrl: String? = null,
 ) {
     val colors = LocalHulkColors.current
@@ -1131,6 +1149,34 @@ internal fun BoxedCatalogCard(
                     )
                 }
             }
+            artworkBadge?.let { badge ->
+                // Same geometry as the accepted saved-heart badge, on the opposite physical corner.
+                // It is inside the square artwork, so it cannot change the card measurement.
+                // R12 appearance follows the notification counter (goldBright body, black numeral,
+                // 1dp background border); the 24dp/7dp geometry is the accepted badge's, not the
+                // notification badge's 18dp box, so its text offset is not copied.
+                Box(
+                    modifier = Modifier
+                        .align(AbsoluteAlignment.TopLeft)
+                        .padding(7.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(colors.goldBright)
+                        .border(1.dp, colors.background, CircleShape)
+                        .clearAndSetSemantics { contentDescription = badge.contentDescription },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = badge.text,
+                        color = Color.Black,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
         Column(
             modifier = Modifier
@@ -1140,64 +1186,77 @@ internal fun BoxedCatalogCard(
                 .padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = item.name,
-                color = colors.text,
-                fontWeight = FontWeight.Bold,
-                fontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
-                lineHeight = if (adaptiveUi.isTelevision) 15.sp else 14.sp,
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(5.dp))
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    if (rating != null) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = null,
-                            tint = colors.gold,
-                            modifier = Modifier.size(12.dp),
+            if (footerMetadata != null) {
+                // R11 footer balance: the probe keeps the accepted R10 content height (two title
+                // line boxes + 5dp + one metadata line), while the real one/two-line title and the
+                // caller's episode line sit as one tight group centered inside it. The card
+                // measurement therefore stays exactly the accepted series-card height.
+                val titleFontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp
+                val titleLineHeight = if (adaptiveUi.isTelevision) 15.sp else 14.sp
+                val titleStyle = LocalTextStyle.current.copy(
+                    fontSize = titleFontSize,
+                    lineHeight = titleLineHeight,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Box(Modifier.fillMaxWidth()) {
+                    Column(Modifier.clearAndSetSemantics { }) {
+                        Text(
+                            text = "\u00A0\n\u00A0",
+                            style = titleStyle,
+                            color = Color.Transparent,
+                            maxLines = 2,
+                            minLines = 2,
                         )
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            text = "\u00A0",
+                            color = Color.Transparent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            minLines = 1,
+                        )
                     }
-                    Text(
-                        text = rating.orEmpty(),
-                        color = if (rating != null) colors.text else Color.Transparent,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        minLines = 1,
-                    )
-                    if (rating != null && secondSecondaryPresent) {
-                        Spacer(Modifier.width(7.dp))
-                        Box(
-                            Modifier
-                                .width(1.dp)
-                                .height(11.dp)
-                                .background(Color.White.copy(alpha = .18f)),
+                    Column(
+                        modifier = Modifier.matchParentSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = item.name,
+                            color = colors.text,
+                            style = titleStyle,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
                         )
-                        Spacer(Modifier.width(7.dp))
+                        Spacer(Modifier.height(3.dp))
+                        footerMetadata()
                     }
-                    if (footerSeasonCount != null) {
-                        SeriesSeasonCountInline(
-                            count = footerSeasonCount,
-                            iconSizeDp = 12,
-                            fontSizeSp = 10,
-                            lineHeightSp = 12,
-                            iconTint = colors.gold,
-                            textColor = colors.text,
-                        )
-                    } else {
-                        if (duration != null) {
+                }
+            } else {
+                Text(
+                    text = item.name,
+                    color = colors.text,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
+                    lineHeight = if (adaptiveUi.isTelevision) 15.sp else 14.sp,
+                    maxLines = 2,
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(5.dp))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        if (rating != null) {
                             Icon(
-                                imageVector = footerSecondaryIcon,
+                                imageVector = Icons.Rounded.Star,
                                 contentDescription = null,
                                 tint = colors.gold,
                                 modifier = Modifier.size(12.dp),
@@ -1205,13 +1264,51 @@ internal fun BoxedCatalogCard(
                             Spacer(Modifier.width(3.dp))
                         }
                         Text(
-                            text = duration.orEmpty(),
-                            color = if (duration != null) colors.text else Color.Transparent,
+                            text = rating.orEmpty(),
+                            color = if (rating != null) colors.text else Color.Transparent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             minLines = 1,
                         )
+                        if (rating != null && secondSecondaryPresent) {
+                            Spacer(Modifier.width(7.dp))
+                            Box(
+                                Modifier
+                                    .width(1.dp)
+                                    .height(11.dp)
+                                    .background(Color.White.copy(alpha = .18f)),
+                            )
+                            Spacer(Modifier.width(7.dp))
+                        }
+                        if (footerSeasonCount != null) {
+                            SeriesSeasonCountInline(
+                                count = footerSeasonCount,
+                                iconSizeDp = 12,
+                                fontSizeSp = 10,
+                                lineHeightSp = 12,
+                                iconTint = colors.gold,
+                                textColor = colors.text,
+                            )
+                        } else {
+                            if (duration != null) {
+                                Icon(
+                                    imageVector = footerSecondaryIcon,
+                                    contentDescription = null,
+                                    tint = colors.gold,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Spacer(Modifier.width(3.dp))
+                            }
+                            Text(
+                                text = duration.orEmpty(),
+                                color = if (duration != null) colors.text else Color.Transparent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                minLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -1316,6 +1413,8 @@ fun SeriesCatalogBoxedCard(
     artworkHeightDp: Dp? = null,
     onFooterHeightMeasured: ((Int) -> Unit)? = null,
     footerAction: (@Composable () -> Unit)? = null,
+    footerMetadata: (@Composable () -> Unit)? = null,
+    artworkBadge: BoxedCardArtworkBadge? = null,
 ) {
     require(item.type == ContentType.SERIES)
     val context = LocalContext.current
@@ -1344,6 +1443,8 @@ fun SeriesCatalogBoxedCard(
         footerSecondaryIcon = Icons.Rounded.Layers,
         footerSeasonCount = seasonCount,
         footerAction = footerAction,
+        footerMetadata = footerMetadata,
+        artworkBadge = artworkBadge,
     )
 }
 
