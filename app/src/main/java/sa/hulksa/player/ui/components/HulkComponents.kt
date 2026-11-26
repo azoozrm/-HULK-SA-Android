@@ -614,10 +614,16 @@ fun LoadingRing(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Canvas(Modifier.size(36.dp)) {
+        Canvas(
+            Modifier
+                .size(36.dp)
+                // Rotate the static ring in the graphics layer. Reading the animated value in
+                // drawScope invalidated and redrew the loader every frame on the startup surface.
+                .graphicsLayer { rotationZ = rotation },
+        ) {
             drawArc(
                 color = colors.gold,
-                startAngle = rotation,
+                startAngle = 0f,
                 sweepAngle = 265f,
                 useCenter = false,
                 topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
