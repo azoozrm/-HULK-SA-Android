@@ -17,12 +17,16 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from pathlib import Path
 
 PACKAGE = "sa.hulksa.player"
 ACTIVITY = f"{PACKAGE}/.TvMainActivity"
 EXPECTED_ABIS = {"arm64-v8a", "armeabi-v7a", "x86_64"}
+LOG_MARKER_TAG = "HulkMiboxQual"
+PROFILE_HEADING = "من يشاهد الان ؟"
 KNOWN_SIDEBAR = {
     "الرئيسية", "البث المباشر", "الافلام", "المسلسلات", "المفضلة",
     "البحث", "التنزيلات", "تغيير المستخدم", "الاعدادات",
@@ -33,13 +37,22 @@ class QualificationError(RuntimeError):
     pass
 
 
+class PlaybackTimeout(QualificationError):
+    pass
+
+
 def run(cmd: list[str], timeout: int = 60, check: bool = True) -> str:
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    # Commands and device output can contain private transport/account data. Do not export
+    # their raw arguments, stdout, stderr, or exception representations into CI evidence.
+    tool = Path(cmd[0]).name
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise QualificationError(f"{tool} command timed out after {timeout}s") from None
+    except OSError:
+        raise QualificationError(f"Unable to execute {tool}") from None
     if check and proc.returncode != 0:
-        raise QualificationError(
-            f"command failed ({proc.returncode}): {' '.join(cmd)}\n"
-            f"stdout: {proc.stdout[-2000:]}\nstderr: {proc.stderr[-2000:]}"
-        )
+        raise QualificationError(f"{tool} command failed (exit {proc.returncode})")
     return proc.stdout
 
 
@@ -61,11 +74,49 @@ def parse_bounds(raw: str) -> tuple[int, int, int, int] | None:
     return tuple(int(value) for value in match.groups())  # type: ignore[return-value]
 
 
-def sanitize_log(text: str) -> str:
-    text = re.sub(r"g\d+:(live|movie|series):\d+:[-\d]+", r"gN:\1:<redacted>", text)
-    text = re.sub(r"streamId=\d+", "streamId=<redacted>", text)
-    text = re.sub(r"sessionId=\d+", "sessionId=<redacted>", text)
-    return text
+@dataclass(frozen=True)
+class LogEntry:
+    timestamp: str
+    pid: int
+    tag: str
+    message: str
+    raw: str
+
+
+def log_entries(raw: str) -> list[LogEntry]:
+    entries = []
+    for line in raw.splitlines():
+        match = re.match(r"^(\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+)\s+(\d+)\s+\d+\s+[VDIWEFA]\s+([^:]+):\s?(.*)$", line)
+        if match:
+            entries.append(LogEntry(match[1], int(match[2]), match[3].strip(), match[4], line))
+    return entries
+
+
+def marker_index(entries: list[LogEntry], marker: str) -> int:
+    matches = [i for i, entry in enumerate(entries) if entry.tag == LOG_MARKER_TAG and entry.message == marker]
+    if len(matches) != 1:
+        raise QualificationError("Required device log coverage marker is missing or ambiguous")
+    return matches[0]
+
+
+def require_no_app_failure(entries: list[LogEntry], pid: int | None = None) -> None:
+    package_pattern = re.escape(PACKAGE) + r"(?::[\w.]+)?"
+    for entry in entries:
+        if entry.tag == "AndroidRuntime" and (
+            re.match(rf"Process: {package_pattern}, PID: \d+\b", entry.message)
+            or (pid is not None and entry.pid == pid and entry.message.startswith("FATAL EXCEPTION"))
+        ):
+            raise QualificationError("Application crash detected in the qualification log window")
+        if entry.tag in {"ActivityManager", "ActivityTaskManager"} and re.match(
+            rf"ANR in {package_pattern}(?=\s|$)", entry.message
+        ):
+            raise QualificationError("Application ANR detected in the qualification log window")
+        if (entry.tag == "DEBUG" and (
+                re.fullmatch(rf"Cmdline: {package_pattern}", entry.message)
+                or re.search(rf">>> {package_pattern} <<<", entry.message)
+            )) or (entry.tag == "libc" and pid is not None and entry.pid == pid
+                   and entry.message.startswith("Fatal signal ")):
+            raise QualificationError("Application native crash detected in the qualification log window")
 
 
 class Adb:
@@ -97,17 +148,20 @@ class Adb:
         run(["adb", "-s", self.serial, "pull", remote, str(local)], timeout=timeout)
 
     def dump_ui(self) -> list[dict]:
-        remote = f"/sdcard/mibox4-qual-{os.getpid()}.xml"
+        remote = f"/sdcard/mibox4-qual-{uuid.uuid4().hex}.xml"
         with tempfile.TemporaryDirectory() as tmp:
             local = Path(tmp) / "ui.xml"
-            self.shell(f"uiautomator dump {remote}", timeout=30, check=False)
             try:
+                self.shell(f"uiautomator dump {remote}", timeout=30)
                 self.pull(remote, local)
                 root = ET.parse(local).getroot()
             finally:
                 self.shell(f"rm -f {remote}", check=False)
         nodes: list[dict] = []
         for node in root.iter():
+            if (node.get("package") != PACKAGE or node.get("password") == "true"
+                    or node.get("editable") == "true" or (node.get("class") or "").endswith("EditText")):
+                continue
             text = (node.get("text") or "").strip()
             desc = (node.get("content-desc") or "").strip()
             bounds = parse_bounds(node.get("bounds") or "")
@@ -139,20 +193,66 @@ class Adb:
             fields[key] = match.group(1).strip() if match else ""
         return fields
 
-    def installed_apk(self) -> tuple[Path, str]:
-        path = self.shell(f"pm path {PACKAGE}", timeout=20).removeprefix("package:").strip()
-        if not path:
-            raise QualificationError("Installed package path is missing")
-        local = Path(tempfile.mkdtemp(prefix="mibox4-installed-")) / "base.apk"
-        self.pull(path, local)
-        digest = run(["sha256sum", str(local)]).split()[0]
-        return local, digest
+    def installed_apk(self, destination: Path) -> str:
+        paths = self.shell(f"pm path {PACKAGE}", timeout=20).splitlines()
+        if len(paths) != 1 or not paths[0].startswith("package:/"):
+            raise QualificationError("Expected one installed official APK")
+        self.pull(paths[0].removeprefix("package:").strip(), destination)
+        return run(["sha256sum", str(destination)]).split()[0]
 
-    def logcat_clear(self) -> None:
-        self.run("logcat", "-c", check=False)
+    def process_pid(self) -> int:
+        pid = self.shell(f"pidof {PACKAGE}", timeout=15).strip()
+        if not re.fullmatch(r"[1-9]\d*", pid):
+            raise QualificationError("Exactly one live official application process is required")
+        return int(pid)
+
+    def log_marker(self) -> str:
+        # A random, non-secret marker synchronizes snapshots with the device log buffer.
+        # Do not clear the device-wide buffer or rely on the workstation/device clock offset.
+        marker = f"qualification-{uuid.uuid4().hex}"
+        self.shell(f"log -p i -t {LOG_MARKER_TAG} {marker}", timeout=15)
+        return marker
 
     def logcat(self) -> str:
-        return self.run("logcat", "-d", "-v", "time", timeout=30, check=False)
+        return self.run("logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash",
+                        f"{LOG_MARKER_TAG}:I", "HulkPlayer:I", "HulkAudioDiag:I", "AndroidRuntime:E",
+                        "ActivityManager:I", "ActivityTaskManager:I", "DEBUG:I", "libc:F", "*:S", timeout=30)
+
+
+class QualificationLog:
+    """Continuous coverage by adjacent, verified, non-destructive log checkpoints."""
+
+    def __init__(self, adb: Adb):
+        self.adb = adb
+        self.marker = adb.log_marker()
+        marker_index(log_entries(adb.logcat()), self.marker)
+        self.checkpoints: list[str] = []
+        self.playback_pid: int | None = None
+
+    def checkpoint(self, stage: str) -> None:
+        next_marker = self.adb.log_marker()
+        entries = log_entries(self.adb.logcat())
+        start = marker_index(entries, self.marker)
+        end = marker_index(entries, next_marker)
+        if end <= start:
+            raise QualificationError("Device log checkpoints are not ordered")
+        require_no_app_failure(entries[start + 1:end], self.playback_pid)
+        self.marker = next_marker
+        self.checkpoints.append(stage)
+
+    def begin_playback(self, stage: str) -> None:
+        self.checkpoint(stage)
+        self.playback_pid = self.adb.process_pid()
+
+    def logcat(self) -> str:
+        entries = log_entries(self.adb.logcat())
+        fresh = entries[marker_index(entries, self.marker) + 1:]
+        require_no_app_failure(fresh, self.playback_pid)
+        return "\n".join(entry.raw for entry in fresh)
+
+    def require_same_process(self) -> None:
+        if self.playback_pid is None or self.adb.process_pid() != self.playback_pid:
+            raise QualificationError("Official application process changed during playback verification")
 
 
 def find_node(nodes: list[dict], *, text: str | None = None, desc: str | None = None,
@@ -170,16 +270,13 @@ def find_node(nodes: list[dict], *, text: str | None = None, desc: str | None = 
 
 
 def wait_text(adb: Adb, text: str, timeout: int = 20, contains: bool = False) -> dict:
-    deadline = time.time() + timeout
-    last: list[dict] = []
-    while time.time() < deadline:
-        last = adb.dump_ui()
-        node = find_node(last, text=text, contains=contains)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        node = find_node(adb.dump_ui(), text=text, contains=contains)
         if node:
             return node
         time.sleep(1)
-    sample = [n["text"] or n["desc"] for n in last[:20]]
-    raise QualificationError(f"UI text not found: {text!r}; visible sample={sample}")
+    raise QualificationError(f"Required UI text not found: {text!r}")
 
 
 def wait_desc(adb: Adb, desc: str, timeout: int = 20) -> dict:
@@ -194,13 +291,18 @@ def wait_desc(adb: Adb, desc: str, timeout: int = 20) -> dict:
 
 
 def restart_home(adb: Adb) -> None:
-    adb.shell(f"am force-stop {PACKAGE}", check=False)
-    time.sleep(1)
-    adb.shell(f"am start -n {ACTIVITY}", check=False)
-    time.sleep(8)
-    text = " ".join((n["text"] or n["desc"]) for n in adb.dump_ui())
-    if "الرئيسية" not in text and "NEO 4K" not in text:
-        raise QualificationError("Home screen did not load after restart")
+    adb.shell(f"am force-stop {PACKAGE}")
+    adb.shell(f"am start -W -n {ACTIVITY}", timeout=30)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        nodes = adb.dump_ui()
+        if find_node(nodes, text="تسجيل الدخول") or find_node(nodes, desc="تسجيل الدخول"):
+            raise QualificationError("Login screen appeared; existing session was not preserved")
+        if find_node(nodes, text="الرئيسية") or find_node(nodes, desc="الرئيسية"):
+            adb.process_pid()
+            return
+        time.sleep(1)
+    raise QualificationError("Authenticated Home screen did not load after restart")
 
 def tap_text(adb: Adb, text: str, timeout: int = 20, contains: bool = False) -> None:
     node = wait_text(adb, text, timeout=timeout, contains=contains)
@@ -211,6 +313,35 @@ def tap_desc(adb: Adb, desc: str, timeout: int = 20) -> None:
     node = wait_desc(adb, desc, timeout=timeout)
     adb.tap(*node["center"])
 
+
+def verify_current_profile(adb: Adb) -> str:
+    tap_desc(adb, "تغيير المستخدم")
+    wait_text(adb, PROFILE_HEADING)
+    nodes = adb.dump_ui()
+    # The source renders this badge only for the active profile. Never assume a particular
+    # profile name, select another profile, or export the customer's visible name.
+    if not any(node["text"] == "الحالي" or (node["clickable"] and "الحالي" in {
+        part.strip() for part in re.split(r"[,،\n]", node["text"])
+    }) for node in nodes):
+        raise QualificationError("Existing current profile is not visible")
+    adb.key("KEYCODE_BACK")
+    return "current/visible"
+
+
+def verify_signed_in_state(adb: Adb, logs: QualificationLog, prefix: str) -> dict:
+    restart_home(adb)
+    logs.checkpoint(f"{prefix}-home")
+    profile = verify_current_profile(adb)
+    logs.checkpoint(f"{prefix}-profile")
+    restart_home(adb)
+    tap_desc(adb, "الاعدادات")
+    wait_text(adb, "بيانات الاشتراك")
+    nodes = adb.dump_ui()
+    if not find_node(nodes, text="نشط") or not find_node(nodes, text="المتبقي"):
+        raise QualificationError("Subscription is not active/visible in settings")
+    logs.checkpoint(f"{prefix}-settings")
+    restart_home(adb)
+    return {"home": True, "profile": profile, "subscription": "active/visible"}
 
 
 def handle_resume_dialog(adb: Adb, timeout: int = 12) -> None:
@@ -251,19 +382,87 @@ def first_title(adb: Adb, *, kind: str) -> dict:
     return candidates[0]
 
 
-def wait_playback(adb: Adb, kind: str, timeout: int = 45) -> list[str]:
-    deadline = time.time() + timeout
-    required = (f"streamKind={kind}", "firstFrameRendered=true", "isPlaying=true")
-    while time.time() < deadline:
-        raw = adb.logcat()
-        if all(marker in raw for marker in required):
-            lines = [
-                sanitize_log(line) for line in raw.splitlines()
-                if (f"streamKind={kind}" in line or "first frame rendered" in line or "runtime generation" in line)
-            ]
-            return lines[-12:]
-        time.sleep(2)
-    raise QualificationError(f"No first-frame/playing evidence for {kind} within {timeout}s")
+def playback_evidence(entries: list[LogEntry], kind: str, pid: int) -> dict | None:
+    """Only fresh observations from one app process, generation and source attempt count."""
+    generation: str | None = None
+    sequence: str | None = None
+    candidate: int | None = None
+    first_frame = playing = False
+    observed: dict[str, str] = {}
+    for entry in entries:
+        if entry.pid != pid or entry.tag not in {"HulkAudioDiag", "HulkPlayer"}:
+            continue
+        message = entry.message
+        match = re.search(r"\bgeneration=(g(\d+):(live|movie|series):-?\d+:-?\d+)(?=\s|$)", message)
+        if not match:
+            continue
+        if entry.tag == "HulkAudioDiag" and message.startswith("session generation="):
+            if match[3] == kind and f"streamKind={kind}" in message.split():
+                generation, sequence = match[1], f"g{match[2]}"
+                observed = {"session": entry.timestamp}
+            else:
+                generation = sequence = None
+                observed = {}
+            candidate = None
+            first_frame = playing = False
+            continue
+        if match[1] != generation:
+            continue
+        if entry.tag == "HulkPlayer" and message.startswith("playback invalidated "):
+            generation = sequence = None
+            candidate = None
+            first_frame = playing = False
+            observed = {}
+            continue
+        candidate_match = re.search(r"\bcandidate=(\d+)(?=\s|$)", message)
+        if not candidate_match:
+            continue
+        observed_candidate = int(candidate_match[1])
+        if entry.tag == "HulkAudioDiag" and message.startswith("source generation="):
+            if f"streamKind={kind}" not in message.split():
+                candidate = None
+            else:
+                candidate = observed_candidate
+            # A retry may reuse the same candidate index. Treat each prepare as a new attempt.
+            first_frame = playing = False
+            observed = {"session": observed["session"], "source": entry.timestamp}
+            continue
+        if candidate != observed_candidate:
+            continue
+        if entry.tag == "HulkPlayer" and message.startswith("first frame rendered "):
+            first_frame = True
+            observed["firstFrame"] = entry.timestamp
+        elif entry.tag == "HulkAudioDiag" and message.startswith("runtime generation="):
+            fields = set(message.split())
+            if "firstFrameRendered=true" in fields:
+                first_frame = True
+                observed.setdefault("firstFrame", entry.timestamp)
+            playing = {"event=position_advancing", "audioPositionAdvancing=true", "playbackState=3", "isPlaying=true"}.issubset(fields)
+            if playing:
+                observed["playing"] = entry.timestamp
+            else:
+                observed.pop("playing", None)
+    if generation is None or sequence is None or candidate is None or not first_frame or not playing:
+        return None
+    # Export only structured, credential-safe facts; discard stream IDs, history IDs and raw log messages.
+    return {"streamKind": kind, "processPid": pid, "generation": sequence, "candidateIndex": candidate,
+            "firstFrameRendered": True, "isPlaying": True, "audioPositionAdvancing": True,
+            "event": "position_advancing", "observedAtDeviceLogTime": observed}
+
+
+def wait_playback(logs: QualificationLog, kind: str, timeout: int = 45) -> dict:
+    if logs.playback_pid is None:
+        raise QualificationError("Playback requires a fresh application process and log checkpoint")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        entries = log_entries(logs.logcat())
+        require_no_app_failure(entries, logs.playback_pid)
+        proof = playback_evidence(entries, kind, logs.playback_pid)
+        if proof is not None:
+            logs.require_same_process()
+            return proof
+        time.sleep(min(2, max(0, deadline - time.monotonic())))
+    raise PlaybackTimeout(f"No correlated first-frame/playing evidence for {kind} within {timeout}s")
 
 
 def verify_apk(apk: Path, expected_sha: str, expected_code: str, expected_name: str,
@@ -293,7 +492,7 @@ def verify_apk(apk: Path, expected_sha: str, expected_code: str, expected_name: 
     signer = re.search(r"Signer #1 certificate SHA-256 digest: ([0-9a-f]+)", signer_text)
     if not signer:
         raise QualificationError("APK signer certificate missing")
-    if expected_signer and signer.group(1).lower() != expected_signer.lower():
+    if expected_signer and signer.group(1).lower() != normalized_cert(expected_signer):
         raise QualificationError("APK signer does not match continuity baseline")
     if "Verifies" not in signer_text:
         raise QualificationError("APK signature verification failed")
@@ -306,6 +505,34 @@ def verify_apk(apk: Path, expected_sha: str, expected_code: str, expected_name: 
         "abis": sorted(abis),
         "signerSha256": signer.group(1).lower(),
     }
+
+
+def normalized_cert(value: str) -> str:
+    digest = re.sub(r"[:\s]", "", value).lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise QualificationError("Invalid signer certificate SHA-256")
+    return digest
+
+
+def verify_update_preflight(before: dict[str, str], installed_signer: str,
+                            expected_signer: str | None, expected_code: str) -> str:
+    if any(not before.get(field) for field in ("versionCode", "versionName", "dataDir", "firstInstallTime", "codePath")):
+        raise QualificationError("Required installed package preservation baseline is missing")
+    if not re.fullmatch(r"[1-9]\d*", before["versionCode"]) or not re.fullmatch(r"[1-9]\d*", expected_code):
+        raise QualificationError("Invalid installed or candidate versionCode")
+    if int(expected_code) < int(before["versionCode"]):
+        raise QualificationError("Candidate versionCode would downgrade the official application")
+    signer = normalized_cert(installed_signer)
+    if expected_signer and normalized_cert(expected_signer) != signer:
+        raise QualificationError("Expected production signer does not match the installed official signer")
+    return signer
+
+
+def inspect_installed_apk(adb: Adb, state: dict[str, str]) -> dict:
+    with tempfile.TemporaryDirectory(prefix="mibox4-installed-") as tmp:
+        local = Path(tmp) / "base.apk"
+        digest = adb.installed_apk(local)
+        return verify_apk(local, digest, state.get("versionCode", ""), state.get("versionName", ""), None)
 
 
 def main() -> int:
@@ -324,81 +551,75 @@ def main() -> int:
     parser.add_argument("--skip-install", action="store_true")
     args = parser.parse_args()
 
+    # Reject bad provenance before any device operation.
+    provenance = {}
+    if args.signed_run_id:
+        if not args.signed_run_id.isdigit() or int(args.signed_run_id) <= 0:
+            raise QualificationError("Signed release run ID is invalid")
+        provenance["signedRunId"] = int(args.signed_run_id)
+    if args.source_sha:
+        if not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
+            raise QualificationError("Source SHA must be a full lowercase 40-character commit SHA")
+        provenance["sourceSha"] = args.source_sha
+    if args.artifact_name:
+        provenance["artifactName"] = args.artifact_name
+
     args.out.mkdir(parents=True, exist_ok=True)
+    if (args.out / "SUMMARY.json").exists() or (args.out / "SUMMARY.md").exists():
+        raise QualificationError("Qualification output already contains a result; use a new evidence directory")
     adb = Adb(args.serial)
     adb.connect()
     model = adb.shell("getprop ro.product.model").strip()
     api = adb.shell("getprop ro.build.version.sdk").strip()
-    if model != args.model:
-        raise QualificationError(f"Unexpected device model: {model!r} != {args.model!r}")
+    if args.model != "MIBOX4" or model != "MIBOX4":
+        raise QualificationError("Only the approved MIBOX4 device may be qualified")
 
     before = adb.package_info()
-    installed_before, installed_before_sha = adb.installed_apk()
-    signer_text = run([which_tool("apksigner"), "verify", "--verbose", "--print-certs", str(installed_before)])
-    installed_signer = re.search(r"Signer #1 certificate SHA-256 digest: ([0-9a-f]+)", signer_text)
-    if not installed_signer:
-        raise QualificationError("Installed signer could not be read")
-    expected_signer = args.expected_signer_sha256 or installed_signer.group(1)
+    installed_before = inspect_installed_apk(adb, before)
+    expected_signer = verify_update_preflight(before, installed_before["signerSha256"],
+                                             args.expected_signer_sha256, args.expected_version_code)
     apk_info = verify_apk(
         args.apk, args.expected_sha256, args.expected_version_code,
         args.expected_version_name, expected_signer,
     )
 
+    logs = QualificationLog(adb)
+    session_before = verify_signed_in_state(adb, logs, "before")
+    logs.checkpoint("before-install")
+    if adb.package_info() != before:
+        raise QualificationError("Installed official package baseline changed during preflight")
+
     install_output = "skipped"
     if not args.skip_install:
-        install_output = run(
-            ["adb", "-s", args.serial, "install", "-r", str(args.apk)], timeout=180, check=False
-        )
-        if "Success" not in install_output:
-            raise QualificationError(f"adb install -r failed: {install_output[-2000:]}")
+        result = adb.run("install", "-r", str(args.apk), timeout=180)
+        if not any(line.strip() == "Success" for line in result.splitlines()):
+            raise QualificationError("adb install -r did not report Success")
+        install_output = "Success"
+    logs.checkpoint("install")
 
     after = adb.package_info()
-    installed_after, installed_after_sha = adb.installed_apk()
-    if installed_after_sha != args.expected_sha256:
+    installed_after = inspect_installed_apk(adb, after)
+    if installed_after["sha256"] != args.expected_sha256:
         raise QualificationError("Installed APK bytes differ from the signed artifact")
+    if installed_after["signerSha256"] != expected_signer:
+        raise QualificationError("Installed signer differs from the previous official signer")
     if after["versionCode"] != args.expected_version_code or after["versionName"] != args.expected_version_name:
         raise QualificationError("Installed version differs from the signed artifact")
     if before["dataDir"] != after["dataDir"] or before["firstInstallTime"] != after["firstInstallTime"]:
         raise QualificationError("DataDir or firstInstallTime changed during in-place update")
 
-    restart_home(adb)
-    home = adb.dump_ui()
-    home_text = " ".join((n["text"] or n["desc"]) for n in home)
-    if "تسجيل الدخول" in home_text or "بيانات الدخول" in home_text:
-        raise QualificationError("Login screen appeared; existing session was not preserved")
+    session_after = verify_signed_in_state(adb, logs, "after")
+    if session_before != session_after:
+        raise QualificationError("Existing signed-in state was not preserved")
 
-    profile = adb.dump_ui()
-    profile_name = "الرئيسي" if "الرئيسي" in " ".join(n["text"] for n in profile) else ""
-    if not profile_name:
-        tap_desc(adb, "تغيير المستخدم")
-        wait_text(adb, "من يشاهد الان")
-        profile_nodes = adb.dump_ui()
-        profile_text = " ".join(n["text"] for n in profile_nodes)
-        if "الرئيسي" not in profile_text or "الحالي" not in profile_text:
-            raise QualificationError("Existing profile is not present/current")
-        profile_name = "الرئيسي"
-        adb.key("KEYCODE_BACK")
-        time.sleep(2)
-    restart_home(adb)
-
-    tap_desc(adb, "الاعدادات")
-    wait_text(adb, "بيانات الاشتراك")
-    settings_text = " ".join(n["text"] for n in adb.dump_ui())
-    if "نشط" not in settings_text or "المتبقي" not in settings_text:
-        raise QualificationError("Subscription is not active/visible in settings")
-    restart_home(adb)
-
-    playback: dict[str, list[str]] = {}
+    playback: dict[str, dict] = {}
     for kind, section, title_wait in (
         ("live", "البث المباشر", "قناة"),
         ("movie", "الافلام", "فلم"),
         ("series", "المسلسلات", "مسلسل"),
     ):
         if kind != "live":
-            adb.shell(f"am force-stop {PACKAGE}", check=False)
-            time.sleep(1)
-            adb.shell(f"am start -n {ACTIVITY}", check=False)
-            time.sleep(8)
+            restart_home(adb)
         tap_desc(adb, section)
         time.sleep(4)
         # The list/catalog must load before selecting an item.
@@ -406,11 +627,12 @@ def main() -> int:
             raise QualificationError(f"{kind} catalog did not load")
         item = first_title(adb, kind=kind)
         if kind == "live":
-            adb.logcat_clear()
+            logs.begin_playback(f"{kind}-start")
             adb.tap(*item["center"])
-            playback[kind] = wait_playback(adb, kind)
-            adb.shell(f"am force-stop {PACKAGE}", check=False)
-            time.sleep(1)
+            playback[kind] = wait_playback(logs, kind)
+            adb.shell(f"am force-stop {PACKAGE}")
+            logs.checkpoint(f"{kind}-end")
+            logs.playback_pid = None
             continue
         adb.tap(*item["center"])
         time.sleep(5)
@@ -424,40 +646,30 @@ def main() -> int:
         if not start:
             raise QualificationError(f"{kind} start/resume action not found")
         time.sleep(2)
-        adb.logcat_clear()
+        logs.begin_playback(f"{kind}-start")
         adb.tap(*start["center"])
         time.sleep(2)
         handle_resume_dialog(adb)
         try:
-            playback[kind] = wait_playback(adb, kind, timeout=20)
-        except QualificationError:
-            # The first tap can race the details transition; a bounded second tap is safe.
-            adb.tap(*start["center"])
+            playback[kind] = wait_playback(logs, kind, timeout=20)
+        except PlaybackTimeout:
+            # Retry only when the real details action is still present. Never retry a crash,
+            # missing log evidence or a tap against a stale coordinate inside the player.
+            details = adb.dump_ui()
+            retry = (find_node(details, desc="ابدا المشاهدة") or find_node(details, desc="اكمل المشاهدة")
+                     or find_node(details, text="ابدا المشاهدة") or find_node(details, text="اكمل المشاهدة"))
+            if retry is None:
+                raise
+            logs.begin_playback(f"{kind}-retry")
+            adb.tap(*retry["center"])
             time.sleep(2)
             handle_resume_dialog(adb)
-            playback[kind] = wait_playback(adb, kind, timeout=40)
-        adb.shell(f"am force-stop {PACKAGE}", check=False)
-        time.sleep(1)
+            playback[kind] = wait_playback(logs, kind, timeout=40)
+        adb.shell(f"am force-stop {PACKAGE}")
+        logs.checkpoint(f"{kind}-end")
+        logs.playback_pid = None
 
-    log = adb.logcat()
-    crash_lines = [
-        line for line in log.splitlines()
-        if "FATAL EXCEPTION" in line or "ANR in sa.hulksa.player" in line or "Process: sa.hulksa.player" in line
-    ]
-    if crash_lines:
-        raise QualificationError("Crash/ANR detected: " + "\n".join(crash_lines[-5:]))
-
-    provenance = {}
-    if args.signed_run_id:
-        if not args.signed_run_id.isdigit() or int(args.signed_run_id) <= 0:
-            raise QualificationError("Signed release run ID is invalid")
-        provenance["signedRunId"] = int(args.signed_run_id)
-    if args.source_sha:
-        if not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
-            raise QualificationError("Source SHA must be a full lowercase 40-character commit SHA")
-        provenance["sourceSha"] = args.source_sha
-    if args.artifact_name:
-        provenance["artifactName"] = args.artifact_name
+    logs.checkpoint("final")
 
     summary = {
         "result": "PASS",
@@ -465,13 +677,18 @@ def main() -> int:
         "install": {"command": "adb install -r", "output": install_output.strip()[-200:], "skipped": args.skip_install},
         "before": before,
         "after": after,
-        "installedApkSha256": installed_after_sha,
-        "installedSignerSha256": installed_signer.group(1).lower(),
+        "beforeApkSha256": installed_before["sha256"],
+        "beforeSignerSha256": installed_before["signerSha256"],
+        "installedApkSha256": installed_after["sha256"],
+        "installedSignerSha256": installed_after["signerSha256"],
         "artifact": apk_info,
-        "profile": profile_name,
+        "profile": session_after["profile"],
         "subscription": "active/visible",
+        "sessionBefore": session_before,
+        "sessionAfter": session_after,
         "playback": playback,
         "crashScan": "PASS",
+        "crashCheckpoints": logs.checkpoints,
         "dataPreserved": before["dataDir"] == after["dataDir"] and before["firstInstallTime"] == after["firstInstallTime"],
         "provenance": provenance,
     }
@@ -483,12 +700,12 @@ def main() -> int:
         f"- Device: {model} / API {api}",
         f"- Installed: {after['versionName']} / {after['versionCode']}",
         f"- APK SHA-256: `{args.expected_sha256}`",
-        f"- Signer: `{installed_signer.group(1).lower()}`",
+        f"- Signer: `{installed_after['signerSha256']}`",
         f"- DataDir preserved: `{summary['dataPreserved']}`",
-        f"- Profile: {profile_name}",
+        f"- Profile: {session_after['profile']} (before and after)",
         "- Subscription: active/visible",
-        "- Live/Movies/Series playback: PASS (first frame + playing)",
-        "- Crash/ANR scan: PASS",
+        "- Live/Movies/Series playback: PASS (same process/generation/source: first frame + playing)",
+        "- Crash/ANR scan: PASS (adjacent non-clearing checkpoints)",
         "- Install: `adb install -r` only",
     ]
     (args.out / "SUMMARY.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -499,6 +716,9 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except Exception as error:
+    except QualificationError as error:
         print(f"FAIL: {error}", file=sys.stderr)
+        raise SystemExit(1)
+    except Exception as error:
+        print(f"FAIL: unexpected {type(error).__name__}", file=sys.stderr)
         raise SystemExit(1)

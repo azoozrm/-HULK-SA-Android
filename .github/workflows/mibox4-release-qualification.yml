@@ -46,6 +46,9 @@ jobs:
     runs-on: hulk-lab-smoke
     environment: production-e2e
     timeout-minutes: 45
+    concurrency:
+      group: hulk-sa-official-mibox4-physical
+      cancel-in-progress: false
     env:
       HULK_LAB_TV_SERIAL: ${{ vars.HULK_LAB_TV_SERIAL }}
       HULK_LAB_ANDROID_SDK: ${{ vars.HULK_LAB_ANDROID_SDK }}

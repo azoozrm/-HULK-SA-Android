@@ -75,6 +75,17 @@ class SignedReleaseWorkflowContractTest(unittest.TestCase):
         ):
             self.assertIn(value, self.workflow)
 
+    def test_production_signer_fingerprint_is_read_from_the_verified_artifact_not_job_output(self) -> None:
+        self.assertNotIn("needs.signed-release.outputs.signer_sha256", self.workflow)
+        self.assertNotIn('echo "signer_sha256=$signer_sha256" >> "$GITHUB_OUTPUT"', self.workflow)
+        self.assertEqual(2, self.workflow.count("qualification_sha_gate.py read-signed-identity"))
+        self.assertIn("--identity signed-artifact/EXACT-ARTIFACT-IDENTITY.txt", self.workflow)
+        self.assertIn("--identity final-signed-artifact/EXACT-ARTIFACT-IDENTITY.txt", self.workflow)
+
+    def test_integrated_and_standalone_physical_jobs_share_a_non_canceling_device_lock(self) -> None:
+        for workflow in (self.workflow, self.mibox_workflow):
+            self.assertIn("group: hulk-sa-official-mibox4-physical\n      cancel-in-progress: false", workflow)
+
     def test_standalone_mibox4_workflow_keeps_same_signing_binding(self) -> None:
         for value in (
             "expected_signer_sha256",

@@ -24,6 +24,19 @@ creates a different candidate and requires renewed physical qualification. The s
 `mibox4-release-qualification.yml` remains available for re-qualifying an already signed artifact;
 it is not a substitute for the in-run eligibility gate.
 
+Physical eligibility fails closed unless the installed baseline signature and non-downgrade version,
+the candidate's exact signed bytes, and the before/after signed-in Home/profile/subscription observations
+match the state-preserving update contract. Playback proof is bound to fresh device log checkpoints,
+one application process, one playback generation and its current source attempt. Every required
+checkpoint must retain crash/ANR coverage without clearing the shared logcat buffers; missing coverage
+is not a PASS. The verifier retains only structured, credential-safe observations. The integrated and
+standalone physical jobs share a non-canceling MIBOX4 qualification lock. The downstream release
+stages read the verified signer fingerprint from the same immutable signed-artifact identity record,
+not from a cross-job output that can be suppressed when it matches a protected value.
+
+The signed-in-state and package metadata observations do not claim that every individual record was
+inspected, and MIBOX4 continuity is not a successful fresh provider login.
+
 The official `production-authenticated-smoke.yml` remains an emulator-only authentication,
 catalog and playback diagnostic. It does not run on the owner's TV and cannot block signing or
 replace MIBOX4 release qualification.

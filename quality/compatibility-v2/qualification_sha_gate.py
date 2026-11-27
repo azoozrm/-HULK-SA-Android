@@ -18,6 +18,11 @@ EXPECTED_WORKFLOWS = {
     "canonical": ".github/workflows/canonical-build.yml",
     "full": ".github/workflows/compatibility-v2-full.yml",
 }
+REQUIRED_MIBOX4_CHECKPOINTS = [
+    "before-home", "before-profile", "before-settings", "before-install", "install",
+    "after-home", "after-profile", "after-settings", "live-start", "live-end",
+    "movie-start", "movie-end", "series-start", "series-end", "final",
+]
 
 
 class QualificationError(ValueError):
@@ -255,6 +260,28 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def read_signed_identity(path: Path, expected_apk_sha256: str) -> str:
+    """Read the public certificate fingerprint from the same verified signed artifact.
+
+    The signing job has already compared it to the protected production certificate. Do not
+    depend on propagating a value equal to a GitHub secret through cross-job outputs.
+    """
+    expected = expected_apk_sha256.strip().lower()
+    if not DIGEST_PATTERN.fullmatch(expected):
+        raise QualificationError("Expected signed APK SHA-256 is invalid")
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError) as error:
+        raise QualificationError("Signed artifact identity record is unavailable") from error
+    if len(lines) != 2:
+        raise QualificationError("Signed artifact identity record is incomplete or ambiguous")
+    apk_match = re.fullmatch(r"APK SHA-256: ([0-9a-f]{64})", lines[0])
+    signer_match = re.fullmatch(r"Signer certificate SHA-256: ([0-9a-f]{64})", lines[1])
+    if not apk_match or not signer_match or apk_match[1] != expected:
+        raise QualificationError("Signed artifact identity record does not bind the expected APK and certificate")
+    return signer_match[1]
+
+
 def require_mapping(value: Any, label: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise QualificationError(f"{label} must be a JSON object")
@@ -315,6 +342,8 @@ def verify_final_eligibility(
         raise QualificationError("MIBOX4 qualification did not use adb install -r")
     if install.get("skipped") is not False:
         raise QualificationError("MIBOX4 qualification skipped the in-place install")
+    if install.get("output") != "Success":
+        raise QualificationError("MIBOX4 qualification did not establish a successful in-place install")
 
     before = require_mapping(summary.get("before"), "MIBOX4 before state")
     after = require_mapping(summary.get("after"), "MIBOX4 after state")
@@ -323,6 +352,15 @@ def verify_final_eligibility(
             raise QualificationError(f"MIBOX4 qualification did not preserve {field}")
     if summary.get("dataPreserved") is not True:
         raise QualificationError("MIBOX4 qualification did not preserve application data")
+    before_code = str(before.get("versionCode", ""))
+    if (not before_code.isdigit() or int(before_code) <= 0 or int(before_code) > int(expected_version_code)
+            or str(after.get("versionCode", "")) != expected_version_code
+            or after.get("versionName") != expected_version_name):
+        raise QualificationError("MIBOX4 before/after package versions do not prove an eligible update")
+    if not DIGEST_PATTERN.fullmatch(str(summary.get("beforeApkSha256", ""))):
+        raise QualificationError("MIBOX4 qualification is missing the installed baseline APK identity")
+    if str(summary.get("beforeSignerSha256", "")).lower() != signer_sha:
+        raise QualificationError("MIBOX4 installed baseline signer does not match the production signer")
 
     artifact = require_mapping(summary.get("artifact"), "MIBOX4 artifact")
     expected_fields = {
@@ -346,13 +384,34 @@ def verify_final_eligibility(
 
     playback = require_mapping(summary.get("playback"), "MIBOX4 playback")
     for kind in ("live", "movie", "series"):
-        evidence = playback.get(kind)
-        if not isinstance(evidence, list) or not evidence:
-            raise QualificationError(f"MIBOX4 {kind} playback evidence is missing")
+        evidence = require_mapping(playback.get(kind), f"MIBOX4 {kind} playback evidence")
+        if (evidence.get("streamKind") != kind or type(evidence.get("processPid")) is not int
+                or evidence["processPid"] <= 0 or not re.fullmatch(r"g[1-9]\d*", str(evidence.get("generation", "")))
+                or type(evidence.get("candidateIndex")) is not int or evidence["candidateIndex"] < 0
+                or evidence.get("event") != "position_advancing"
+                or any(evidence.get(key) is not True for key in ("firstFrameRendered", "isPlaying", "audioPositionAdvancing"))):
+            raise QualificationError(f"MIBOX4 {kind} playback evidence is incomplete or uncorrelated")
+        times = require_mapping(evidence.get("observedAtDeviceLogTime"), f"MIBOX4 {kind} event times")
+        if any(not re.fullmatch(r"\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+", str(times.get(key, "")))
+               for key in ("session", "source", "firstFrame", "playing")):
+            raise QualificationError(f"MIBOX4 {kind} playback observation timestamps are missing")
     if summary.get("crashScan") != "PASS":
         raise QualificationError("MIBOX4 crash/ANR scan did not pass")
+    checkpoints = summary.get("crashCheckpoints")
+    optional = {"movie-retry", "series-retry"}
+    if (not isinstance(checkpoints, list) or not all(isinstance(value, str) for value in checkpoints)
+            or len(checkpoints) != len(set(checkpoints))
+            or [value for value in checkpoints if value not in optional] != REQUIRED_MIBOX4_CHECKPOINTS
+            or any(f"{kind}-retry" in checkpoints and not (
+                checkpoints.index(f"{kind}-start") < checkpoints.index(f"{kind}-retry") < checkpoints.index(f"{kind}-end")
+            ) for kind in ("movie", "series"))):
+        raise QualificationError("MIBOX4 crash/ANR coverage is incomplete or unordered")
     if summary.get("subscription") != "active/visible":
         raise QualificationError("MIBOX4 subscription was not preserved as active/visible")
+    expected_session = {"home": True, "profile": "current/visible", "subscription": "active/visible"}
+    if (summary.get("profile") != "current/visible" or summary.get("sessionBefore") != expected_session
+            or summary.get("sessionAfter") != expected_session):
+        raise QualificationError("MIBOX4 qualification did not establish signed-in state before and after the update")
 
     provenance = require_mapping(summary.get("provenance"), "MIBOX4 provenance")
     if positive_run_id("MIBOX4 signed run id", str(provenance.get("signedRunId", ""))) != signed_id:
@@ -426,6 +485,11 @@ def main(argv: list[str] | None = None) -> int:
     metadata.add_argument("--canonical-run-id", required=True)
     metadata.add_argument("--full-run-id", required=True)
 
+    identity = subparsers.add_parser("read-signed-identity")
+    identity.add_argument("--identity", type=Path, required=True)
+    identity.add_argument("--expected-apk-sha256", required=True)
+    identity.add_argument("--out", type=Path, required=True)
+
     final = subparsers.add_parser("verify-final")
     final.add_argument("--target-sha", required=True)
     final.add_argument("--checkout-sha", required=True)
@@ -486,6 +550,9 @@ def main(argv: list[str] | None = None) -> int:
                 mibox4_summary=args.mibox4_summary,
                 out=args.out,
             )
+        elif args.command == "read-signed-identity":
+            signer = read_signed_identity(args.identity, args.expected_apk_sha256)
+            args.out.write_text(signer + "\n", encoding="utf-8")
         else:
             write_signed_metadata(
                 out=args.out,

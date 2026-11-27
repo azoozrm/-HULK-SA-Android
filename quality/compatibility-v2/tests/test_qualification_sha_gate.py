@@ -143,12 +143,23 @@ class QualificationShaGateTest(unittest.TestCase):
 
     def final_summary(self, root: Path, apk: Path) -> Path:
         digest = MODULE.sha256_file(apk)
+        signed_in_state = {"home": True, "profile": "current/visible", "subscription": "active/visible"}
+        playback = {
+            kind: {"streamKind": kind, "processPid": 101, "generation": f"g{index + 1}", "candidateIndex": 0,
+                   "firstFrameRendered": True, "isPlaying": True, "audioPositionAdvancing": True,
+                   "event": "position_advancing", "observedAtDeviceLogTime": {
+                       "session": "11-27 06:00:00.000", "source": "11-27 06:00:00.100",
+                       "firstFrame": "11-27 06:00:01.000", "playing": "11-27 06:00:01.100",
+                   }} for index, kind in enumerate(("live", "movie", "series"))
+        }
         summary = {
             "result": "PASS",
             "device": {"model": "MIBOX4", "api": "35", "serial": "<redacted>"},
             "install": {"command": "adb install -r", "output": "Success", "skipped": False},
-            "before": {"dataDir": "/data/user/0/sa.hulksa.player", "firstInstallTime": "2026-11-01"},
-            "after": {"dataDir": "/data/user/0/sa.hulksa.player", "firstInstallTime": "2026-11-01"},
+            "before": {"versionCode": "70", "versionName": "1.0.2", "dataDir": "/data/user/0/sa.hulksa.player", "firstInstallTime": "2026-11-01"},
+            "after": {"versionCode": "71", "versionName": "1.0.3", "dataDir": "/data/user/0/sa.hulksa.player", "firstInstallTime": "2026-11-01"},
+            "beforeApkSha256": "b" * 64,
+            "beforeSignerSha256": "a" * 64,
             "installedApkSha256": digest,
             "installedSignerSha256": "a" * 64,
             "artifact": {
@@ -160,10 +171,15 @@ class QualificationShaGateTest(unittest.TestCase):
                 "abis": ["arm64-v8a", "armeabi-v7a", "x86_64"],
                 "signerSha256": "a" * 64,
             },
-            "profile": "الرئيسي",
+            "profile": "current/visible",
             "subscription": "active/visible",
-            "playback": {"live": ["live evidence"], "movie": ["movie evidence"], "series": ["series evidence"]},
+            "sessionBefore": signed_in_state,
+            "sessionAfter": signed_in_state,
+            "playback": playback,
             "crashScan": "PASS",
+            "crashCheckpoints": ["before-home", "before-profile", "before-settings", "before-install", "install",
+                                 "after-home", "after-profile", "after-settings", "live-start", "live-end",
+                                 "movie-start", "movie-end", "series-start", "series-end", "final"],
             "dataPreserved": True,
             "provenance": {
                 "signedRunId": 40,
@@ -228,6 +244,49 @@ class QualificationShaGateTest(unittest.TestCase):
             contract["mibox4_summary"].write_text(json.dumps(summary), encoding="utf-8")
             with self.assertRaises(MODULE.QualificationError):
                 MODULE.verify_final_eligibility(**contract)
+
+    def test_final_release_eligibility_rejects_unstructured_playback(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            contract = self.valid_final_contract(Path(temp))
+            summary = json.loads(contract["mibox4_summary"].read_text(encoding="utf-8"))
+            summary["playback"]["series"] = ["unstructured observation"]
+            contract["mibox4_summary"].write_text(json.dumps(summary), encoding="utf-8")
+            with self.assertRaises(MODULE.QualificationError):
+                MODULE.verify_final_eligibility(**contract)
+
+    def test_final_release_eligibility_rejects_missing_earlier_crash_checkpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            contract = self.valid_final_contract(Path(temp))
+            summary = json.loads(contract["mibox4_summary"].read_text(encoding="utf-8"))
+            summary["crashCheckpoints"].remove("before-profile")
+            contract["mibox4_summary"].write_text(json.dumps(summary), encoding="utf-8")
+            with self.assertRaises(MODULE.QualificationError):
+                MODULE.verify_final_eligibility(**contract)
+
+    def test_final_release_eligibility_rejects_missing_before_state_even_with_current_subscription(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            contract = self.valid_final_contract(Path(temp))
+            summary = json.loads(contract["mibox4_summary"].read_text(encoding="utf-8"))
+            summary.pop("sessionBefore")
+            contract["mibox4_summary"].write_text(json.dumps(summary), encoding="utf-8")
+            with self.assertRaises(MODULE.QualificationError):
+                MODULE.verify_final_eligibility(**contract)
+
+    def test_signed_identity_record_binds_fingerprint_to_expected_apk(self) -> None:
+        read = getattr(MODULE, "read_signed_identity", None)
+        self.assertTrue(callable(read), "Signed identity must travel in the verified artifact record")
+        with tempfile.TemporaryDirectory() as temp:
+            identity = Path(temp) / "EXACT-ARTIFACT-IDENTITY.txt"
+            identity.write_text(f"APK SHA-256: {'a' * 64}\nSigner certificate SHA-256: {'b' * 64}\n", encoding="utf-8")
+            self.assertEqual("b" * 64, read(identity, "a" * 64))
+            with self.assertRaises(MODULE.QualificationError):
+                read(identity, "c" * 64)
+            identity.write_text(f"APK SHA-256: {'a' * 64}\nSigner certificate SHA-256: invalid\n", encoding="utf-8")
+            with self.assertRaises(MODULE.QualificationError):
+                read(identity, "a" * 64)
+            identity.write_text(f"APK SHA-256: {'a' * 64}\nSigner certificate SHA-256: {'b' * 64}\nSigner certificate SHA-256: {'c' * 64}\n", encoding="utf-8")
+            with self.assertRaises(MODULE.QualificationError):
+                read(identity, "a" * 64)
 
     def test_current_head_must_still_equal_signed_source(self) -> None:
         with self.assertRaises(MODULE.QualificationError):

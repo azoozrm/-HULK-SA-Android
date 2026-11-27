@@ -62,7 +62,7 @@ permissions:
 
 concurrency:
   group: hulk-sa-signed-release-${{ inputs.target_official_sha }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   HULK_OFFICIAL_BRANCH: phase-3-v0.9.3.0-adaptive-foundation
@@ -243,7 +243,6 @@ jobs:
     timeout-minutes: 60
     outputs:
       apk_sha256: ${{ steps.artifact-identity.outputs.apk_sha256 }}
-      signer_sha256: ${{ steps.artifact-identity.outputs.signer_sha256 }}
     env:
       HULK_RELEASE_KEYSTORE_BASE64: ${{ secrets.HULK_RELEASE_KEYSTORE_BASE64 }}
       ORG_GRADLE_PROJECT_HULK_RELEASE_KEY_ALIAS: ${{ secrets.HULK_RELEASE_KEY_ALIAS }}
@@ -404,7 +403,8 @@ jobs:
           [[ "$apk_sha256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$signer_sha256" =~ ^[0-9a-f]{64}$ ]]
           echo "apk_sha256=$apk_sha256" >> "$GITHUB_OUTPUT"
-          echo "signer_sha256=$signer_sha256" >> "$GITHUB_OUTPUT"
+          # The verified certificate fingerprint can match a protected value and be
+          # suppressed as a cross-job output. Bind it inside the signed artifact instead.
           {
             echo "APK SHA-256: $apk_sha256"
             echo "Signer certificate SHA-256: $signer_sha256"
@@ -450,12 +450,14 @@ jobs:
     runs-on: hulk-lab-smoke
     environment: production-e2e
     timeout-minutes: 45
+    concurrency:
+      group: hulk-sa-official-mibox4-physical
+      cancel-in-progress: false
     env:
       HULK_LAB_TV_SERIAL: ${{ vars.HULK_LAB_TV_SERIAL }}
       HULK_LAB_ANDROID_SDK: ${{ vars.HULK_LAB_ANDROID_SDK }}
       EXPECTED_SOURCE_SHA: ${{ inputs.target_official_sha }}
       EXPECTED_APK_SHA256: ${{ needs.signed-release.outputs.apk_sha256 }}
-      EXPECTED_SIGNER_SHA256: ${{ needs.signed-release.outputs.signer_sha256 }}
       EXPECTED_VERSION_CODE: ${{ inputs.expected_version_code || '65' }}
       EXPECTED_VERSION_NAME: ${{ inputs.expected_version_name || '0.9.3.21' }}
       SIGNED_RUN_ID: ${{ github.run_id }}
@@ -491,6 +493,13 @@ jobs:
           printf '%s\n' "${apks[0]}" > signed-apk-path.txt
           printf '%s  %s\n' "$EXPECTED_APK_SHA256" "${apks[0]}" > signed-apk.sha256
           sha256sum -c signed-apk.sha256
+          (cd signed-artifact && sha256sum -c SHA256SUMS.txt)
+          python3 quality/compatibility-v2/qualification_sha_gate.py read-signed-identity \
+            --identity signed-artifact/EXACT-ARTIFACT-IDENTITY.txt \
+            --expected-apk-sha256 "$EXPECTED_APK_SHA256" \
+            --out expected-signer.sha256
+          EXPECTED_SIGNER_SHA256="$(cat expected-signer.sha256)"
+          echo "EXPECTED_SIGNER_SHA256=$EXPECTED_SIGNER_SHA256" >> "$GITHUB_ENV"
           echo "signed_apk_sha256=$EXPECTED_APK_SHA256" > signed-artifact-identity.txt
           echo "signed_run_id=$SIGNED_RUN_ID" >> signed-artifact-identity.txt
           echo "signed_artifact_name=$SIGNED_ARTIFACT_NAME" >> signed-artifact-identity.txt
@@ -510,6 +519,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n "${HULK_LAB_TV_SERIAL:-}" ]] || { echo 'STOP: HULK_LAB_TV_SERIAL is missing' >&2; exit 2; }
+          official_head="$(git ls-remote --exit-code origin "refs/heads/${HULK_OFFICIAL_BRANCH}" | cut -f1)"
+          python3 quality/compatibility-v2/qualification_sha_gate.py verify-head \
+            --target-sha "$EXPECTED_SOURCE_SHA" \
+            --checkout-sha "$(git rev-parse HEAD)" \
+            --official-head "$official_head"
           mkdir -p mibox4-evidence
           cp source-identity.txt signed-artifact-identity.txt signed-apk.sha256 mibox4-evidence/
           python3 tools/mibox4_release_qualification.py \
@@ -541,7 +555,6 @@ jobs:
     timeout-minutes: 20
     env:
       EXPECTED_APK_SHA256: ${{ needs.signed-release.outputs.apk_sha256 }}
-      EXPECTED_SIGNER_SHA256: ${{ needs.signed-release.outputs.signer_sha256 }}
       EXPECTED_VERSION_CODE: ${{ inputs.expected_version_code || '65' }}
       EXPECTED_VERSION_NAME: ${{ inputs.expected_version_name || '0.9.3.21' }}
       TARGET_OFFICIAL_SHA: ${{ inputs.target_official_sha }}
@@ -592,6 +605,12 @@ jobs:
           apk="${apks[0]}"
           printf '%s\n' "$apk" > final-apk-path.txt
           printf '%s  %s\n' "$EXPECTED_APK_SHA256" "$apk" | sha256sum -c -
+          (cd final-signed-artifact && sha256sum -c SHA256SUMS.txt)
+          python3 quality/compatibility-v2/qualification_sha_gate.py read-signed-identity \
+            --identity final-signed-artifact/EXACT-ARTIFACT-IDENTITY.txt \
+            --expected-apk-sha256 "$EXPECTED_APK_SHA256" \
+            --out expected-signer.sha256
+          EXPECTED_SIGNER_SHA256="$(cat expected-signer.sha256)"
           test "$(apkanalyzer manifest application-id "$apk")" = 'sa.hulksa.player'
           test "$(apkanalyzer manifest version-code "$apk")" = "$EXPECTED_VERSION_CODE"
           test "$(apkanalyzer manifest version-name "$apk")" = "$EXPECTED_VERSION_NAME"
