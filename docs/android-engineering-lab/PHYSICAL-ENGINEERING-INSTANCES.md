@@ -1,6 +1,6 @@
 # HULK SA Android — Persistent Physical Application Contract
 
-Revised by owner decision 2026-11-09, Asia/Riyadh.
+Revised by owner decision 2026-11-27, Asia/Riyadh.
 This governs owner-device application identity, authorized in-place updates and data preservation.
 It supersedes the former Preview/Benchmark persistent-instance and dual-refresh requirements.
 It grants no Git, signing, version, release, capture or deployment authority.
@@ -27,8 +27,14 @@ infrastructure/examples do not authorize installation on owner devices.
 
 ## 2. Approved persistent surfaces
 
-- TV: Xiaomi Mi Box 4 / `MIBOX4`.
-- Phone: Samsung Galaxy A06 / `SM-A065F` / device `a06`.
+- TV: Xiaomi Mi Box 4 / `MIBOX4` — permanent official physical release-qualification device.
+- Galaxy A06 is not required and is not an approved release-qualification surface.
+
+Physical release qualification uses the official production-signed release application on
+`MIBOX4`. Do not install a debug, preview, benchmark, companion test or instrumentation package on
+the owner's TV. The safe order is: sign the exact candidate, verify its source/artifact identity,
+run MIBOX4 qualification on that same signed APK, then publish the tested bytes. A later rebuild or
+re-sign creates a different candidate and requires renewed physical qualification.
 
 Use only surfaces required and authorized by the active task, not every device on every round.
 Verify device identity and the official installed package live. OS, transport address/port,

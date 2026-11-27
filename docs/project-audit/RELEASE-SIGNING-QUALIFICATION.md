@@ -1,6 +1,24 @@
 # HULK SA Android — Release Signing Qualification
 
-تاريخ التحديث: 2026-07-28 UTC
+تاريخ التحديث: 2026-11-27 UTC
+
+## Current physical qualification (2026-11-27)
+
+`MIBOX4` is the permanent official physical release-qualification device. Galaxy A06 is not
+required. The safe order is:
+
+1. Build/sign the exact release candidate and verify its source, APK SHA-256, package, version,
+   signer and ABIs.
+2. Run `mibox4-release-qualification.yml` with that signed run/artifact/SHA/version. It installs
+   only `sa.hulksa.player` with `adb install -r`, preserves existing data/session/subscription, and
+   verifies Home, profile, settings and Live/Movies/Series playback. It never installs a debug,
+   preview, benchmark or instrumentation package on the owner's TV.
+3. Review the MIBOX4 PASS artifact before publication. Publish the same tested signed bytes; a
+   rebuild/re-sign requires renewed physical qualification.
+
+The official `production-authenticated-smoke.yml` remains the emulator authentication/catalog/
+playback gate; it does not run on the owner's TV. The signed-release workflow's existing signing,
+signer and Full Matrix gates remain intact.
 
 ## النطاق
 

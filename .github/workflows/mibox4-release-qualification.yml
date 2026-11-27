@@ -1,0 +1,123 @@
+name: HULK SA MIBOX4 Release Qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      signed_run_id:
+        description: GitHub Actions run ID that produced the signed release artifact
+        required: true
+        type: string
+      signed_artifact_name:
+        description: Signed artifact name (must contain one release APK)
+        required: true
+        type: string
+      expected_source_sha:
+        description: Exact official source SHA bound to the signed artifact
+        required: true
+        type: string
+      expected_apk_sha256:
+        description: Exact signed APK SHA-256
+        required: true
+        type: string
+      expected_version_code:
+        description: Expected Android versionCode
+        required: true
+        type: string
+      expected_version_name:
+        description: Expected Android versionName
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: hulk-sa-mibox4-qualification-${{ inputs.expected_source_sha }}
+  cancel-in-progress: false
+
+jobs:
+  mibox4-release-qualification:
+    name: MIBOX4 production-signed release qualification
+    runs-on: hulk-lab-smoke
+    environment: production-e2e
+    timeout-minutes: 45
+    env:
+      HULK_LAB_TV_SERIAL: ${{ vars.HULK_LAB_TV_SERIAL }}
+      HULK_LAB_ANDROID_SDK: ${{ vars.HULK_LAB_ANDROID_SDK }}
+      EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
+      EXPECTED_APK_SHA256: ${{ inputs.expected_apk_sha256 }}
+      EXPECTED_VERSION_CODE: ${{ inputs.expected_version_code }}
+      EXPECTED_VERSION_NAME: ${{ inputs.expected_version_name }}
+      SIGNED_RUN_ID: ${{ inputs.signed_run_id }}
+      SIGNED_ARTIFACT_NAME: ${{ inputs.signed_artifact_name }}
+
+    steps:
+      - name: Checkout exact source identity
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.expected_source_sha }}
+          fetch-depth: 1
+
+      - name: Verify source identity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          echo "source_sha=$EXPECTED_SOURCE_SHA" > source-identity.txt
+
+      - name: Download signed release artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ inputs.signed_artifact_name }}
+          run-id: ${{ inputs.signed_run_id }}
+          path: signed-artifact
+          github-token: ${{ github.token }}
+
+      - name: Locate and verify signed APK
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find signed-artifact -type f -name '*.apk' -print)
+          test "${#apks[@]}" -eq 1 || {
+            echo "Expected exactly one APK in signed artifact, found ${#apks[@]}" >&2
+            exit 1
+          }
+          printf '%s\n' "${apks[0]}" > signed-apk-path.txt
+          printf '%s  %s\n' "$EXPECTED_APK_SHA256" "${apks[0]}" > signed-apk.sha256
+          sha256sum -c signed-apk.sha256
+          echo "signed_apk_sha256=$EXPECTED_APK_SHA256" > signed-artifact-identity.txt
+          echo "signed_run_id=$SIGNED_RUN_ID" >> signed-artifact-identity.txt
+          echo "signed_artifact_name=$SIGNED_ARTIFACT_NAME" >> signed-artifact-identity.txt
+
+      - name: Use lab Android SDK
+        run: |
+          set -euo pipefail
+          [[ -n "${HULK_LAB_ANDROID_SDK:-}" ]] || { echo 'STOP: HULK_LAB_ANDROID_SDK is missing' >&2; exit 2; }
+          [[ -x "$HULK_LAB_ANDROID_SDK/platform-tools/adb" ]] || { echo 'STOP: lab adb is missing' >&2; exit 2; }
+          test -x "$HULK_LAB_ANDROID_SDK/build-tools/36.0.0/aapt2"
+          test -x "$HULK_LAB_ANDROID_SDK/build-tools/36.0.0/apksigner"
+          echo "$HULK_LAB_ANDROID_SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$HULK_LAB_ANDROID_SDK/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Run MIBOX4 production-signed release qualification
+        run: |
+          set -euo pipefail
+          [[ -n "${HULK_LAB_TV_SERIAL:-}" ]] || { echo 'STOP: HULK_LAB_TV_SERIAL is missing' >&2; exit 2; }
+          mkdir -p mibox4-evidence
+          cp source-identity.txt signed-artifact-identity.txt signed-apk.sha256 mibox4-evidence/
+          python3 tools/mibox4_release_qualification.py \
+            --apk "$(cat signed-apk-path.txt)" \
+            --expected-sha256 "$EXPECTED_APK_SHA256" \
+            --expected-version-code "$EXPECTED_VERSION_CODE" \
+            --expected-version-name "$EXPECTED_VERSION_NAME" \
+            --serial "$HULK_LAB_TV_SERIAL" \
+            --model MIBOX4 \
+            --out mibox4-evidence
+
+      - name: Upload qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: HULK-SA-MIBOX4-RELEASE-QUALIFICATION-${{ github.run_id }}
+          path: mibox4-evidence/
+          if-no-files-found: error
+          retention-days: 30

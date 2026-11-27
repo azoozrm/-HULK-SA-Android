@@ -31,6 +31,13 @@ class ProductionSmokeWorkflowContractTest(unittest.TestCase):
         cls.workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
         cls.smoke_test = SMOKE_TEST_PATH.read_text(encoding="utf-8")
 
+    def test_workflow_is_emulator_only_and_has_no_galaxy_dependency(self) -> None:
+        self.assertNotIn("lab-device", self.workflow)
+        self.assertNotIn("SM-A065F", self.workflow)
+        self.assertNotIn("hulk-lab-smoke", self.workflow)
+        self.assertIn("runs-on: ubuntu-latest", self.workflow)
+        self.assertIn("api-level: 35", self.workflow)
+
     def test_protected_environment_maps_every_required_secret(self) -> None:
         self.assertIn("environment: production-e2e", self.workflow)
         for _, secret_name in PROTECTED_INPUTS.values():

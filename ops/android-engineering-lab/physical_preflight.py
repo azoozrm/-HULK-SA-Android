@@ -56,8 +56,6 @@ PERSISTENT_PACKAGES = {
 # docs/android-engineering-lab/PHYSICAL-ENGINEERING-INSTANCES.md.
 APPROVED_SURFACES = {
     "mibox4": {"model": "MIBOX4"},
-    "sm-a065f": {"model": "SM-A065F"},
-    "a06": {"model": "SM-A065F", "device": "a06"},
 }
 
 EVIDENCE_KEYS = (

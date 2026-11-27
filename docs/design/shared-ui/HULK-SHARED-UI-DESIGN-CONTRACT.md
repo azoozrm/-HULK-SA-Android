@@ -41,7 +41,7 @@ The category reference is the merged Live work in PR
 - The reference is `LiveCategoryBar`, `rememberLiveCategoryStripMetrics`, `LiveCategoryChip`
   and the reorder-enabled, `liveStyle = true` `CategoryManagerDialog` / `LiveCategoryManagerRow`
   in `MainShellScreen.kt`, with the committed state in `LiveCategoryVisibilityStore.kt`.
-- Technical source/artifact/CI review and bounded Mi Box 4 / Galaxy A06 evidence do not
+- Technical source/artifact/CI review and bounded Mi Box 4 (`MIBOX4`) evidence do not
   establish universal window coverage or complete migration of every Live player surface.
 
 These are immutable reference identities. Resolve the active caller at the task's verified

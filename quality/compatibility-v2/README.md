@@ -20,7 +20,7 @@ Every check reports one of:
 3. Android instrumentation and UI Automator: real Activity launch, lifecycle, D-pad, system UI, screenshots, hierarchy and diagnostics.
 4. Runtime evidence gate: requires the exact artifacts declared by the selected scope.
 5. Visual regression: enabled only after a human-approved full-window baseline is committed. Until then it is explicitly `BLOCKED` in full qualification.
-6. Physical verification: Xiaomi receiver, TCL TV, Galaxy phone, small phone, tablet and install-over remain `BLOCKED: PHYSICAL DEVICE REQUIRED` until signed evidence is attached.
+6. Physical verification: `MIBOX4` is the permanent official production-signed release qualification device. Galaxy A06 is not required. Physical evidence remains `BLOCKED` until the signed APK is installed with `adb install -r` and the MIBOX4 qualification artifact is attached.
 
 ## Local commands
 
