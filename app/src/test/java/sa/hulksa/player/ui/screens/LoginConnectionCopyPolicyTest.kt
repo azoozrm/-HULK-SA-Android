@@ -14,7 +14,7 @@ class LoginConnectionCopyPolicyTest {
         Triple(LoginFailureCategory.INVALID_CODE, "الكود غير صحيح", LoginErrorTarget.ACCESS_CODE),
         Triple(LoginFailureCategory.DISABLED_CODE, "الكود غير مفعل", LoginErrorTarget.ACCESS_CODE),
         Triple(LoginFailureCategory.INVALID_CREDENTIALS, "بيانات الدخول غير صحيحة", LoginErrorTarget.USERNAME),
-        Triple(LoginFailureCategory.AMBIGUOUS_AUTHENTICATION, "تعذر تسجيل الدخول ، تحقق من بياناتك", LoginErrorTarget.NONE),
+        Triple(LoginFailureCategory.AMBIGUOUS_AUTHENTICATION, "تعذر الدخول ، تحقق من بياناتك", LoginErrorTarget.NONE),
         Triple(LoginFailureCategory.EXPIRED_SUBSCRIPTION, "انتهت صلاحية اشتراكك", LoginErrorTarget.NONE),
         Triple(LoginFailureCategory.INACTIVE_SUBSCRIPTION, "الاشتراك غير فعال", LoginErrorTarget.NONE),
         Triple(LoginFailureCategory.CONNECTION_TIMEOUT, "انتهت مهلة الاتصال بالخدمة", LoginErrorTarget.NONE),

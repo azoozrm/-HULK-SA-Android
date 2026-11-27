@@ -117,7 +117,7 @@ class LoginFailureRepositoryIntegrationTest {
                 LoginFailureCategory.SERVICE_REJECTED -> assertEquals("الخدمة رفضت الاتصال", result.displayText)
                 LoginFailureCategory.SERVICE_UNAVAILABLE -> assertEquals("الخدمة غير متاحة حاليا", result.displayText)
                 LoginFailureCategory.CONNECTION_TIMEOUT -> assertEquals("انتهت مهلة الاتصال بالخدمة", result.displayText)
-                LoginFailureCategory.AMBIGUOUS_AUTHENTICATION -> assertEquals("تعذر تسجيل الدخول ، تحقق من بياناتك", result.displayText)
+                LoginFailureCategory.AMBIGUOUS_AUTHENTICATION -> assertEquals("تعذر الدخول ، تحقق من بياناتك", result.displayText)
                 LoginFailureCategory.MALFORMED -> assertEquals("تعذر تسجيل الدخول", result.displayText)
                 else -> assertEquals(if (offline) "لا يوجد اتصال بالانترنت" else "تعذر الاتصال بالخدمة", result.displayText)
             }

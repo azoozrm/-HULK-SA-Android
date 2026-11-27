@@ -817,7 +817,7 @@ sealed class XtreamException(message: String, cause: Throwable? = null) : Except
         )
 
     data object InvalidCredentials : XtreamException("بيانات الاشتراك غير صحيحة او غير فعالة.")
-    data object AmbiguousAuthentication : XtreamException("تعذر تسجيل الدخول ، تحقق من بياناتك")
+    data object AmbiguousAuthentication : XtreamException("تعذر الدخول ، تحقق من بياناتك")
     data object SubscriptionInactive : XtreamException("الاشتراك منتهي او غير فعال. تواصل مع الدعم للتجديد.")
     data object SubscriptionExpired : XtreamException("انتهت صلاحية الاشتراك")
     data object InvalidResponse : XtreamException("وصل رد غير صالح من الخدمة.")
