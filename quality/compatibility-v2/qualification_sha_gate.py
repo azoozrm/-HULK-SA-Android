@@ -4,18 +4,25 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
 from typing import Any
 
 SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+DIGEST_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+PACKAGE_ID = "sa.hulksa.player"
 OFFICIAL_BRANCH = "phase-3-v0.9.3.0-adaptive-foundation"
 EXPECTED_WORKFLOWS = {
     "canonical": ".github/workflows/canonical-build.yml",
     "full": ".github/workflows/compatibility-v2-full.yml",
-    "production": ".github/workflows/production-authenticated-smoke.yml",
 }
+REQUIRED_MIBOX4_CHECKPOINTS = [
+    "before-home", "before-profile", "before-settings", "before-install", "install",
+    "after-home", "after-profile", "after-settings", "live-start", "live-end",
+    "movie-start", "movie-end", "series-start", "series-end", "final",
+]
 
 
 class QualificationError(ValueError):
@@ -136,8 +143,6 @@ def verify_exact_qualification(
     canonical_artifacts: dict[str, Any],
     full_run: dict[str, Any],
     full_artifacts: dict[str, Any],
-    production_run: dict[str, Any],
-    production_artifacts: dict[str, Any],
     device_matrix: Path,
 ) -> None:
     target = validated_sha("target Official SHA", target_sha)
@@ -174,15 +179,6 @@ def verify_exact_qualification(
         expected_sha=target,
         expected_workflow=EXPECTED_WORKFLOWS["full"],
     )
-    production_id = verify_run(
-        label="production authenticated smoke",
-        run=production_run,
-        expected_repo=expected_repo,
-        expected_branch=expected_branch,
-        expected_sha=target,
-        expected_workflow=EXPECTED_WORKFLOWS["production"],
-    )
-
     verify_artifact(
         artifact_list(canonical_artifacts, "canonical build"),
         label="canonical build",
@@ -208,14 +204,6 @@ def verify_exact_qualification(
             expected_sha=target,
         )
 
-    verify_artifact(
-        artifact_list(production_artifacts, "production authenticated smoke"),
-        label="production authenticated smoke",
-        expected_name=f"HULK-SA-PRODUCTION-AUTHENTICATED-SMOKE-{production_id}",
-        expected_run_id=production_id,
-        expected_sha=target,
-    )
-
 
 def verify_current_head(*, target_sha: str, checkout_sha: str, official_head: str) -> None:
     target = validated_sha("target Official SHA", target_sha)
@@ -225,38 +213,239 @@ def verify_current_head(*, target_sha: str, checkout_sha: str, official_head: st
             raise QualificationError(f"{label} {actual} does not match target {target}")
 
 
+def positive_run_id(label: str, value: str) -> int:
+    if not str(value).isdigit() or int(value) <= 0:
+        raise QualificationError(f"{label} is invalid")
+    return int(value)
+
+
 def write_signed_metadata(
     *,
     out: Path,
     source_sha: str,
     canonical_run_id: str,
     full_run_id: str,
-    production_run_id: str,
 ) -> None:
     source = validated_sha("signed qualification source SHA", source_sha)
-    for label, value in (
-        ("canonical build run id", canonical_run_id),
-        ("Full Matrix run id", full_run_id),
-        ("production smoke run id", production_run_id),
-    ):
-        if not value.isdigit() or int(value) <= 0:
-            raise QualificationError(f"{label} is invalid")
+    canonical_id = positive_run_id("canonical build run id", canonical_run_id)
+    full_id = positive_run_id("Full Matrix run id", full_run_id)
     payload = {
         "schema_version": 1,
         "qualification_kind": "hulk-sa-signed-release-exact-sha",
         "source_sha": source,
         "evidence": {
-            "canonical_build": {"status": "PASS", "run_id": int(canonical_run_id)},
-            "compatibility_v2_full": {"status": "PASS", "run_id": int(full_run_id)},
-            "production_authenticated_smoke": {"status": "PASS", "run_id": int(production_run_id)},
+            "canonical_build": {"status": "PASS", "run_id": canonical_id},
+            "compatibility_v2_full": {"status": "PASS", "run_id": full_id},
             "signed_artifacts": {"status": "PASS"},
             "physical_devices": {
-                "status": "BLOCKED",
-                "reason": "PHYSICAL DEVICE REQUIRED; this workflow does not create or infer physical-device evidence",
+                "status": "PENDING",
+                "reason": "The exact signed bytes still require MIBOX4 release qualification",
             },
         },
-        "release_readiness_status": "BLOCKED",
-        "release_readiness_reason": "Physical-device qualification remains BLOCKED until exact-SHA physical evidence is attached and verified",
+        "release_readiness_status": "PENDING_PHYSICAL_QUALIFICATION",
+        "release_readiness_reason": (
+            "The signed artifact is not eligible for publication until the exact bytes pass "
+            "MIBOX4 physical qualification in this release run"
+        ),
+    }
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def read_signed_identity(path: Path, expected_apk_sha256: str) -> str:
+    """Read the public certificate fingerprint from the same verified signed artifact.
+
+    The signing job has already compared it to the protected production certificate. Do not
+    depend on propagating a value equal to a GitHub secret through cross-job outputs.
+    """
+    expected = expected_apk_sha256.strip().lower()
+    if not DIGEST_PATTERN.fullmatch(expected):
+        raise QualificationError("Expected signed APK SHA-256 is invalid")
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError) as error:
+        raise QualificationError("Signed artifact identity record is unavailable") from error
+    if len(lines) != 2:
+        raise QualificationError("Signed artifact identity record is incomplete or ambiguous")
+    apk_match = re.fullmatch(r"APK SHA-256: ([0-9a-f]{64})", lines[0])
+    signer_match = re.fullmatch(r"Signer certificate SHA-256: ([0-9a-f]{64})", lines[1])
+    if not apk_match or not signer_match or apk_match[1] != expected:
+        raise QualificationError("Signed artifact identity record does not bind the expected APK and certificate")
+    return signer_match[1]
+
+
+def require_mapping(value: Any, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise QualificationError(f"{label} must be a JSON object")
+    return value
+
+
+def verify_final_eligibility(
+    *,
+    target_sha: str,
+    checkout_sha: str,
+    official_head: str,
+    signed_run_id: str,
+    signed_artifact_name: str,
+    canonical_run_id: str,
+    full_run_id: str,
+    apk: Path,
+    expected_apk_sha256: str,
+    expected_version_code: str,
+    expected_version_name: str,
+    expected_signer_sha256: str,
+    mibox4_summary: Path,
+    out: Path,
+) -> None:
+    target = validated_sha("final eligibility source SHA", target_sha)
+    verify_current_head(target_sha=target, checkout_sha=checkout_sha, official_head=official_head)
+    signed_id = positive_run_id("signed release run id", signed_run_id)
+    canonical_id = positive_run_id("canonical build run id", canonical_run_id)
+    full_id = positive_run_id("Full Matrix run id", full_run_id)
+
+    apk_sha = expected_apk_sha256.strip().lower()
+    signer_sha = expected_signer_sha256.strip().lower()
+    if not DIGEST_PATTERN.fullmatch(apk_sha):
+        raise QualificationError("expected APK SHA-256 is invalid")
+    if not DIGEST_PATTERN.fullmatch(signer_sha):
+        raise QualificationError("expected signer SHA-256 is invalid")
+    if not expected_version_code.isdigit() or int(expected_version_code) <= 0:
+        raise QualificationError("expected versionCode is invalid")
+    if not expected_version_name:
+        raise QualificationError("expected versionName is empty")
+
+    if not apk.is_file():
+        raise QualificationError(f"signed APK is missing: {apk}")
+    actual_apk_sha = sha256_file(apk)
+    if actual_apk_sha != apk_sha:
+        raise QualificationError(
+            f"signed APK SHA-256 {actual_apk_sha} does not match expected {apk_sha}"
+        )
+
+    summary = require_mapping(read_json(mibox4_summary), "MIBOX4 summary")
+    if summary.get("result") != "PASS":
+        raise QualificationError("MIBOX4 qualification did not produce a PASS result")
+    device = require_mapping(summary.get("device"), "MIBOX4 device")
+    if device.get("model") != "MIBOX4":
+        raise QualificationError(f"MIBOX4 qualification device is {device.get('model')!r}")
+
+    install = require_mapping(summary.get("install"), "MIBOX4 install")
+    if install.get("command") != "adb install -r":
+        raise QualificationError("MIBOX4 qualification did not use adb install -r")
+    if install.get("skipped") is not False:
+        raise QualificationError("MIBOX4 qualification skipped the in-place install")
+    if install.get("output") != "Success":
+        raise QualificationError("MIBOX4 qualification did not establish a successful in-place install")
+
+    before = require_mapping(summary.get("before"), "MIBOX4 before state")
+    after = require_mapping(summary.get("after"), "MIBOX4 after state")
+    for field in ("dataDir", "firstInstallTime"):
+        if not before.get(field) or before.get(field) != after.get(field):
+            raise QualificationError(f"MIBOX4 qualification did not preserve {field}")
+    if summary.get("dataPreserved") is not True:
+        raise QualificationError("MIBOX4 qualification did not preserve application data")
+    before_code = str(before.get("versionCode", ""))
+    if (not before_code.isdigit() or int(before_code) <= 0 or int(before_code) > int(expected_version_code)
+            or str(after.get("versionCode", "")) != expected_version_code
+            or after.get("versionName") != expected_version_name):
+        raise QualificationError("MIBOX4 before/after package versions do not prove an eligible update")
+    if not DIGEST_PATTERN.fullmatch(str(summary.get("beforeApkSha256", ""))):
+        raise QualificationError("MIBOX4 qualification is missing the installed baseline APK identity")
+    if str(summary.get("beforeSignerSha256", "")).lower() != signer_sha:
+        raise QualificationError("MIBOX4 installed baseline signer does not match the production signer")
+
+    artifact = require_mapping(summary.get("artifact"), "MIBOX4 artifact")
+    expected_fields = {
+        "sha256": apk_sha,
+        "package": PACKAGE_ID,
+        "versionCode": expected_version_code,
+        "versionName": expected_version_name,
+        "signerSha256": signer_sha,
+    }
+    for field, expected in expected_fields.items():
+        actual = str(artifact.get(field, "")).lower() if field == "signerSha256" else str(artifact.get(field, ""))
+        if actual != expected:
+            raise QualificationError(f"MIBOX4 artifact {field} is {actual!r}, expected {expected!r}")
+    if str(summary.get("installedApkSha256", "")).lower() != apk_sha:
+        raise QualificationError("installed APK bytes do not match the signed artifact")
+    if str(summary.get("installedSignerSha256", "")).lower() != signer_sha:
+        raise QualificationError("installed signer does not match the production signer")
+    abis = set(artifact.get("abis") or [])
+    if not {"arm64-v8a", "armeabi-v7a", "x86_64"}.issubset(abis):
+        raise QualificationError(f"MIBOX4 artifact is missing supported ABIs: {sorted(abis)}")
+
+    playback = require_mapping(summary.get("playback"), "MIBOX4 playback")
+    for kind in ("live", "movie", "series"):
+        evidence = require_mapping(playback.get(kind), f"MIBOX4 {kind} playback evidence")
+        if (evidence.get("streamKind") != kind or type(evidence.get("processPid")) is not int
+                or evidence["processPid"] <= 0 or not re.fullmatch(r"g[1-9]\d*", str(evidence.get("generation", "")))
+                or type(evidence.get("candidateIndex")) is not int or evidence["candidateIndex"] < 0
+                or evidence.get("event") != "position_advancing"
+                or any(evidence.get(key) is not True for key in ("firstFrameRendered", "isPlaying", "audioPositionAdvancing"))):
+            raise QualificationError(f"MIBOX4 {kind} playback evidence is incomplete or uncorrelated")
+        times = require_mapping(evidence.get("observedAtDeviceLogTime"), f"MIBOX4 {kind} event times")
+        if any(not re.fullmatch(r"\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+", str(times.get(key, "")))
+               for key in ("session", "source", "firstFrame", "playing")):
+            raise QualificationError(f"MIBOX4 {kind} playback observation timestamps are missing")
+    if summary.get("crashScan") != "PASS":
+        raise QualificationError("MIBOX4 crash/ANR scan did not pass")
+    checkpoints = summary.get("crashCheckpoints")
+    optional = {"movie-retry", "series-retry"}
+    if (not isinstance(checkpoints, list) or not all(isinstance(value, str) for value in checkpoints)
+            or len(checkpoints) != len(set(checkpoints))
+            or [value for value in checkpoints if value not in optional] != REQUIRED_MIBOX4_CHECKPOINTS
+            or any(f"{kind}-retry" in checkpoints and not (
+                checkpoints.index(f"{kind}-start") < checkpoints.index(f"{kind}-retry") < checkpoints.index(f"{kind}-end")
+            ) for kind in ("movie", "series"))):
+        raise QualificationError("MIBOX4 crash/ANR coverage is incomplete or unordered")
+    if summary.get("subscription") != "active/visible":
+        raise QualificationError("MIBOX4 subscription was not preserved as active/visible")
+    expected_session = {"home": True, "profile": "current/visible", "subscription": "active/visible"}
+    if (summary.get("profile") != "current/visible" or summary.get("sessionBefore") != expected_session
+            or summary.get("sessionAfter") != expected_session):
+        raise QualificationError("MIBOX4 qualification did not establish signed-in state before and after the update")
+
+    provenance = require_mapping(summary.get("provenance"), "MIBOX4 provenance")
+    if positive_run_id("MIBOX4 signed run id", str(provenance.get("signedRunId", ""))) != signed_id:
+        raise QualificationError("MIBOX4 evidence is not bound to the signed release run")
+    if provenance.get("sourceSha") != target:
+        raise QualificationError("MIBOX4 evidence is not bound to the exact source SHA")
+    if provenance.get("artifactName") != signed_artifact_name:
+        raise QualificationError("MIBOX4 evidence is not bound to the signed artifact name")
+
+    payload = {
+        "schema_version": 1,
+        "qualification_kind": "hulk-sa-final-release-eligibility",
+        "source_sha": target,
+        "signed_release_run_id": signed_id,
+        "signed_artifact_name": signed_artifact_name,
+        "artifact": {
+            "sha256": apk_sha,
+            "bytes": apk.stat().st_size,
+            "package": PACKAGE_ID,
+            "versionCode": expected_version_code,
+            "versionName": expected_version_name,
+            "signerSha256": signer_sha,
+            "abis": sorted(abis),
+        },
+        "evidence": {
+            "canonical_build": {"status": "PASS", "run_id": canonical_id},
+            "compatibility_v2_full": {"status": "PASS", "run_id": full_id},
+            "signed_artifacts": {"status": "PASS", "run_id": signed_id},
+            "physical_mibox4": {"status": "PASS", "run_id": signed_id, "device": "MIBOX4"},
+        },
+        "release_readiness_status": "ELIGIBLE",
+        "release_readiness_reason": (
+            "The exact signed bytes passed MIBOX4 physical qualification and all exact-source gates"
+        ),
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -279,8 +468,6 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("--canonical-artifacts", type=Path, required=True)
     verify.add_argument("--full-run", type=Path, required=True)
     verify.add_argument("--full-artifacts", type=Path, required=True)
-    verify.add_argument("--production-run", type=Path, required=True)
-    verify.add_argument("--production-artifacts", type=Path, required=True)
     verify.add_argument(
         "--device-matrix",
         type=Path,
@@ -297,7 +484,30 @@ def main(argv: list[str] | None = None) -> int:
     metadata.add_argument("--source-sha", required=True)
     metadata.add_argument("--canonical-run-id", required=True)
     metadata.add_argument("--full-run-id", required=True)
-    metadata.add_argument("--production-run-id", required=True)
+
+    identity = subparsers.add_parser("read-signed-identity")
+    identity.add_argument("--identity", type=Path, required=True)
+    identity.add_argument("--expected-apk-sha256", required=True)
+    identity.add_argument("--out", type=Path, required=True)
+
+    final = subparsers.add_parser("verify-final")
+    final.add_argument("--target-sha", required=True)
+    final.add_argument("--checkout-sha", required=True)
+    final.add_argument("--official-head", required=True)
+    final.add_argument("--signed-run-id", required=True)
+    final.add_argument(
+        "--signed-artifact-name",
+        default="HULK-SA-SIGNED-RELEASE-QUALIFICATION",
+    )
+    final.add_argument("--canonical-run-id", required=True)
+    final.add_argument("--full-run-id", required=True)
+    final.add_argument("--apk", type=Path, required=True)
+    final.add_argument("--expected-apk-sha256", required=True)
+    final.add_argument("--expected-version-code", required=True)
+    final.add_argument("--expected-version-name", required=True)
+    final.add_argument("--expected-signer-sha256", required=True)
+    final.add_argument("--mibox4-summary", type=Path, required=True)
+    final.add_argument("--out", type=Path, required=True)
 
     args = parser.parse_args(argv)
     try:
@@ -315,8 +525,6 @@ def main(argv: list[str] | None = None) -> int:
                 canonical_artifacts=read_json(args.canonical_artifacts),
                 full_run=read_json(args.full_run),
                 full_artifacts=read_json(args.full_artifacts),
-                production_run=read_json(args.production_run),
-                production_artifacts=read_json(args.production_artifacts),
                 device_matrix=args.device_matrix,
             )
         elif args.command == "verify-head":
@@ -325,13 +533,32 @@ def main(argv: list[str] | None = None) -> int:
                 checkout_sha=args.checkout_sha,
                 official_head=args.official_head,
             )
+        elif args.command == "verify-final":
+            verify_final_eligibility(
+                target_sha=args.target_sha,
+                checkout_sha=args.checkout_sha,
+                official_head=args.official_head,
+                signed_run_id=args.signed_run_id,
+                signed_artifact_name=args.signed_artifact_name,
+                canonical_run_id=args.canonical_run_id,
+                full_run_id=args.full_run_id,
+                apk=args.apk,
+                expected_apk_sha256=args.expected_apk_sha256,
+                expected_version_code=args.expected_version_code,
+                expected_version_name=args.expected_version_name,
+                expected_signer_sha256=args.expected_signer_sha256,
+                mibox4_summary=args.mibox4_summary,
+                out=args.out,
+            )
+        elif args.command == "read-signed-identity":
+            signer = read_signed_identity(args.identity, args.expected_apk_sha256)
+            args.out.write_text(signer + "\n", encoding="utf-8")
         else:
             write_signed_metadata(
                 out=args.out,
                 source_sha=args.source_sha,
                 canonical_run_id=args.canonical_run_id,
                 full_run_id=args.full_run_id,
-                production_run_id=args.production_run_id,
             )
     except QualificationError as exc:
         print(f"FAIL: {exc}")

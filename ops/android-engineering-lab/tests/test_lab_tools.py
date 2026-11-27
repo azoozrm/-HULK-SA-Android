@@ -601,6 +601,11 @@ class PhysicalPreflightJudgeTest(unittest.TestCase):
     def test_state_preserving_declaration_required(self) -> None:
         self.assert_fails_with("not declared", state_preserving="no")
 
+    def test_galaxy_a06_is_not_an_approved_release_surface(self) -> None:
+        self.assertNotIn("sm-a065f", physical_preflight.APPROVED_SURFACES)
+        self.assertNotIn("a06", physical_preflight.APPROVED_SURFACES)
+        self.assertEqual({"mibox4"}, set(physical_preflight.APPROVED_SURFACES))
+
     def test_surface_mismatch_rejected(self) -> None:
         self.assert_fails_with("surface mismatch", device_model="SM-A065F")
 

@@ -1,6 +1,45 @@
 # HULK SA Android — Release Signing Qualification
 
-تاريخ التحديث: 2026-07-28 UTC
+تاريخ التحديث: 2026-11-27 UTC
+
+## Current physical qualification (2026-11-27)
+
+`MIBOX4` is the permanent official physical release-qualification device. Galaxy A06 is not
+required and is not an approved release surface. The official signed-release workflow enforces
+this sequence in one run:
+
+1. Verify the exact Official SHA with the Canonical Build and Compatibility V2 Full Matrix
+   evidence. The emulator Production Authenticated Smoke is no longer a signing prerequisite.
+2. Build and sign the exact candidate, then verify its package, version, signer and ABIs.
+3. Qualify the same signed bytes on MIBOX4. The tool installs only `sa.hulksa.player` with
+   `adb install -r`, preserves data/session/subscription, and verifies Home, profile, settings and
+   Live/Movies/Series playback. No debug, preview, benchmark or instrumentation package is
+   installed on the owner's TV.
+4. Write final eligibility only after the exact APK SHA-256, signer, version, source SHA, signed
+   run ID, MIBOX4 PASS evidence and unchanged Official HEAD all match. A missing or failed step
+   leaves the artifact ineligible.
+
+Publication must use the exact signed bytes that passed MIBOX4 qualification. A rebuild or re-sign
+creates a different candidate and requires renewed physical qualification. The standalone
+`mibox4-release-qualification.yml` remains available for re-qualifying an already signed artifact;
+it is not a substitute for the in-run eligibility gate.
+
+Physical eligibility fails closed unless the installed baseline signature and non-downgrade version,
+the candidate's exact signed bytes, and the before/after signed-in Home/profile/subscription observations
+match the state-preserving update contract. Playback proof is bound to fresh device log checkpoints,
+one application process, one playback generation and its current source attempt. Every required
+checkpoint must retain crash/ANR coverage without clearing the shared logcat buffers; missing coverage
+is not a PASS. The verifier retains only structured, credential-safe observations. The integrated and
+standalone physical jobs share a non-canceling MIBOX4 qualification lock. The downstream release
+stages read the verified signer fingerprint from the same immutable signed-artifact identity record,
+not from a cross-job output that can be suppressed when it matches a protected value.
+
+The signed-in-state and package metadata observations do not claim that every individual record was
+inspected, and MIBOX4 continuity is not a successful fresh provider login.
+
+The official `production-authenticated-smoke.yml` remains an emulator-only authentication,
+catalog and playback diagnostic. It does not run on the owner's TV and cannot block signing or
+replace MIBOX4 release qualification.
 
 ## النطاق
 
