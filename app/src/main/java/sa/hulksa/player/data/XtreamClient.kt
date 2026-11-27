@@ -32,6 +32,8 @@ import sa.hulksa.player.model.PlaybackRequest
 import sa.hulksa.player.model.PortalConfig
 import sa.hulksa.player.model.SeriesBundle
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 open class XtreamClient(
@@ -465,22 +467,26 @@ open class XtreamClient(
                     if (!response.isSuccessful) throw XtreamException.Http(response.code)
                     throw XtreamException.PayloadLimitExceeded
                 } catch (error: XtreamJsonGuardException.EmptyBody) {
+                    if (!response.isSuccessful && authenticationRequest && response.code in setOf(401, 403)) {
+                        throw XtreamException.AmbiguousAuthentication
+                    }
                     if (!response.isSuccessful) throw XtreamException.Http(response.code)
                     throw XtreamException.InvalidResponse
                 }
                 if (!response.isSuccessful) {
-                    if (!authenticationRequest || !body.trimStart().startsWith("{")) {
+                    if (!authenticationRequest) {
                         body.challengeCategory()?.let { throw XtreamException.ServiceBlocked(response.code, it) }
+                        throw XtreamException.Http(response.code)
                     }
                     // Some providers return structured failed-auth evidence with 401/403.
                     // Permit only auth=0 to reach the authentication parser; never accept auth=1
                     // from a rejected response or apply this exception to catalog requests.
-                    val failedAuth = authenticationRequest && response.code in setOf(401, 403) &&
+                    val failedAuth = response.code in setOf(401, 403) &&
                         runCatching {
                             XtreamJsonParser.parseObject(body).optJSONObject("user_info")
                                 ?.optInt("auth", -1) == 0
                         }.getOrDefault(false)
-                    if (!failedAuth) throw XtreamException.Http(response.code)
+                    if (!failedAuth) throw classifyRejectedAuthentication(response.code, body)
                 }
                 if (!authenticationRequest || !body.trimStart().startsWith("{")) {
                     body.challengeCategory()?.let { category ->
@@ -635,6 +641,35 @@ open class XtreamClient(
 
     private fun JSONObject.firstImageUrl(key: String): String? = xtreamFirstImageUrl(key)
 
+    /**
+     * A rejected authentication response is not proof of bad credentials. Only structured
+     * `auth=0` reaches the parser. A confirmed block stays a block; a bare 401/403 with an
+     * HTML login page, JSON error, plain text or empty body is an ambiguous authentication
+     * rejection. Invalid JSON remains malformed. Non-auth HTTP statuses keep their transport
+     * meaning.
+     */
+    private fun classifyRejectedAuthentication(statusCode: Int, body: String): XtreamException {
+        val trimmed = body.trimStart()
+        val category = body.challengeCategory()
+        val prefix = trimmed.take(512).lowercase()
+        val confirmedBlock = category == "cloudflare" || category == "blocked-page" ||
+            "cloudflare" in prefix || "sorry, you have been blocked" in prefix
+        if (confirmedBlock) return XtreamException.ServiceBlocked(statusCode, category)
+        if (statusCode !in setOf(401, 403)) return XtreamException.Http(statusCode)
+        if (trimmed.isEmpty()) return XtreamException.AmbiguousAuthentication
+        if (trimmed.startsWith("{")) {
+            val parsed = runCatching { XtreamJsonParser.parseObject(body) }.getOrNull()
+                ?: return XtreamException.InvalidResponse
+            // Only a contradictory auth=1 payload proves a block. A user_info object without
+            // auth (or with an unexpected auth value) is still an ambiguous rejection.
+            if (parsed.optJSONObject("user_info")?.optInt("auth", -1) == 1) {
+                return XtreamException.ServiceBlocked(statusCode, category)
+            }
+            return XtreamException.AmbiguousAuthentication
+        }
+        return XtreamException.AmbiguousAuthentication
+    }
+
     private fun String.challengeCategory(): String? {
         val prefix = trimStart().take(512).lowercase()
         return when {
@@ -763,19 +798,26 @@ sealed class XtreamException(message: String, cause: Throwable? = null) : Except
         get() = LoginFailure(
             when (this) {
                 InvalidCredentials -> LoginFailureCategory.INVALID_CREDENTIALS
+                AmbiguousAuthentication -> LoginFailureCategory.AMBIGUOUS_AUTHENTICATION
                 SubscriptionExpired -> LoginFailureCategory.EXPIRED_SUBSCRIPTION
                 SubscriptionInactive -> LoginFailureCategory.INACTIVE_SUBSCRIPTION
                 InvalidResponse, PayloadLimitExceeded -> LoginFailureCategory.MALFORMED
-                is Network -> LoginFailureCategory.TRANSPORT
+                is Network -> if (error is SocketTimeoutException) {
+                    LoginFailureCategory.CONNECTION_TIMEOUT
+                } else LoginFailureCategory.TRANSPORT
                 is ServiceBlocked -> LoginFailureCategory.SERVICE_REJECTED
-                is Http -> if (statusCode == 408 || statusCode == 425) {
-                    LoginFailureCategory.CONNECTION_UNCERTAIN
-                } else LoginFailureCategory.SERVICE_REJECTED
+                is Http -> when {
+                    statusCode == 408 -> LoginFailureCategory.CONNECTION_TIMEOUT
+                    statusCode == 402 || statusCode == 425 || statusCode == 429 ||
+                        statusCode in 500..599 -> LoginFailureCategory.SERVICE_UNAVAILABLE
+                    else -> LoginFailureCategory.SERVICE_REJECTED
+                }
             },
             LoginFailureStage.PROVIDER,
         )
 
     data object InvalidCredentials : XtreamException("بيانات الاشتراك غير صحيحة او غير فعالة.")
+    data object AmbiguousAuthentication : XtreamException("تعذر تسجيل الدخول ، تحقق من بياناتك")
     data object SubscriptionInactive : XtreamException("الاشتراك منتهي او غير فعال. تواصل مع الدعم للتجديد.")
     data object SubscriptionExpired : XtreamException("انتهت صلاحية الاشتراك")
     data object InvalidResponse : XtreamException("وصل رد غير صالح من الخدمة.")

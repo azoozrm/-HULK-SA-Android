@@ -1,5 +1,7 @@
 package sa.hulksa.player.data
 
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -31,8 +33,8 @@ class LoginProviderResponsePolicyTest {
     }
     private fun failure(raw: String, category: LoginFailureCategory, status: Int = 200) {
         val error = result(raw, status).exceptionOrNull()!!
-        assertTrue(error is XtreamException)
-        assertEquals(LoginFailure(category, LoginFailureStage.PROVIDER), loginFailureFor(error))
+        assertTrue("status=$status body=$raw", error is XtreamException)
+        assertEquals("status=$status body=$raw", LoginFailure(category, LoginFailureStage.PROVIDER), loginFailureFor(error))
     }
 
     @Test fun explicitFailedAuthExpiryIsPreservedButAuthZeroAloneIsBadCredentials() {
@@ -77,9 +79,35 @@ class LoginProviderResponsePolicyTest {
             failure(body(0, "Active"), LoginFailureCategory.INVALID_CREDENTIALS, status)
             failure(body(1, "Active", "2001"), LoginFailureCategory.SERVICE_REJECTED, status)
         }
-        for (status in listOf(404, 429, 500, 503)) failure(body(0, "Expired"), LoginFailureCategory.SERVICE_REJECTED, status)
-        failure("timeout", LoginFailureCategory.CONNECTION_UNCERTAIN, 408)
+        failure(body(0, "Expired"), LoginFailureCategory.SERVICE_REJECTED, 404)
+        for (status in listOf(402, 425, 429, 500, 503)) {
+            failure(body(0, "Expired"), LoginFailureCategory.SERVICE_UNAVAILABLE, status)
+        }
+        failure("timeout", LoginFailureCategory.CONNECTION_TIMEOUT, 408)
     }
+
+    @Test fun ambiguousRejectedAuthenticationIsNotABadCredentialOrAProviderBlockVerdict() {
+        for (status in listOf(401, 403)) {
+            failure("""{"error":"synthetic-auth-rejection"}""", LoginFailureCategory.AMBIGUOUS_AUTHENTICATION, status)
+            failure("<html><body>login page</body></html>", LoginFailureCategory.AMBIGUOUS_AUTHENTICATION, status)
+            failure("Unauthorized", LoginFailureCategory.AMBIGUOUS_AUTHENTICATION, status)
+            failure("", LoginFailureCategory.AMBIGUOUS_AUTHENTICATION, status)
+            failure("""{"user_info":{}}""", LoginFailureCategory.AMBIGUOUS_AUTHENTICATION, status)
+            failure("""{"user_info":{"auth":0}}""", LoginFailureCategory.INVALID_CREDENTIALS, status)
+            failure("{", LoginFailureCategory.MALFORMED, status)
+            failure("<html>Cloudflare: sorry, you have been blocked</html>", LoginFailureCategory.SERVICE_REJECTED, status)
+        }
+    }
+    @Test fun onlyConfirmedSocketTimeoutsBecomeTimeoutCopy() {
+        val timeout = XtreamException.Network(SocketTimeoutException("synthetic"))
+        assertEquals(LoginFailureCategory.CONNECTION_TIMEOUT, loginFailureFor(timeout).category)
+        val interrupted = XtreamException.Network(InterruptedIOException("synthetic"))
+        assertEquals(LoginFailureCategory.TRANSPORT, loginFailureFor(interrupted).category)
+        assertEquals(LoginFailureCategory.CONNECTION_TIMEOUT, XtreamException.Http(408).loginFailure.category)
+        assertEquals(LoginFailureCategory.SERVICE_UNAVAILABLE, XtreamException.Http(425).loginFailure.category)
+        assertEquals(LoginFailureCategory.SERVICE_UNAVAILABLE, XtreamException.Http(402).loginFailure.category)
+    }
+
     @Test fun malformedDataAndActualChallengeKeepDistinctTruthfulCategories() {
         failure("not-json", LoginFailureCategory.MALFORMED)
         failure("{}", LoginFailureCategory.MALFORMED)

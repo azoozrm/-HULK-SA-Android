@@ -1,6 +1,7 @@
 package sa.hulksa.player.data
 
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -82,8 +83,10 @@ open class PortalResolver internal constructor(
             JSONObject(body).optJSONObject("error")?.optString("code").orEmpty()
         }.getOrDefault("")
         return when {
-            statusCode in 500..599 -> PortalException.ServiceRejected(statusCode)
-            statusCode == 408 || statusCode == 425 -> PortalException.ConnectionUncertain(statusCode)
+            statusCode in 500..599 -> PortalException.ServiceUnavailable
+            statusCode == 408 -> PortalException.ConnectionUncertain(statusCode)
+            statusCode == 402 || statusCode == 425 || statusCode == 429 ->
+                PortalException.ServiceUnavailable
             apiCode == "INVALID_CODE" -> PortalException.InvalidAccessCode
             apiCode == "RESELLER_INACTIVE" -> PortalException.ResellerInactive
             apiCode == "INVALID_HOST" -> PortalException.InvalidHost
@@ -132,9 +135,13 @@ sealed class PortalException(message: String, cause: Throwable? = null) : Except
             when (this) {
                 InvalidAccessCode -> LoginFailureCategory.INVALID_CODE
                 ResellerInactive -> LoginFailureCategory.DISABLED_CODE
-                ConfigurationMissing, InvalidHost, is ServiceRejected -> LoginFailureCategory.SERVICE_REJECTED
-                is Transport -> LoginFailureCategory.TRANSPORT
-                ServiceUnavailable, is ConnectionUncertain -> LoginFailureCategory.CONNECTION_UNCERTAIN
+                ConfigurationMissing, InvalidHost -> LoginFailureCategory.SERVICE_REJECTED
+                is ServiceRejected -> LoginFailureCategory.SERVICE_REJECTED
+                is Transport -> if (cause is SocketTimeoutException) {
+                    LoginFailureCategory.CONNECTION_TIMEOUT
+                } else LoginFailureCategory.TRANSPORT
+                ServiceUnavailable -> LoginFailureCategory.SERVICE_UNAVAILABLE
+                is ConnectionUncertain -> LoginFailureCategory.CONNECTION_TIMEOUT
                 InvalidResponse -> LoginFailureCategory.MALFORMED
             },
             LoginFailureStage.RESOLVER,
