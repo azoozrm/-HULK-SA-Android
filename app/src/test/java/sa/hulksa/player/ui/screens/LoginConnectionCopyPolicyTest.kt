@@ -1,6 +1,7 @@
 package sa.hulksa.player.ui.screens
 
 import java.io.IOException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.*
 import org.junit.Test
@@ -9,11 +10,14 @@ import sa.hulksa.player.data.*
 class LoginConnectionCopyPolicyTest {
     private val cases = listOf(
         Triple(LoginFailureCategory.SERVICE_REJECTED, "الخدمة رفضت الاتصال", LoginErrorTarget.NONE),
+        Triple(LoginFailureCategory.SERVICE_UNAVAILABLE, "الخدمة غير متاحة حاليا", LoginErrorTarget.NONE),
         Triple(LoginFailureCategory.INVALID_CODE, "الكود غير صحيح", LoginErrorTarget.ACCESS_CODE),
         Triple(LoginFailureCategory.DISABLED_CODE, "الكود غير مفعل", LoginErrorTarget.ACCESS_CODE),
         Triple(LoginFailureCategory.INVALID_CREDENTIALS, "بيانات الدخول غير صحيحة", LoginErrorTarget.USERNAME),
+        Triple(LoginFailureCategory.AMBIGUOUS_AUTHENTICATION, "تعذر الدخول ، تحقق من بياناتك", LoginErrorTarget.NONE),
         Triple(LoginFailureCategory.EXPIRED_SUBSCRIPTION, "انتهت صلاحية اشتراكك", LoginErrorTarget.NONE),
         Triple(LoginFailureCategory.INACTIVE_SUBSCRIPTION, "الاشتراك غير فعال", LoginErrorTarget.NONE),
+        Triple(LoginFailureCategory.CONNECTION_TIMEOUT, "انتهت مهلة الاتصال بالخدمة", LoginErrorTarget.NONE),
         Triple(LoginFailureCategory.CONNECTION_UNCERTAIN, "تعذر الاتصال بالخدمة", LoginErrorTarget.NONE),
         Triple(LoginFailureCategory.MALFORMED, "تعذر تسجيل الدخول", LoginErrorTarget.NONE),
         Triple(LoginFailureCategory.UNKNOWN, "تعذر تسجيل الدخول", LoginErrorTarget.NONE),
@@ -84,9 +88,42 @@ class LoginConnectionCopyPolicyTest {
         assertThrows(CancellationException::class.java) { loginFailureFor(CancellationException("cancelled")) }
     }
 
+    @Test fun confirmedTransportTimeoutUsesTimeoutCopyWithoutClaimingOffline() {
+        val errors = listOf(
+            XtreamException.Network(SocketTimeoutException("synthetic")),
+            PortalException.Transport(SocketTimeoutException("synthetic")),
+        )
+        for (error in errors) {
+            val failure = loginFailureFor(error)
+            assertEquals(LoginFailureCategory.CONNECTION_TIMEOUT, failure.category)
+            for (network in LoginConnectivityEvidence.entries) {
+                val result = loginErrorPresentation(failure, network)
+                assertEquals("انتهت مهلة الاتصال بالخدمة", result.displayText)
+                assertFalse(result.confirmedOffline)
+                assertEquals(LoginErrorTarget.NONE, result.target)
+            }
+        }
+        assertEquals(
+            LoginFailureCategory.CONNECTION_TIMEOUT,
+            loginFailureFor(SocketTimeoutException("synthetic"), LoginFailureStage.PROVIDER).category,
+        )
+    }
+
+    @Test fun genericInterruptedIoIsTransportNotConfirmedTimeout() {
+        val failures = listOf(
+            loginFailureFor(java.io.InterruptedIOException("synthetic"), LoginFailureStage.PROVIDER),
+            loginFailureFor(XtreamException.Network(java.io.InterruptedIOException("synthetic"))),
+            loginFailureFor(PortalException.Transport(java.io.InterruptedIOException("synthetic"))),
+        )
+        for (failure in failures) {
+            assertEquals(LoginFailureCategory.TRANSPORT, failure.category)
+            assertEquals("تعذر الاتصال بالخدمة", loginErrorPresentation(failure, LoginConnectivityEvidence.ONLINE).displayText)
+        }
+    }
+
     @Test fun sharedExceptionsRetainTheirNonLoginCopyWhileLoginUsesCuratedCopy() {
         assertEquals("تعذر الاتصال بخدمة NEO 4K ، حاول مرة اخرى", PortalException.ServiceUnavailable.message)
-        assertEquals("تعذر الاتصال بالخدمة", loginErrorPresentation(PortalException.ServiceUnavailable.loginFailure, LoginConnectivityEvidence.OFFLINE).displayText)
+        assertEquals("الخدمة غير متاحة حاليا", loginErrorPresentation(PortalException.ServiceUnavailable.loginFailure, LoginConnectivityEvidence.OFFLINE).displayText)
         assertNull(loginErrorPresentation(null, LoginConnectivityEvidence.OFFLINE).displayText)
     }
 }

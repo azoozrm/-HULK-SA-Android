@@ -212,10 +212,14 @@ class PortalResolverTest {
     @Test
     fun resolverCategoriesFollowSemanticCodesAndPreserveReceivedResponseProvenance() {
         val cases = listOf(
-            Triple(503, """{"error":{"code":"INVALID_CODE"}}""", LoginFailureCategory.SERVICE_REJECTED),
+            Triple(503, """{"error":{"code":"INVALID_CODE"}}""", LoginFailureCategory.SERVICE_UNAVAILABLE),
+            Triple(500, """{"error":{"code":"INVALID_CODE"}}""", LoginFailureCategory.SERVICE_UNAVAILABLE),
+            Triple(402, "{}", LoginFailureCategory.SERVICE_UNAVAILABLE),
+            Triple(425, "{}", LoginFailureCategory.SERVICE_UNAVAILABLE),
+            Triple(429, "{}", LoginFailureCategory.SERVICE_UNAVAILABLE),
             Triple(404, "<html>route</html>", LoginFailureCategory.SERVICE_REJECTED),
             Triple(403, "<html>gateway</html>", LoginFailureCategory.SERVICE_REJECTED),
-            Triple(408, "timeout", LoginFailureCategory.CONNECTION_UNCERTAIN),
+            Triple(408, "timeout", LoginFailureCategory.CONNECTION_TIMEOUT),
             Triple(404, """{"error":{"code":"INVALID_CODE"}}""", LoginFailureCategory.INVALID_CODE),
             Triple(403, """{"error":{"code":"RESELLER_INACTIVE"}}""", LoginFailureCategory.DISABLED_CODE),
             Triple(422, """{"error":{"code":"INVALID_HOST"}}""", LoginFailureCategory.SERVICE_REJECTED),
@@ -228,6 +232,18 @@ class PortalResolverTest {
             assertEquals(category, failure.loginFailure.category)
             assertEquals(LoginFailureStage.RESOLVER, failure.loginFailure.stage)
         }
+    }
+
+    @Test
+    fun resolverTreatsOnlySocketTimeoutsAsConfirmedTimeouts() {
+        assertEquals(
+            LoginFailureCategory.CONNECTION_TIMEOUT,
+            PortalException.Transport(java.net.SocketTimeoutException("synthetic")).loginFailure.category,
+        )
+        assertEquals(
+            LoginFailureCategory.TRANSPORT,
+            PortalException.Transport(java.io.InterruptedIOException("synthetic")).loginFailure.category,
+        )
     }
 
     @Test

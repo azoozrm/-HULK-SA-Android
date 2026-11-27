@@ -1,13 +1,16 @@
 package sa.hulksa.player.data
 
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.CancellationException
 
 /** Login provenance contains no endpoint, credentials, provider payload or localized copy. */
 enum class LoginFailureStage { VALIDATION, RESOLVER, PROVIDER, LOCAL_PERSISTENCE }
 
 enum class LoginFailureCategory {
-    TRANSPORT, CONNECTION_UNCERTAIN, SERVICE_REJECTED, INVALID_CODE, DISABLED_CODE,
+    TRANSPORT, CONNECTION_UNCERTAIN, CONNECTION_TIMEOUT, SERVICE_UNAVAILABLE, SERVICE_REJECTED,
+    AMBIGUOUS_AUTHENTICATION, INVALID_CODE, DISABLED_CODE,
     INVALID_CREDENTIALS, EXPIRED_SUBSCRIPTION, INACTIVE_SUBSCRIPTION, MALFORMED,
     REQUIRED_ACCESS_CODE, REQUIRED_USERNAME, REQUIRED_PASSWORD, LINK_UNAVAILABLE, UNKNOWN,
 }
@@ -24,6 +27,18 @@ internal fun loginFailureFor(
 ): LoginFailure = when (error) {
     is CancellationException -> throw error
     is LoginFailureSource -> error.loginFailure
+    is SocketTimeoutException -> LoginFailure(
+        if (fallbackStage == LoginFailureStage.RESOLVER || fallbackStage == LoginFailureStage.PROVIDER) {
+            LoginFailureCategory.CONNECTION_TIMEOUT
+        } else LoginFailureCategory.UNKNOWN,
+        fallbackStage,
+    )
+    is InterruptedIOException -> LoginFailure(
+        if (fallbackStage == LoginFailureStage.RESOLVER || fallbackStage == LoginFailureStage.PROVIDER) {
+            LoginFailureCategory.TRANSPORT
+        } else LoginFailureCategory.UNKNOWN,
+        fallbackStage,
+    )
     is IOException -> LoginFailure(
         if (fallbackStage == LoginFailureStage.RESOLVER || fallbackStage == LoginFailureStage.PROVIDER) {
             LoginFailureCategory.TRANSPORT

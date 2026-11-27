@@ -77,12 +77,19 @@ class LoginFailureRepositoryIntegrationTest {
     @Test fun repositoryFailureStageCategoryCopyIconAndFocusReachLoginWithoutDestroyingOwnerData() = runBlocking {
         val errors = listOf(
             PortalException.Transport(IOException("synthetic")),
+            PortalException.Transport(java.io.InterruptedIOException("synthetic")),
+            PortalException.Transport(java.net.SocketTimeoutException("synthetic")),
             XtreamException.Network(IOException("synthetic")),
+            XtreamException.Network(java.io.InterruptedIOException("synthetic")),
+            XtreamException.Network(java.net.SocketTimeoutException("synthetic")),
             PortalException.InvalidAccessCode, PortalException.ResellerInactive,
-            PortalException.ServiceRejected(503), XtreamException.ServiceBlocked(403, "synthetic"),
+            PortalException.ServiceRejected(400), PortalException.ServiceUnavailable,
+            PortalException.ConnectionUncertain(408),
+            XtreamException.ServiceBlocked(403, "synthetic"),
+            XtreamException.AmbiguousAuthentication,
             XtreamException.InvalidCredentials, XtreamException.SubscriptionExpired,
             XtreamException.SubscriptionInactive, XtreamException.InvalidResponse,
-            XtreamException.Http(408),
+            XtreamException.Http(402), XtreamException.Http(408), XtreamException.Http(425),
         )
         for (error in errors) for (network in LoginConnectivityEvidence.entries) {
             val fixture = AutomaticRestorationFixture()
@@ -108,6 +115,9 @@ class LoginFailureRepositoryIntegrationTest {
                 LoginFailureCategory.EXPIRED_SUBSCRIPTION -> assertEquals("انتهت صلاحية اشتراكك", result.displayText)
                 LoginFailureCategory.INACTIVE_SUBSCRIPTION -> assertEquals("الاشتراك غير فعال", result.displayText)
                 LoginFailureCategory.SERVICE_REJECTED -> assertEquals("الخدمة رفضت الاتصال", result.displayText)
+                LoginFailureCategory.SERVICE_UNAVAILABLE -> assertEquals("الخدمة غير متاحة حاليا", result.displayText)
+                LoginFailureCategory.CONNECTION_TIMEOUT -> assertEquals("انتهت مهلة الاتصال بالخدمة", result.displayText)
+                LoginFailureCategory.AMBIGUOUS_AUTHENTICATION -> assertEquals("تعذر الدخول ، تحقق من بياناتك", result.displayText)
                 LoginFailureCategory.MALFORMED -> assertEquals("تعذر تسجيل الدخول", result.displayText)
                 else -> assertEquals(if (offline) "لا يوجد اتصال بالانترنت" else "تعذر الاتصال بالخدمة", result.displayText)
             }

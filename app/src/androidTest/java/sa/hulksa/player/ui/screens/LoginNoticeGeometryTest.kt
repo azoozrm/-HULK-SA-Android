@@ -75,7 +75,7 @@ class LoginNoticeGeometryTest {
         setScreen()
         composeRule.waitForIdle()
         val baseline = actionBounds()
-        for (id in listOf("OFFLINE", "REFUSED", "INVALID_CODE", "EXPIRED", "CREDENTIALS")) {
+        for (id in listOf("OFFLINE", "REFUSED", "UNAVAILABLE", "TIMEOUT", "AMBIGUOUS", "INVALID_CODE", "EXPIRED", "CREDENTIALS")) {
             composeRule.runOnIdle { error.value = id }
             composeRule.waitForIdle()
             if (id == "CREDENTIALS") composeRule.onNodeWithContentDescription("اسم المستخدم").assertIsFocused()
@@ -115,7 +115,7 @@ class LoginNoticeGeometryTest {
             composeRule.runOnIdle { viewport.value = Viewport(360, 800, false, scale); error.value = null }
             composeRule.waitForIdle()
             val baseline = absoluteActionBounds()
-            for (id in listOf("REFUSED", "EXPIRED", "UNCLASSIFIED", null)) {
+            for (id in listOf("REFUSED", "AMBIGUOUS", "UNAVAILABLE", "TIMEOUT", "EXPIRED", "UNCLASSIFIED", null)) {
                 composeRule.runOnIdle { error.value = id }
                 composeRule.waitForIdle()
                 assertTrue("absolute actions changed at font=$scale/$id", sameBounds(baseline, absoluteActionBounds()))
@@ -178,8 +178,10 @@ class LoginNoticeGeometryTest {
             Triple(XtreamException.SubscriptionExpired, "انتهت صلاحية اشتراكك", null),
             Triple(XtreamException.SubscriptionInactive, "الاشتراك غير فعال", null),
             Triple(XtreamException.InvalidResponse, "تعذر تسجيل الدخول", null),
-            Triple(XtreamException.Http(503), "الخدمة رفضت الاتصال", null),
-            Triple(XtreamException.Http(408), "تعذر الاتصال بالخدمة", null),
+            Triple(XtreamException.ServiceBlocked(403, "blocked-page"), "الخدمة رفضت الاتصال", null),
+            Triple(XtreamException.AmbiguousAuthentication, "تعذر الدخول ، تحقق من بياناتك", null),
+            Triple(XtreamException.Http(503), "الخدمة غير متاحة حاليا", null),
+            Triple(XtreamException.Http(408), "انتهت مهلة الاتصال بالخدمة", null),
         )
         for ((cause, text, field) in cases) {
             composeRule.runOnIdle { state.value = state.value.finishLoginFailure(cause) }
@@ -365,6 +367,9 @@ class LoginNoticeGeometryTest {
         val category = when (id) {
             "OFFLINE", "TRANSPORT" -> LoginFailureCategory.TRANSPORT
             "REFUSED" -> LoginFailureCategory.SERVICE_REJECTED
+            "UNAVAILABLE" -> LoginFailureCategory.SERVICE_UNAVAILABLE
+            "TIMEOUT" -> LoginFailureCategory.CONNECTION_TIMEOUT
+            "AMBIGUOUS" -> LoginFailureCategory.AMBIGUOUS_AUTHENTICATION
             "INVALID_CODE" -> LoginFailureCategory.INVALID_CODE
             "EXPIRED" -> LoginFailureCategory.EXPIRED_SUBSCRIPTION
             "CREDENTIALS" -> LoginFailureCategory.INVALID_CREDENTIALS
@@ -390,6 +395,9 @@ class LoginNoticeGeometryTest {
         val messages = linkedMapOf(
             "OFFLINE" to "لا يوجد اتصال بالانترنت",
             "REFUSED" to "الخدمة رفضت الاتصال",
+            "UNAVAILABLE" to "الخدمة غير متاحة حاليا",
+            "TIMEOUT" to "انتهت مهلة الاتصال بالخدمة",
+            "AMBIGUOUS" to "تعذر الدخول ، تحقق من بياناتك",
             "INVALID_CODE" to "الكود غير صحيح",
             "EXPIRED" to "انتهت صلاحية اشتراكك",
             "CREDENTIALS" to "بيانات الدخول غير صحيحة",

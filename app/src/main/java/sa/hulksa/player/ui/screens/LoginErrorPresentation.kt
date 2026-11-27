@@ -45,7 +45,10 @@ internal fun loginErrorPresentation(
     val text = when (failure.category) {
         LoginFailureCategory.TRANSPORT -> if (offline) LOGIN_OFFLINE_MESSAGE else "تعذر الاتصال بالخدمة"
         LoginFailureCategory.CONNECTION_UNCERTAIN -> "تعذر الاتصال بالخدمة"
+        LoginFailureCategory.CONNECTION_TIMEOUT -> "انتهت مهلة الاتصال بالخدمة"
+        LoginFailureCategory.SERVICE_UNAVAILABLE -> "الخدمة غير متاحة حاليا"
         LoginFailureCategory.SERVICE_REJECTED -> "الخدمة رفضت الاتصال"
+        LoginFailureCategory.AMBIGUOUS_AUTHENTICATION -> "تعذر الدخول ، تحقق من بياناتك"
         LoginFailureCategory.INVALID_CODE -> "الكود غير صحيح"
         LoginFailureCategory.DISABLED_CODE -> "الكود غير مفعل"
         LoginFailureCategory.INVALID_CREDENTIALS -> "بيانات الدخول غير صحيحة"
