@@ -317,6 +317,9 @@ def main() -> int:
     parser.add_argument("--serial", required=True)
     parser.add_argument("--model", default="MIBOX4")
     parser.add_argument("--expected-signer-sha256")
+    parser.add_argument("--signed-run-id")
+    parser.add_argument("--source-sha")
+    parser.add_argument("--artifact-name")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--skip-install", action="store_true")
     args = parser.parse_args()
@@ -444,6 +447,18 @@ def main() -> int:
     if crash_lines:
         raise QualificationError("Crash/ANR detected: " + "\n".join(crash_lines[-5:]))
 
+    provenance = {}
+    if args.signed_run_id:
+        if not args.signed_run_id.isdigit() or int(args.signed_run_id) <= 0:
+            raise QualificationError("Signed release run ID is invalid")
+        provenance["signedRunId"] = int(args.signed_run_id)
+    if args.source_sha:
+        if not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
+            raise QualificationError("Source SHA must be a full lowercase 40-character commit SHA")
+        provenance["sourceSha"] = args.source_sha
+    if args.artifact_name:
+        provenance["artifactName"] = args.artifact_name
+
     summary = {
         "result": "PASS",
         "device": {"model": model, "api": api, "serial": "<redacted>"},
@@ -458,6 +473,7 @@ def main() -> int:
         "playback": playback,
         "crashScan": "PASS",
         "dataPreserved": before["dataDir"] == after["dataDir"] and before["firstInstallTime"] == after["firstInstallTime"],
+        "provenance": provenance,
     }
     (args.out / "SUMMARY.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     lines = [

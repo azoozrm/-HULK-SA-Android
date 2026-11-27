@@ -12,9 +12,6 @@ on:
       full_matrix_run_id:
         required: true
         type: string
-      production_smoke_run_id:
-        required: true
-        type: string
       expected_version_code:
         required: false
         type: string
@@ -46,10 +43,6 @@ on:
         type: string
       full_matrix_run_id:
         description: Successful Compatibility V2 Full Matrix run ID for the exact target SHA
-        required: true
-        type: string
-      production_smoke_run_id:
-        description: Successful Production Authenticated Smoke run ID for the exact target SHA
         required: true
         type: string
       expected_version_code:
@@ -120,10 +113,9 @@ jobs:
           OFFICIAL_HEAD_START: ${{ steps.official-start.outputs.official_head }}
           CANONICAL_BUILD_RUN_ID: ${{ inputs.canonical_build_run_id }}
           FULL_MATRIX_RUN_ID: ${{ inputs.full_matrix_run_id }}
-          PRODUCTION_SMOKE_RUN_ID: ${{ inputs.production_smoke_run_id }}
         run: |
           set -euo pipefail
-          for run_id in "$CANONICAL_BUILD_RUN_ID" "$FULL_MATRIX_RUN_ID" "$PRODUCTION_SMOKE_RUN_ID"; do
+          for run_id in "$CANONICAL_BUILD_RUN_ID" "$FULL_MATRIX_RUN_ID"; do
             [[ "$run_id" =~ ^[1-9][0-9]*$ ]] || {
               echo "Invalid workflow run id: $run_id" >&2
               exit 1
@@ -139,10 +131,6 @@ jobs:
             > build/release-qualification-inputs/full-run.json
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${FULL_MATRIX_RUN_ID}/artifacts?per_page=100" \
             > build/release-qualification-inputs/full-artifacts.json
-          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${PRODUCTION_SMOKE_RUN_ID}" \
-            > build/release-qualification-inputs/production-run.json
-          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${PRODUCTION_SMOKE_RUN_ID}/artifacts?per_page=100" \
-            > build/release-qualification-inputs/production-artifacts.json
 
           official_head_end="$(gh api "repos/${GITHUB_REPOSITORY}/branches/${HULK_OFFICIAL_BRANCH}" --jq '.commit.sha')"
           checkout_sha="$(git rev-parse HEAD)"
@@ -158,9 +146,7 @@ jobs:
             --canonical-run build/release-qualification-inputs/canonical-run.json \
             --canonical-artifacts build/release-qualification-inputs/canonical-artifacts.json \
             --full-run build/release-qualification-inputs/full-run.json \
-            --full-artifacts build/release-qualification-inputs/full-artifacts.json \
-            --production-run build/release-qualification-inputs/production-run.json \
-            --production-artifacts build/release-qualification-inputs/production-artifacts.json
+            --full-artifacts build/release-qualification-inputs/full-artifacts.json
 
   signing-preflight:
     name: Unsigned fallback and signing fail-closed preflight
@@ -255,6 +241,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: production-signing
     timeout-minutes: 60
+    outputs:
+      apk_sha256: ${{ steps.artifact-identity.outputs.apk_sha256 }}
+      signer_sha256: ${{ steps.artifact-identity.outputs.signer_sha256 }}
     env:
       HULK_RELEASE_KEYSTORE_BASE64: ${{ secrets.HULK_RELEASE_KEYSTORE_BASE64 }}
       ORG_GRADLE_PROJECT_HULK_RELEASE_KEY_ALIAS: ${{ secrets.HULK_RELEASE_KEY_ALIAS }}
@@ -404,12 +393,28 @@ jobs:
             --require-native-libs \
             --report signed-release-artifacts/AAB-ARCHITECTURES.md
 
+      - name: Publish exact signed artifact identity
+        id: artifact-identity
+        run: |
+          set -euo pipefail
+          apk='app/build/outputs/apk/release/app-release.apk'
+          apk_sha256="$(sha256sum "$apk" | awk '{print $1}')"
+          signer_sha256="$(apksigner verify --print-certs "$apk" \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n1)"
+          [[ "$apk_sha256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$signer_sha256" =~ ^[0-9a-f]{64}$ ]]
+          echo "apk_sha256=$apk_sha256" >> "$GITHUB_OUTPUT"
+          echo "signer_sha256=$signer_sha256" >> "$GITHUB_OUTPUT"
+          {
+            echo "APK SHA-256: $apk_sha256"
+            echo "Signer certificate SHA-256: $signer_sha256"
+          } > signed-release-artifacts/EXACT-ARTIFACT-IDENTITY.txt
+
       - name: Revalidate Official HEAD and package signed release evidence
         env:
           GH_TOKEN: ${{ github.token }}
           CANONICAL_BUILD_RUN_ID: ${{ inputs.canonical_build_run_id }}
           FULL_MATRIX_RUN_ID: ${{ inputs.full_matrix_run_id }}
-          PRODUCTION_SMOKE_RUN_ID: ${{ inputs.production_smoke_run_id }}
         run: |
           set -euo pipefail
           official_head="$(gh api "repos/${GITHUB_REPOSITORY}/branches/${HULK_OFFICIAL_BRANCH}" --jq '.commit.sha')"
@@ -424,8 +429,7 @@ jobs:
             --out signed-release-artifacts/EXACT-SHA-QUALIFICATION.json \
             --source-sha "$TARGET_OFFICIAL_SHA" \
             --canonical-run-id "$CANONICAL_BUILD_RUN_ID" \
-            --full-run-id "$FULL_MATRIX_RUN_ID" \
-            --production-run-id "$PRODUCTION_SMOKE_RUN_ID"
+            --full-run-id "$FULL_MATRIX_RUN_ID"
           (
             cd signed-release-artifacts
             find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
@@ -440,9 +444,197 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  mibox4-qualification:
+    name: MIBOX4 qualification of the exact signed APK
+    needs: signed-release
+    runs-on: hulk-lab-smoke
+    environment: production-e2e
+    timeout-minutes: 45
+    env:
+      HULK_LAB_TV_SERIAL: ${{ vars.HULK_LAB_TV_SERIAL }}
+      HULK_LAB_ANDROID_SDK: ${{ vars.HULK_LAB_ANDROID_SDK }}
+      EXPECTED_SOURCE_SHA: ${{ inputs.target_official_sha }}
+      EXPECTED_APK_SHA256: ${{ needs.signed-release.outputs.apk_sha256 }}
+      EXPECTED_SIGNER_SHA256: ${{ needs.signed-release.outputs.signer_sha256 }}
+      EXPECTED_VERSION_CODE: ${{ inputs.expected_version_code || '65' }}
+      EXPECTED_VERSION_NAME: ${{ inputs.expected_version_name || '0.9.3.21' }}
+      SIGNED_RUN_ID: ${{ github.run_id }}
+      SIGNED_ARTIFACT_NAME: HULK-SA-SIGNED-RELEASE-QUALIFICATION
+
+    steps:
+      - name: Checkout exact source identity
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.target_official_sha }}
+          fetch-depth: 1
+
+      - name: Verify source identity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          echo "source_sha=$EXPECTED_SOURCE_SHA" > source-identity.txt
+
+      - name: Download the exact signed release artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ env.SIGNED_ARTIFACT_NAME }}
+          path: signed-artifact
+
+      - name: Locate and verify the exact signed APK
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find signed-artifact -type f -name '*.apk' -print)
+          test "${#apks[@]}" -eq 1 || {
+            echo "Expected exactly one APK in the signed artifact, found ${#apks[@]}" >&2
+            exit 1
+          }
+          printf '%s\n' "${apks[0]}" > signed-apk-path.txt
+          printf '%s  %s\n' "$EXPECTED_APK_SHA256" "${apks[0]}" > signed-apk.sha256
+          sha256sum -c signed-apk.sha256
+          echo "signed_apk_sha256=$EXPECTED_APK_SHA256" > signed-artifact-identity.txt
+          echo "signed_run_id=$SIGNED_RUN_ID" >> signed-artifact-identity.txt
+          echo "signed_artifact_name=$SIGNED_ARTIFACT_NAME" >> signed-artifact-identity.txt
+          echo "signer_sha256=$EXPECTED_SIGNER_SHA256" >> signed-artifact-identity.txt
+
+      - name: Use lab Android SDK
+        run: |
+          set -euo pipefail
+          [[ -n "${HULK_LAB_ANDROID_SDK:-}" ]] || { echo 'STOP: HULK_LAB_ANDROID_SDK is missing' >&2; exit 2; }
+          [[ -x "$HULK_LAB_ANDROID_SDK/platform-tools/adb" ]] || { echo 'STOP: lab adb is missing' >&2; exit 2; }
+          test -x "$HULK_LAB_ANDROID_SDK/build-tools/36.0.0/aapt2"
+          test -x "$HULK_LAB_ANDROID_SDK/build-tools/36.0.0/apksigner"
+          echo "$HULK_LAB_ANDROID_SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$HULK_LAB_ANDROID_SDK/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Run MIBOX4 production-signed release qualification
+        run: |
+          set -euo pipefail
+          [[ -n "${HULK_LAB_TV_SERIAL:-}" ]] || { echo 'STOP: HULK_LAB_TV_SERIAL is missing' >&2; exit 2; }
+          mkdir -p mibox4-evidence
+          cp source-identity.txt signed-artifact-identity.txt signed-apk.sha256 mibox4-evidence/
+          python3 tools/mibox4_release_qualification.py \
+            --apk "$(cat signed-apk-path.txt)" \
+            --expected-sha256 "$EXPECTED_APK_SHA256" \
+            --expected-version-code "$EXPECTED_VERSION_CODE" \
+            --expected-version-name "$EXPECTED_VERSION_NAME" \
+            --expected-signer-sha256 "$EXPECTED_SIGNER_SHA256" \
+            --serial "$HULK_LAB_TV_SERIAL" \
+            --model MIBOX4 \
+            --signed-run-id "$SIGNED_RUN_ID" \
+            --source-sha "$EXPECTED_SOURCE_SHA" \
+            --artifact-name "$SIGNED_ARTIFACT_NAME" \
+            --out mibox4-evidence
+
+      - name: Upload MIBOX4 qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: HULK-SA-MIBOX4-RELEASE-QUALIFICATION-${{ github.run_id }}
+          path: mibox4-evidence/
+          if-no-files-found: error
+          retention-days: 30
+
+  release-eligibility:
+    name: Final release eligibility verification
+    needs: [signed-release, mibox4-qualification]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPECTED_APK_SHA256: ${{ needs.signed-release.outputs.apk_sha256 }}
+      EXPECTED_SIGNER_SHA256: ${{ needs.signed-release.outputs.signer_sha256 }}
+      EXPECTED_VERSION_CODE: ${{ inputs.expected_version_code || '65' }}
+      EXPECTED_VERSION_NAME: ${{ inputs.expected_version_name || '0.9.3.21' }}
+      TARGET_OFFICIAL_SHA: ${{ inputs.target_official_sha }}
+
+    steps:
+      - name: Checkout exact source identity
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.target_official_sha }}
+          fetch-depth: 1
+
+      - name: Download signed release artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: HULK-SA-SIGNED-RELEASE-QUALIFICATION
+          path: final-signed-artifact
+
+      - name: Download MIBOX4 qualification evidence
+        uses: actions/download-artifact@v7
+        with:
+          name: HULK-SA-MIBOX4-RELEASE-QUALIFICATION-${{ github.run_id }}
+          path: mibox4-evidence
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android verification SDK
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+          echo "$ANDROID_SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Verify the exact signed APK identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find final-signed-artifact -type f -name '*.apk' -print)
+          test "${#apks[@]}" -eq 1 || {
+            echo "Expected exactly one APK in the signed artifact, found ${#apks[@]}" >&2
+            exit 1
+          }
+          apk="${apks[0]}"
+          printf '%s\n' "$apk" > final-apk-path.txt
+          printf '%s  %s\n' "$EXPECTED_APK_SHA256" "$apk" | sha256sum -c -
+          test "$(apkanalyzer manifest application-id "$apk")" = 'sa.hulksa.player'
+          test "$(apkanalyzer manifest version-code "$apk")" = "$EXPECTED_VERSION_CODE"
+          test "$(apkanalyzer manifest version-name "$apk")" = "$EXPECTED_VERSION_NAME"
+          mkdir -p final-evidence
+          bash tools/verify-apk-signing.sh "$apk" "$EXPECTED_SIGNER_SHA256" final-evidence/APK-SIGNING.txt
+          python3 tools/verify-android-architectures.py \
+            "$apk" \
+            --require-native-libs \
+            --report final-evidence/APK-ARCHITECTURES.md
+          official_head="$(gh api "repos/${GITHUB_REPOSITORY}/branches/${HULK_OFFICIAL_BRANCH}" --jq '.commit.sha')"
+          python3 quality/compatibility-v2/qualification_sha_gate.py verify-final \
+            --target-sha "$TARGET_OFFICIAL_SHA" \
+            --checkout-sha "$(git rev-parse HEAD)" \
+            --official-head "$official_head" \
+            --signed-run-id "$GITHUB_RUN_ID" \
+            --signed-artifact-name HULK-SA-SIGNED-RELEASE-QUALIFICATION \
+            --canonical-run-id "${{ inputs.canonical_build_run_id }}" \
+            --full-run-id "${{ inputs.full_matrix_run_id }}" \
+            --apk "$apk" \
+            --expected-apk-sha256 "$EXPECTED_APK_SHA256" \
+            --expected-version-code "$EXPECTED_VERSION_CODE" \
+            --expected-version-name "$EXPECTED_VERSION_NAME" \
+            --expected-signer-sha256 "$EXPECTED_SIGNER_SHA256" \
+            --mibox4-summary mibox4-evidence/SUMMARY.json \
+            --out final-evidence/FINAL-RELEASE-ELIGIBILITY.json
+          cp "$apk" "final-evidence/$(basename "$apk")"
+          (
+            cd final-evidence
+            find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+            test -s SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: HULK-SA-FINAL-RELEASE-ELIGIBILITY-${{ github.run_id }}
+          path: final-evidence/
+          if-no-files-found: error
+          retention-days: 30
+
   confirm-current-official-head:
     name: Confirm target is still the current Official HEAD
-    needs: signed-release
+    needs: release-eligibility
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

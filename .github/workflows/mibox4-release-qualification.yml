@@ -19,6 +19,10 @@ on:
         description: Exact signed APK SHA-256
         required: true
         type: string
+      expected_signer_sha256:
+        description: Expected production signer certificate SHA-256 (optional continuity check)
+        required: false
+        type: string
       expected_version_code:
         description: Expected Android versionCode
         required: true
@@ -47,6 +51,7 @@ jobs:
       HULK_LAB_ANDROID_SDK: ${{ vars.HULK_LAB_ANDROID_SDK }}
       EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
       EXPECTED_APK_SHA256: ${{ inputs.expected_apk_sha256 }}
+      EXPECTED_SIGNER_SHA256: ${{ inputs.expected_signer_sha256 }}
       EXPECTED_VERSION_CODE: ${{ inputs.expected_version_code }}
       EXPECTED_VERSION_NAME: ${{ inputs.expected_version_name }}
       SIGNED_RUN_ID: ${{ inputs.signed_run_id }}
@@ -109,8 +114,12 @@ jobs:
             --expected-sha256 "$EXPECTED_APK_SHA256" \
             --expected-version-code "$EXPECTED_VERSION_CODE" \
             --expected-version-name "$EXPECTED_VERSION_NAME" \
+            --expected-signer-sha256 "$EXPECTED_SIGNER_SHA256" \
             --serial "$HULK_LAB_TV_SERIAL" \
             --model MIBOX4 \
+            --signed-run-id "$SIGNED_RUN_ID" \
+            --source-sha "$EXPECTED_SOURCE_SHA" \
+            --artifact-name "$SIGNED_ARTIFACT_NAME" \
             --out mibox4-evidence
 
       - name: Upload qualification evidence
