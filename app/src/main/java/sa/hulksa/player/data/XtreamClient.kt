@@ -655,6 +655,11 @@ open class XtreamClient(
         val confirmedBlock = category == "cloudflare" || category == "blocked-page" ||
             "cloudflare" in prefix || "sorry, you have been blocked" in prefix
         if (confirmedBlock) return XtreamException.ServiceBlocked(statusCode, category)
+        // NEO returns an empty HTTP 513 for rejected authentication. A non-empty 513 remains a
+        // generic server failure and is classified as service unavailable.
+        if (statusCode == 513 && trimmed.isEmpty()) {
+            return XtreamException.AmbiguousAuthentication
+        }
         if (statusCode !in setOf(401, 403)) return XtreamException.Http(statusCode)
         if (trimmed.isEmpty()) return XtreamException.AmbiguousAuthentication
         if (trimmed.startsWith("{")) {

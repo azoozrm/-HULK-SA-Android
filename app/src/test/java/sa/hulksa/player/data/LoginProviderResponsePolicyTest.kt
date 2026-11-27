@@ -98,6 +98,14 @@ class LoginProviderResponsePolicyTest {
             failure("<html>Cloudflare: sorry, you have been blocked</html>", LoginFailureCategory.SERVICE_REJECTED, status)
         }
     }
+    @Test fun empty513IsAmbiguousButOther513BodiesKeepTheirMeaning() {
+        failure("", LoginFailureCategory.AMBIGUOUS_AUTHENTICATION, 513)
+        failure("   ", LoginFailureCategory.AMBIGUOUS_AUTHENTICATION, 513)
+        failure("""{"error":"synthetic-server-failure"}""", LoginFailureCategory.SERVICE_UNAVAILABLE, 513)
+        failure("<html>Cloudflare: sorry, you have been blocked</html>", LoginFailureCategory.SERVICE_REJECTED, 513)
+        failure("", LoginFailureCategory.SERVICE_UNAVAILABLE, 500)
+    }
+
     @Test fun onlyConfirmedSocketTimeoutsBecomeTimeoutCopy() {
         val timeout = XtreamException.Network(SocketTimeoutException("synthetic"))
         assertEquals(LoginFailureCategory.CONNECTION_TIMEOUT, loginFailureFor(timeout).category)
