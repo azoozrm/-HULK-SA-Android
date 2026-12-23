@@ -1,0 +1,12 @@
+Resource,From web subset,OS/2 weight,CMap entries,Layout tables
+alexandria_400.ttf,alexandria-arabic-wght-normal.woff2,400,269,"GSUB,GPOS,GDEF"
+alexandria_500.ttf,alexandria-arabic-wght-normal.woff2,500,269,"GSUB,GPOS,GDEF"
+alexandria_600.ttf,alexandria-arabic-wght-normal.woff2,600,269,"GSUB,GPOS,GDEF"
+alexandria_700.ttf,alexandria-arabic-wght-normal.woff2,700,269,"GSUB,GPOS,GDEF"
+alexandria_800.ttf,alexandria-arabic-wght-normal.woff2,800,269,"GSUB,GPOS,GDEF"
+aref_ruqaa_700.ttf,aref-ruqaa-arabic-700-normal.woff2,700,118,"GSUB,GPOS,GDEF"
+manrope_400.ttf,manrope-latin-wght-normal.woff2,400,218,"GSUB,GPOS"
+manrope_500.ttf,manrope-latin-wght-normal.woff2,500,218,"GSUB,GPOS"
+manrope_600.ttf,manrope-latin-wght-normal.woff2,600,218,"GSUB,GPOS"
+manrope_700.ttf,manrope-latin-wght-normal.woff2,700,218,"GSUB,GPOS"
+manrope_800.ttf,manrope-latin-wght-normal.woff2,800,218,"GSUB,GPOS"

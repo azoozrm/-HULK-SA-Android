@@ -47,6 +47,8 @@ import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
 import sa.hulksa.player.ui.adaptive.HulkWindowWidthClass
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import sa.hulksa.player.ui.adaptive.v6CatalogGridColumnCount
 import sa.hulksa.player.ui.adaptive.tvPremiumWindowPolicy
 import sa.hulksa.player.ui.components.LiveChannelHomeCard
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
@@ -309,6 +311,7 @@ internal fun TvCatalogGrid(
     onMoveToCategories: (() -> Boolean)? = null,
     memoryRowKey: String = "",
     onFavoritesRemovalStarted: () -> Unit = {},
+    v6PaneConstrained: Boolean = false,
 ) {
     require(
         destination == MainDestination.MOVIES ||
@@ -476,7 +479,19 @@ internal fun TvCatalogGrid(
         val availableGridWidth = (
             maxWidth - horizontalContentPadding - focusSafeEndPadding
         ).coerceAtLeast(minCellWidth)
+        val v6Metrics = LocalV6AdaptiveMetrics.current
+        val v6Catalog = destination == MainDestination.MOVIES || destination == MainDestination.SERIES
+        val v6ColumnCount = if (v6Catalog) {
+            v6CatalogGridColumnCount(
+                paneWidthDp = maxWidth.value,
+                paneHeightDp = maxHeight.value,
+                fontScale = v6Metrics.fontScale,
+                isTelevision = isTelevision,
+                bookOrUnusualPane = v6PaneConstrained,
+            )
+        } else 0
         val columnCount = when {
+            v6Catalog -> v6ColumnCount
             !isTelevision -> {
                 // Compact phone Favorites: two accepted card columns when both fit, otherwise
                 // one. Tablets/foldables and landscape windows use the accepted catalog sizing.
@@ -704,6 +719,7 @@ internal fun TvCatalogGrid(
                             with(density) { heightPx.toDp() }
                         },
                         onFooterHeightMeasured = { boxedFooterHeightPx = it },
+                        v6Style = destination == MainDestination.SERIES,
                     )
                 } else {
                     MoviesCatalogBoxedCard(
@@ -717,6 +733,7 @@ internal fun TvCatalogGrid(
                             with(density) { heightPx.toDp() }
                         },
                         onFooterHeightMeasured = { boxedFooterHeightPx = it },
+                        v6Style = destination == MainDestination.MOVIES,
                     )
                 }
             }

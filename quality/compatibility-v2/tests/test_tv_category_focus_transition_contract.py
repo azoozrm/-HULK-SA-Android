@@ -29,7 +29,8 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertIn("if (categoryChanged) {", poster)
         self.assertIn('navigationMemory.save(destination, itemKey = "", itemIndex = 0)', poster)
         self.assertIn("onSelectCategory(categoryId)", poster)
-        self.assertIn("CatalogCategoryBar(", poster)
+        # Horizon Gold V6 replaces the horizontal strip with the vertical V6CategoryPane.
+        self.assertIn("V6CategoryPane(", poster)
         self.assertIn("selectCategoryAndEnterContent", poster)
         self.assertLess(
             poster.index("if (categoryChanged) {"),
@@ -195,7 +196,7 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertIn("context.adoptMovieCommittedCategoryOrderOnce()", poster)
         self.assertIn("context.saveMovieCommittedCategoryOrderIds(managerScope, ids)", poster)
         self.assertIn("liveStyle = true", poster)
-        self.assertIn("CatalogCategoryBar(", poster)
+        self.assertIn("V6CategoryPane(", poster)
         self.assertIn("rememberLiveCategoryStripMetrics()", movies)
         self.assertIn("textSizeSp = itemMetrics.textSizeSp", movies)
         self.assertIn("trailingIcon = Icons.Rounded.Favorite", movies)
@@ -216,7 +217,7 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         # Movies, Series and Live have no instruction text below the strip; ordering guidance
         # lives only inside the shared Category Management surface.
         self.assertNotIn("CatalogInteractionHints", poster)
-        self.assertIn("CatalogCategoryBar(", poster)
+        self.assertIn("V6CategoryPane(", poster)
         self.assertNotIn("favoritesTarget", poster)
         self.assertNotIn("showCategoryOrdering", poster)
         self.assertNotIn("CatalogInteractionHints", live)

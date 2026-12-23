@@ -7,6 +7,15 @@ import android.os.StatFs
 import android.util.Log
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.Image
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.absoluteOffset
+import sa.hulksa.player.ui.adaptive.V6HeaderUtilityPolicy
+import sa.hulksa.player.ui.adaptive.V6CategoryPaneMode
+import sa.hulksa.player.ui.adaptive.V6ScreenPaneMode
+import sa.hulksa.player.ui.adaptive.v6CatalogGridColumnCount
+import sa.hulksa.player.ui.adaptive.v6CategoryPaneMode
+import sa.hulksa.player.ui.adaptive.v6ContentGridColumns
+import sa.hulksa.player.ui.adaptive.v6LocalPanePlan
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,6 +91,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
@@ -246,6 +256,11 @@ import sa.hulksa.player.ui.mobileInlineTopActionsFitSingleRow
 import sa.hulksa.player.ui.stableMobileNavigationReservedHeight
 import sa.hulksa.player.ui.adaptive.HulkNavigationType
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import sa.hulksa.player.ui.adaptive.v6HeaderUtilityPolicy
+import sa.hulksa.player.ui.adaptive.v6EditorialWidthCapDp
+import sa.hulksa.player.ui.adaptive.v6GridColumnCount
+import sa.hulksa.player.ui.adaptive.v6WindowBucket
 import sa.hulksa.player.ui.components.BrandLogo
 import sa.hulksa.player.ui.components.BrandBadge
 import sa.hulksa.player.ui.components.TvFittedBrandMark
@@ -262,11 +277,19 @@ import sa.hulksa.player.ui.components.BoxedHistoryCard
 import sa.hulksa.player.ui.components.seriesHistoryIdentityText
 import sa.hulksa.player.ui.components.historyPrimaryTitle
 import sa.hulksa.player.ui.components.FocusButton
+import sa.hulksa.player.ui.components.V6CategoryRow
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.components.v6FocusEdgeWidthDp
+import sa.hulksa.player.ui.components.v6FocusFillColor
 import sa.hulksa.player.ui.components.goldFocusEdge
 import sa.hulksa.player.ui.components.HulkTextField
 import sa.hulksa.player.ui.components.LiveChannelHomeCard
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6UseDisplayFaceForTitle
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1218,6 +1241,9 @@ internal fun MainShellScreen(
     val colors = LocalHulkColors.current
     val context = LocalContext.current
     val adaptiveUi = LocalAdaptiveUi.current
+    val v6Metrics = sa.hulksa.player.ui.adaptive.rememberV6AdaptiveMetrics(
+        isTelevisionDevice = adaptiveUi.isTelevision,
+    )
     val requestProfileSwitch = sa.hulksa.player.ui.LocalProfileSwitchRequester.current
     val useNavigationRail = adaptiveUi.navigationType == HulkNavigationType.RAIL
     val tvContentFocusRequesters = remember {
@@ -1413,6 +1439,7 @@ internal fun MainShellScreen(
             pendingTvContentFocusHandoff = null
         }
     }
+    CompositionLocalProvider(LocalV6AdaptiveMetrics provides v6Metrics) {
     TvRemovalInputBoundary(
         enabled = isTv,
         homeGuard = homeRemovalInputGuard,
@@ -1422,21 +1449,22 @@ internal fun MainShellScreen(
         Box(Modifier.fillMaxSize().background(colors.background)) {
         if (useNavigationRail) {
             Row(Modifier.fillMaxSize()) {
-                CinematicNavigationRail(
-                    entries = navigationEntries,
-                    selected = state.destination,
-                    onSelect = selectTvDestination,
-                    onSwitchProfile = requestProfileSwitch,
-                    onReturnToContent = restoreTvContentFocus,
-                    destinationFocusRequesters = tvRailFocusRequesters,
-                    onRailFocused = { tvRailFocusRevision += 1L },
-                )
-                Box(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .focusRequester(currentTvContentFocusRequester)
-                        .focusRestorer()
-                        .focusGroup(),
-                ) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    HorizonV6ShellHeader(
+                        selected = state.destination,
+                        downloadsEnabled = downloadsEnabled,
+                        onSelect = selectTvDestination,
+                        onSwitchProfile = requestProfileSwitch,
+                        onOpenNotifications = onOpenNotifications,
+                        destinationFocusRequesters = tvRailFocusRequesters,
+                        onHeaderFocused = { tvRailFocusRevision += 1L },
+                    )
+                    Box(
+                        Modifier.weight(1f).fillMaxWidth()
+                            .focusRequester(currentTvContentFocusRequester)
+                            .focusRestorer()
+                            .focusGroup(),
+                    ) {
                     DestinationContent(
                         state = state,
                         isTv = isTv,
@@ -1485,6 +1513,7 @@ internal fun MainShellScreen(
                         downloadsExitFocusRequester = tvRailFocusRequesters[MainDestination.DOWNLOADS],
                         tvSettingsEntryFocusRequester = tvSettingsEntryFocusRequester,
                     )
+                    }
                 }
             }
         } else {
@@ -1568,6 +1597,7 @@ internal fun MainShellScreen(
             }
         }
         }
+    }
     }
 }
 
@@ -2236,6 +2266,29 @@ private fun CinemaHomeScreen(
         presentationTransitionPending ||
         ContentType.MOVIE in state.loadingTypes ||
         ContentType.SERIES in state.loadingTypes
+    val homeV6Metrics = LocalV6AdaptiveMetrics.current
+    val homeDensity = LocalDensity.current
+    var homeRootBoundsInWindow by remember { mutableStateOf(Rect.Zero) }
+    val homePanePlan = v6LocalPanePlan(
+        paneBoundsPx = homeV6Metrics.paneBoundsPx,
+        rootBoundsPx = homeRootBoundsInWindow,
+        density = homeDensity.density,
+        posture = homeV6Metrics.posture,
+        hasSeparatingFeature = homeV6Metrics.hasSeparatingFeature,
+        fallbackWidthDp = homeV6Metrics.usableWidthDp,
+        fallbackHeightDp = homeV6Metrics.usableHeightDp,
+        minPrimaryWidthDp = 240f,
+        minSecondaryWidthDp = 220f,
+    )
+    val homeBookSplit = homePanePlan.mode == V6ScreenPaneMode.BOOK_SPLIT
+    val homeTabletopStack = homePanePlan.mode == V6ScreenPaneMode.TABLETOP_STACK
+    val homeSingleLargestPane = homePanePlan.mode == V6ScreenPaneMode.SINGLE_LARGEST
+    val homePaneConstrained = homeBookSplit || homeTabletopStack || homeSingleLargestPane
+    // P04 Horizon Gold: TV/wide Home pairs the right feature with the left Continue Watching lane
+    // at 2.27:1 when real history exists; compact/tall windows keep the stacked flow. Real Book
+    // and Tabletop panes supersede that split with actual safe pane bounds.
+    val v6TopSplit = !homePaneConstrained &&
+        (isTv || homeAdaptiveUi.screenWidthDp >= 840) && continueWatching.isNotEmpty()
     // One Home entry/return intent for this composition. It is armed only from the remembered
     // position, never from catalog/model publication or hero rotation.
     val remembered = navigationMemory.position(MainDestination.HOME)
@@ -2277,6 +2330,9 @@ private fun CinemaHomeScreen(
             onRefresh = onRefresh,
             onActionFocused = homeRestoreOwner::onHeaderFocused,
             notificationBellModifier = homeNotificationBellModifier,
+            onOpenDownloads = { onSelectDestination(MainDestination.DOWNLOADS) },
+            onOpenSettings = { onSelectDestination(MainDestination.SETTINGS) },
+            downloadsEnabled = state.operations.features.downloadsEnabled,
         )
     }
     // Truthful Home error classification reuses the accepted Movies connectivity owner: only a
@@ -2325,7 +2381,9 @@ private fun CinemaHomeScreen(
         hasMessages = hasHomeMessages,
         hasNotice = homeNoticeCopy != null,
         hasContentManageAction = showContentManageAction,
-        contentKeys = visibleHomeSectionRows.map(HomeSectionRow::key),
+        contentKeys = visibleHomeSectionRows
+            .map(HomeSectionRow::key)
+            .let { keys -> if (v6TopSplit) keys.filterNot { it == "continue" } else keys },
     )
     val messageRow = rowIndexByKey["home-messages"] ?: -1
     val initialRow = rowIndexByKey[remembered.rowKey] ?: 0
@@ -2411,18 +2469,19 @@ private fun CinemaHomeScreen(
                 currentRailFocusRevision = currentRailFocusRevision,
             )
 
-        val row = rowIndexByKey[remembered.rowKey]
+        val restoreLazyKey = if (v6TopSplit && remembered.rowKey == "continue") "hero" else remembered.rowKey
+        val row = rowIndexByKey[restoreLazyKey]
         if (row != null && row >= 0) {
             if (restoreNoLongerOwned()) {
                 homeReturnRestoreHandled = true
                 homeRestoreOwner.onRestored()
                 return@LaunchedEffect
             }
-            if (listState.layoutInfo.visibleItemsInfo.none { it.key == remembered.rowKey }) {
+            if (listState.layoutInfo.visibleItemsInfo.none { it.key == restoreLazyKey }) {
                 listState.scrollToItem(row)
             }
             snapshotFlow {
-                listState.layoutInfo.visibleItemsInfo.any { it.key == remembered.rowKey }
+                listState.layoutInfo.visibleItemsInfo.any { it.key == restoreLazyKey }
             }.first { it }
             if (restoreNoLongerOwned()) {
                 homeReturnRestoreHandled = true
@@ -2463,14 +2522,8 @@ private fun CinemaHomeScreen(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().saveFocusedChildOnExit(homeColumnSaveFocusRequester),
-        contentPadding = PaddingValues(bottom = if (isTv) 32.dp else 48.dp),
-        verticalArrangement = Arrangement.spacedBy(if (isTv) 24.dp else 17.dp),
-    ) {
-        item(key = "hero") {
-            Box(Modifier.fillMaxWidth()) {
+    val homeHeroContent: @Composable (Dp?) -> Unit = { heightOverride ->
+        Box(Modifier.fillMaxWidth()) {
                 if (featured != null) {
                     LaunchedEffect(homeModelIsCurrent, remembered.rowKey) {
                         if (!homeModelIsCurrent || remembered.rowKey != "hero") return@LaunchedEffect
@@ -2504,6 +2557,7 @@ private fun CinemaHomeScreen(
                         topActions = homeTopActions,
                         notificationBellModifier = homeNotificationBellModifier,
                         watchModifier = Modifier.focusRequester(homeHeroFocusRequester),
+                        heightOverride = heightOverride,
                         onHeaderFocused = homeRestoreOwner::onHeaderFocused,
                         onFocused = {
                             navigationMemory.save(
@@ -2544,6 +2598,62 @@ private fun CinemaHomeScreen(
                         restoreRequester = homeHeroFocusRequester,
                     )
                 }
+        }
+    }
+    val continueSection: @Composable (Int) -> Unit = { continueRowIndex ->
+        HomeContinueWatchingSection(
+            title = "متابعة المشاهدة",
+            rowKey = "continue",
+            rowIndex = continueRowIndex,
+            entries = continueWatching,
+            isTv = isTv,
+            navigationMemory = navigationMemory,
+            onOpen = onOpenHistory,
+            homeModelIsCurrent = homeModelIsCurrent,
+            railFocusRevision = railFocusRevision,
+            homeReturnRailBaseline = homeReturnRailBaseline,
+            homeRestoreOwner = homeRestoreOwner,
+            removalController = removalController,
+            onRemoteRemovalStarted = { homeRemovalInputGuard?.begin() },
+        )
+    }
+    val homeFeed: @Composable (Boolean, Modifier) -> Unit = { hideHero, feedModifier ->
+    LazyColumn(
+        state = listState,
+        modifier = feedModifier.saveFocusedChildOnExit(homeColumnSaveFocusRequester),
+        contentPadding = PaddingValues(bottom = if (isTv) 32.dp else 48.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isTv) 24.dp else 17.dp),
+    ) {
+        item(key = "hero") {
+            if (hideHero) {
+                // Book split: feature lives in the physical right pane; keep lazy row keys/indices stable.
+                Spacer(Modifier.height(0.dp))
+            } else if (v6TopSplit) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val v6Metrics = LocalV6AdaptiveMetrics.current
+                    val gap = (v6Metrics.unitDp * 2.35f).dp
+                    val usable = (maxWidth - gap).coerceAtLeast(1.dp)
+                    val featureWidth = usable * (2.27f / 3.27f)
+                    val laneWidth = usable - featureWidth
+                    val minHero = (v6Metrics.unitDp * when {
+                        v6Metrics.fontScale >= 1.5f -> 29f
+                        v6Metrics.fontScale >= 1.25f -> 28f
+                        else -> 25f
+                    }).dp
+                    val featureHeight = maxOf(featureWidth / 2.12f, minHero)
+                    val continueIndex = 0
+                    Row(Modifier.fillMaxWidth()) {
+                        Box(Modifier.width(featureWidth).heightIn(min = featureHeight)) {
+                            homeHeroContent(featureHeight)
+                        }
+                        Spacer(Modifier.width(gap))
+                        Box(Modifier.width(laneWidth)) {
+                            continueSection(continueIndex)
+                        }
+                    }
+                }
+            } else {
+                homeHeroContent(null)
             }
         }
         if (hasHomeMessages) {
@@ -2609,6 +2719,7 @@ private fun CinemaHomeScreen(
             }
         }
         visibleHomeSectionRows.forEach { row ->
+            if (v6TopSplit && row.key == "continue") return@forEach
             val index = rowIndexByKey.getValue(row.key)
             item(key = row.key) {
                 HomeSectionPadding(isTv) {
@@ -2706,6 +2817,70 @@ private fun CinemaHomeScreen(
                     }
                 }
             }
+        }
+    }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(LocalHulkV6Colors.current.canvas)
+            .onGloballyPositioned { coordinates ->
+                val bounds = coordinates.boundsInWindow()
+                if (bounds != homeRootBoundsInWindow) homeRootBoundsInWindow = bounds
+            },
+    ) {
+        when {
+            homeBookSplit -> {
+                val right = homePanePlan.primary
+                val left = homePanePlan.secondary ?: homePanePlan.primary
+                Box(
+                    Modifier
+                        .absoluteOffset(right.leftDp.dp, right.topDp.dp)
+                        .size(right.widthDp.dp, right.heightDp.dp),
+                ) {
+                    homeHeroContent(right.heightDp.dp)
+                }
+                Box(
+                    Modifier
+                        .absoluteOffset(left.leftDp.dp, left.topDp.dp)
+                        .size(left.widthDp.dp, left.heightDp.dp),
+                ) {
+                    homeFeed(true, Modifier.fillMaxSize())
+                }
+            }
+            homeTabletopStack -> {
+                val lower = homePanePlan.primary
+                homePanePlan.secondary?.let { upper ->
+                    Box(
+                        Modifier
+                            .absoluteOffset(upper.leftDp.dp, upper.topDp.dp)
+                            .size(upper.widthDp.dp, upper.heightDp.dp),
+                    ) {
+                        V6PaneContextSurface(
+                            title = featured?.name ?: "الرئيسية",
+                            isTv = isTv,
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .absoluteOffset(lower.leftDp.dp, lower.topDp.dp)
+                        .size(lower.widthDp.dp, lower.heightDp.dp),
+                ) {
+                    homeFeed(false, Modifier.fillMaxSize())
+                }
+            }
+            homeSingleLargestPane -> {
+                val pane = homePanePlan.primary
+                Box(
+                    Modifier
+                        .absoluteOffset(pane.leftDp.dp, pane.topDp.dp)
+                        .size(pane.widthDp.dp, pane.heightDp.dp),
+                ) {
+                    homeFeed(false, Modifier.fillMaxSize())
+                }
+            }
+            else -> homeFeed(false, Modifier.fillMaxSize())
         }
     }
     fun applyHomeSectionCustomization(updated: HomeSectionCustomization) {
@@ -2955,19 +3130,28 @@ private fun HomeMessageCard(
     onFocused: () -> Unit = {},
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val fonts = LocalHulkV6Fonts.current
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(if (isTv) 18.dp else 15.dp)
+    val shape = RoundedCornerShape((v6Metrics.unitDp * 1.25f).coerceIn(12f, 20f).dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = if (isTv) 88.dp else 76.dp)
             .clip(shape)
             .background(
-                if (focused) colors.gold.copy(alpha = .16f) else Color(0xFF13140F),
+                if (focused) v6.raised else v6.toast,
+            )
+            .v6FocusEdge(
+                shape = shape,
+                visible = focused,
+                unitDp = v6Metrics.unitDp,
+                isTelevision = LocalAdaptiveUi.current.isTelevision,
             )
             .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) colors.goldBright else colors.gold.copy(alpha = .30f),
+                width = if (focused) 0.dp else 1.dp,
+                color = if (focused) Color.Transparent else v6.rule,
                 shape = shape,
             )
             .onFocusChanged { focusState ->
@@ -2988,8 +3172,9 @@ private fun HomeMessageCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = data.title,
-                    color = colors.text,
+                    text = v6BidiIsolate(data.title),
+                    color = v6.label,
+                    fontFamily = fonts?.alexandria,
                     fontSize = if (isTv) 18.sp else 16.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
@@ -3005,8 +3190,9 @@ private fun HomeMessageCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = data.body,
-                color = colors.textMuted,
+                text = v6BidiIsolate(data.body),
+                color = v6.secondary,
+                fontFamily = fonts?.alexandria,
                 fontSize = if (isTv) 13.sp else 12.sp,
                 lineHeight = if (isTv) 18.sp else 17.sp,
                 maxLines = 2,
@@ -3014,14 +3200,16 @@ private fun HomeMessageCard(
             )
         }
         Text(
-            text = data.cta,
-            color = colors.goldBright,
+            text = v6BidiIsolate(data.cta),
+            color = v6.action,
+            fontFamily = fonts?.alexandria,
             fontSize = if (isTv) 12.sp else 11.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             modifier = Modifier
                 .clip(RoundedCornerShape(99.dp))
-                .background(colors.gold.copy(alpha = .12f))
+                .background(v6.tint)
                 .padding(horizontal = 11.dp, vertical = 7.dp),
         )
     }
@@ -3318,10 +3506,14 @@ private fun HomeSectionHeadingText(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val fonts = LocalHulkV6Fonts.current
     Text(
-        text = text,
-        color = colors.text,
+        text = v6BidiIsolate(text),
+        color = v6.text,
+        fontFamily = fonts?.alexandria,
         fontSize = if (isTv) 20.sp else 17.sp,
+        lineHeight = if (isTv) 27.sp else 23.sp,
         fontWeight = FontWeight.Bold,
         modifier = modifier.absolutePadding(right = homeSectionHeadingRightInsetDp(isTv)),
     )
@@ -3356,9 +3548,11 @@ internal fun homeSectionRowIndices(
 @Composable
 private fun CinemaHeroTitle(modifier: Modifier = Modifier) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val fonts = LocalHulkV6Fonts.current
     Column(modifier) {
-        Text("الرئيسية", color = colors.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("توصيات ومحتوى جديد", color = colors.textMuted, fontSize = 11.sp)
+        Text("الرئيسية", color = v6.text, fontFamily = fonts?.alexandria, fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+        Text("توصيات ومحتوى جديد", color = v6.secondary, fontFamily = fonts?.alexandria, fontSize = 11.sp, lineHeight = 15.sp)
     }
 }
 
@@ -3393,10 +3587,12 @@ private fun CinemaHero(
     topActions: @Composable () -> Unit,
     notificationBellModifier: Modifier = Modifier,
     watchModifier: Modifier = Modifier,
+    heightOverride: Dp? = null,
     onHeaderFocused: () -> Unit = {},
     onFocused: () -> Unit = {},
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val adaptiveUi = LocalAdaptiveUi.current
@@ -3463,7 +3659,7 @@ private fun CinemaHero(
         isPortraitPhone -> (configuration.screenHeightDp * .58f).coerceIn(420f, 520f).dp
         else -> 288.dp
     }
-    val heroHeight = effectiveHeroHeightDp(
+    val heroHeight = heightOverride ?: effectiveHeroHeightDp(
         policyHeightDp = heroPolicyHeightDp,
         headerMinHeightDp = heroHeaderMinHeightDp,
         actionsHeightDp = heroActionsHeightDp,
@@ -3501,7 +3697,7 @@ private fun CinemaHero(
         modifier = Modifier
             .fillMaxWidth()
             .height(heroHeight)
-            .background(Color(0xFF0A0B08))
+            .background(v6.underlay)
             .onPlaced {
                 if (!heroPlacementLogged[0]) {
                     heroPlacementLogged[0] = true
@@ -4013,8 +4209,8 @@ private fun HeroCopy(
 
         val titlePlaceable = subcompose("hero-title") {
             Text(
-                text = title,
-                color = Color.White,
+                text = v6BidiIsolate(title),
+                color = LocalHulkV6Colors.current.text,
                 style = titleStyle,
                 maxLines = HOME_HERO_TITLE_MAX_LINES,
                 overflow = TextOverflow.Ellipsis,
@@ -4334,7 +4530,7 @@ private fun HomeHeroActions(
                     minWidthDp = with(density) { favoriteRequiredPx.toDp() },
                     onClick = onToggleFavorite,
                     onFocused = onFocused,
-                    trailingIconTint = colors.gold,
+                    trailingIconTint = LocalHulkV6Colors.current.action,
                     modifier = Modifier.fillMaxHeight(),
                 )
             }
@@ -4357,7 +4553,7 @@ private fun HomeHeroActions(
                     minWidthDp = 0.dp,
                     onClick = onToggleFavorite,
                     onFocused = onFocused,
-                    trailingIconTint = colors.gold,
+                    trailingIconTint = LocalHulkV6Colors.current.action,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -4382,6 +4578,7 @@ private fun HomeHeroPrimaryAction(
         trailingIcon = Icons.Rounded.PlayArrow,
         textMaxLines = 1,
         onFocused = onFocused,
+        v6Style = true,
     )
 }
 
@@ -4408,6 +4605,7 @@ private fun HomeHeroFavoriteAction(
         trailingIconTint = trailingIconTint,
         textMaxLines = 1,
         onFocused = onFocused,
+        v6Style = true,
     )
 }
 
@@ -4526,6 +4724,7 @@ private fun HomePlaceholder(
     notificationBellModifier: Modifier = Modifier,
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
     val adaptiveUi = LocalAdaptiveUi.current
     // Same compact boundary as the bottom navigation: TV and expanded/rail keep the original bell.
     val compactHeaderActions = !isTv && adaptiveUi.navigationType != HulkNavigationType.RAIL
@@ -4533,7 +4732,7 @@ private fun HomePlaceholder(
         Modifier
             .fillMaxWidth()
             .height(if (isTv) 360.dp else 270.dp)
-            .background(colors.surface),
+            .background(v6.underlay),
         contentAlignment = Alignment.Center,
     ) {
         if (compactHeaderActions) {
@@ -4597,9 +4796,9 @@ private fun HomePlaceholder(
             HomePlaceholderMode.LOADING -> LoadingRing(label = "نجهز احدث الاضافات…")
 
             HomePlaceholderMode.EMPTY -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("سيظهر احدث المحتوى هنا", color = colors.textMuted)
+                Text("سيظهر احدث المحتوى هنا", color = v6.secondary)
                 Spacer(Modifier.height(12.dp))
-                FocusButton("تحديث", onRefresh, modifier = refreshModifier, compact = true)
+                FocusButton("تحديث", onRefresh, modifier = refreshModifier, compact = true, v6Style = true)
             }
         }
     }
@@ -4788,6 +4987,7 @@ private fun HomeBoxedSection(
                         modifier = itemModifier.width(boxedCardWidth),
                         onLongClick = { onToggleFavorite(item) },
                         onFocused = saveFocus,
+                        v6Style = true,
                     )
 
                     ContentType.SERIES -> {
@@ -4803,6 +5003,7 @@ private fun HomeBoxedSection(
                             onFocused = saveFocus,
                             footerMetadata = metadata,
                             artworkBadge = itemBadge?.invoke(item),
+                            v6Style = true,
                         )
                     }
 
@@ -4988,6 +5189,7 @@ private fun HomeContinueWatchingSection(
                             )
                         }
                     },
+                    v6Style = true,
                 )
             }
         }
@@ -5317,90 +5519,54 @@ internal fun PosterCatalogScreen(
             screenHeightDp = adaptiveUi.screenHeightDp,
         )
     }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .then(
-                if (isTv) {
-                    Modifier
-                } else {
-                    Modifier.padding(horizontal = MOBILE_SECTION_HORIZONTAL_PADDING)
-                },
-            ),
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    if (isTv) {
-                        Modifier.padding(
-                            start = TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP.dp,
-                            top = tvSafeInsets.verticalDp.dp,
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-            CatalogHeader(
-                title = title,
-                resultCount = resultCount,
-                query = state.searchQuery,
-                onSearch = onSearch,
-                onRefresh = onRefresh,
-                isTv = isTv,
-                onMoveToCategories = categoryFocusRestoreController::requestFromSource,
-                countUnit = catalogCountUnit(type),
-                onManageCategories = if (categoryManagement) {
-                    {
-                        managerScope = if (seriesCategoryManagement) {
-                            context.seriesCategoryStateScope()
-                        } else {
-                            context.movieCategoryStateScope()
-                        }
-                        restoreManagerEntryFocus = true
-                        showCategoryManager = true
-                    }
-                } else {
-                    null
-                },
-                manageCategoriesRequester = manageCategoriesRequester.takeIf { categoryManagement },
-                searchIcon = Icons.Rounded.Search.takeIf { categoryManagement },
-                toolbarIconTint = colors.gold.takeIf { categoryManagement },
-                refreshRequester = refreshRequester.takeIf { categoryManagement },
-                downOverrideRequester = noticeRetryRequester.takeIf { moviesError && resultCount > 0 },
-            )
-            if (moviesError && resultCount > 0) {
-                Spacer(Modifier.height(10.dp))
-                MoviesErrorNotice(
-                    title = moviesErrorCopy.title,
-                    body = moviesErrorCopy.body,
-                    onRetry = onRefresh,
-                    isTv = isTv,
-                    networkFailure = moviesOfflineError,
-                    showRetry = state.catalogFailures[type]?.retryable ?: state.errorRetryable,
-                    retryRequester = noticeRetryRequester,
-                    onRetryFocusChanged = { noticeRetryFocused = it },
-                    onRetryUp = { runCatching { refreshRequester.requestFocus() }.getOrDefault(false) },
-                    onRetryDown = { categoryFocusRestoreController.requestFromSource() },
-                )
-            }
-            Spacer(Modifier.height(11.dp))
-            CatalogCategoryBar(
-                serverCategories = visibleServerCategories,
-                selectedId = state.selectedCategoryId,
-                onSelect = selectCategoryAndEnterContent,
-                isTv = isTv,
-                focusRestoreController = categoryFocusRestoreController,
-                initialAllFocusRequester = initialAllFocusRequester,
-                initialAllFocusPending = initialAllFocusPending,
-                noticeRetryRequester = noticeRetryRequester.takeIf { moviesError && resultCount > 0 },
-            )
-            Spacer(Modifier.height(9.dp))
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (model == null && moviesOfflineEmpty) {
+    val useV6Catalog = true
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val v6Fonts = LocalHulkV6Fonts.current
+    val density = LocalDensity.current
+    var catalogRootBoundsInWindow by remember { mutableStateOf(Rect.Zero) }
+    val panePlan = v6LocalPanePlan(
+        paneBoundsPx = v6Metrics.paneBoundsPx,
+        rootBoundsPx = catalogRootBoundsInWindow,
+        density = density.density,
+        posture = v6Metrics.posture,
+        hasSeparatingFeature = v6Metrics.hasSeparatingFeature,
+        fallbackWidthDp = v6Metrics.usableWidthDp,
+        fallbackHeightDp = v6Metrics.usableHeightDp,
+    )
+    val bookSplit = panePlan.mode == V6ScreenPaneMode.BOOK_SPLIT
+    val tabletopStack = panePlan.mode == V6ScreenPaneMode.TABLETOP_STACK
+    val singleLargestPane = panePlan.mode == V6ScreenPaneMode.SINGLE_LARGEST
+    val paneConstrainedLayout = bookSplit || tabletopStack || singleLargestPane
+    val categoryPaneMode = if (tabletopStack) {
+        V6CategoryPaneMode.DRAWER
+    } else {
+        v6CategoryPaneMode(
+            widthDp = v6Metrics.usableWidthDp,
+            heightDp = v6Metrics.usableHeightDp,
+            fontScale = v6Metrics.fontScale,
+            isTelevision = isTv,
+            hasBookSplit = bookSplit,
+        )
+    }
+    val persistentCategoryPane = bookSplit ||
+        (!tabletopStack && !singleLargestPane && categoryPaneMode == V6CategoryPaneMode.PERSISTENT)
+    var compactCategoryDrawerOpen by remember(destination) { mutableStateOf(false) }
+    val categoriesTriggerRequester = remember { FocusRequester() }
+    val categoryPaneWidth = (v6Metrics.unitDp * (if (isTv) 17f else 15f))
+        .coerceIn(150f, 230f)
+        .dp
+    LaunchedEffect(persistentCategoryPane) {
+        if (persistentCategoryPane) compactCategoryDrawerOpen = false
+    }
+    BackHandler(enabled = compactCategoryDrawerOpen) {
+        compactCategoryDrawerOpen = false
+        runCatching { categoriesTriggerRequester.requestFocus() }
+    }
+    val headerIsTv = isTv && !paneConstrainedLayout
+    val catalogContent: @Composable (Boolean) -> Unit = { paneConstrained ->
+        Box(Modifier.fillMaxSize()) {
+                    if (model == null && moviesOfflineEmpty) {
                 MoviesOfflineEmptyState(
                     onRetry = onRefresh,
                     modifier = Modifier.align(Alignment.Center),
@@ -5480,6 +5646,7 @@ internal fun PosterCatalogScreen(
                         armedCategoryContentFocusRequestId == request.requestId
                     } ?: state.searchQuery.isBlank(),
                     onMoveToCategories = categoryFocusRestoreController::requestFromSource,
+                    v6PaneConstrained = paneConstrained,
                 )
             } else {
                 ContentGrid(
@@ -5487,7 +5654,203 @@ internal fun PosterCatalogScreen(
                     restoreFocusedCard = state.searchQuery.isBlank(),
                     preparedContentKeys = model.contentKeys,
                     preparedContentKeyIndex = model.contentKeyIndex,
+                    v6PaneConstrained = paneConstrained,
                 )
+            }
+        }
+    }
+    val headerBlock: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth()) {
+            V6CatalogHeader(
+                title = title,
+                resultCount = resultCount,
+                query = state.searchQuery,
+                onSearch = onSearch,
+                onRefresh = onRefresh,
+                isTv = headerIsTv,
+                onManageCategories = if (categoryManagement) {
+                    {
+                        managerScope = if (seriesCategoryManagement) {
+                            context.seriesCategoryStateScope()
+                        } else {
+                            context.movieCategoryStateScope()
+                        }
+                        restoreManagerEntryFocus = true
+                        showCategoryManager = true
+                    }
+                } else {
+                    null
+                },
+                manageCategoriesRequester = manageCategoriesRequester.takeIf { categoryManagement },
+                refreshRequester = refreshRequester.takeIf { categoryManagement },
+                countUnit = catalogCountUnit(type),
+                onOpenCategories = if (!persistentCategoryPane) {
+                    { compactCategoryDrawerOpen = !compactCategoryDrawerOpen }
+                } else {
+                    null
+                },
+                categoriesOpen = compactCategoryDrawerOpen,
+                categoriesRequester = categoriesTriggerRequester,
+                downOverrideRequester = noticeRetryRequester.takeIf { moviesError && resultCount > 0 },
+                onMoveToCategories = categoryFocusRestoreController::requestFromSource,
+            )
+            if (moviesError && resultCount > 0) {
+                Spacer(Modifier.height(10.dp))
+                MoviesErrorNotice(
+                    title = moviesErrorCopy.title,
+                    body = moviesErrorCopy.body,
+                    onRetry = onRefresh,
+                    isTv = isTv,
+                    networkFailure = moviesOfflineError,
+                    showRetry = state.catalogFailures[type]?.retryable ?: state.errorRetryable,
+                    retryRequester = noticeRetryRequester,
+                    onRetryFocusChanged = { noticeRetryFocused = it },
+                    onRetryUp = { runCatching { refreshRequester.requestFocus() }.getOrDefault(false) },
+                    onRetryDown = { categoryFocusRestoreController.requestFromSource() },
+                )
+            }
+            Spacer(Modifier.height((v6Metrics.unitDp * 0.65f).dp))
+        }
+    }
+    val categoryPane: @Composable (Modifier, (String?) -> Unit) -> Unit = { modifier, onSelect ->
+        V6CategoryPane(
+            serverCategories = visibleServerCategories,
+            selectedId = state.selectedCategoryId,
+            onSelect = onSelect,
+            isTv = isTv,
+            focusRestoreController = categoryFocusRestoreController,
+            initialAllFocusRequester = initialAllFocusRequester,
+            initialAllFocusPending = initialAllFocusPending,
+            noticeRetryRequester = noticeRetryRequester.takeIf { moviesError && resultCount > 0 },
+            modifier = modifier,
+        )
+    }
+    val drawerOverlay: @Composable () -> Unit = {
+        V6CategoryPane(
+            serverCategories = visibleServerCategories,
+            selectedId = state.selectedCategoryId,
+            onSelect = { categoryId ->
+                compactCategoryDrawerOpen = false
+                selectCategoryAndEnterContent(categoryId)
+            },
+            isTv = isTv,
+            focusRestoreController = categoryFocusRestoreController,
+            initialAllFocusRequester = initialAllFocusRequester,
+            initialAllFocusPending = initialAllFocusPending,
+            noticeRetryRequester = noticeRetryRequester.takeIf { moviesError && resultCount > 0 },
+            modifier = Modifier
+                .fillMaxSize()
+                .background(v6.underlay),
+            requestInitialFocus = true,
+        )
+    }
+    val rootModifier = Modifier
+        .fillMaxSize()
+        .background(v6.canvas)
+        .onGloballyPositioned { coordinates ->
+            val bounds = coordinates.boundsInWindow()
+            if (bounds != catalogRootBoundsInWindow) catalogRootBoundsInWindow = bounds
+        }
+    Box(rootModifier) {
+        when {
+            bookSplit -> {
+                val right = panePlan.primary
+                val left = panePlan.secondary ?: panePlan.primary
+                Box(
+                    Modifier
+                        .absoluteOffset(right.leftDp.dp, right.topDp.dp)
+                        .size(right.widthDp.dp, right.heightDp.dp),
+                ) {
+                    categoryPane(Modifier.fillMaxSize()) { categoryId ->
+                        selectCategoryAndEnterContent(categoryId)
+                    }
+                }
+                Box(
+                    Modifier
+                        .absoluteOffset(left.leftDp.dp, left.topDp.dp)
+                        .size(left.widthDp.dp, left.heightDp.dp),
+                ) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
+                        headerBlock()
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            catalogContent(true)
+                        }
+                    }
+                }
+            }
+            tabletopStack || singleLargestPane -> {
+                val lower = panePlan.primary
+                if (tabletopStack) {
+                    panePlan.secondary?.let { upper ->
+                        Box(
+                            Modifier
+                                .absoluteOffset(upper.leftDp.dp, upper.topDp.dp)
+                                .size(upper.widthDp.dp, upper.heightDp.dp),
+                        ) {
+                            V6PaneContextSurface(title = title, isTv = isTv)
+                        }
+                    }
+                }
+                Box(
+                    Modifier
+                        .absoluteOffset(lower.leftDp.dp, lower.topDp.dp)
+                        .size(lower.widthDp.dp, lower.heightDp.dp),
+                ) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
+                        headerBlock()
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            catalogContent(true)
+                            if (compactCategoryDrawerOpen) drawerOverlay()
+                        }
+                    }
+                }
+            }
+            else -> {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isTv) {
+                                Modifier
+                            } else {
+                                Modifier.padding(horizontal = MOBILE_SECTION_HORIZONTAL_PADDING)
+                            },
+                        ),
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isTv) {
+                                    Modifier.padding(
+                                        start = TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP.dp,
+                                        top = tvSafeInsets.verticalDp.dp,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        headerBlock()
+                    }
+                    if (persistentCategoryPane) {
+                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                            categoryPane(
+                                Modifier
+                                    .width(categoryPaneWidth)
+                                    .fillMaxHeight(),
+                            ) { categoryId -> selectCategoryAndEnterContent(categoryId) }
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                catalogContent(false)
+                            }
+                        }
+                    } else {
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            catalogContent(false)
+                            if (compactCategoryDrawerOpen) drawerOverlay()
+                        }
+                    }
+                }
             }
         }
         if (categoryManagement && showCategoryManager) {
@@ -5511,6 +5874,415 @@ internal fun PosterCatalogScreen(
                     }
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun V6PaneContextSurface(title: String, isTv: Boolean) {
+    val v6 = LocalHulkV6Colors.current
+    val fonts = LocalHulkV6Fonts.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(v6.underlay)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TvFittedBrandMark(
+                Modifier.size((metrics.unitDp * 4.9f).coerceIn(36f, 72f).dp),
+            )
+            Text(
+                text = v6BidiIsolate(title),
+                color = v6.label,
+                fontFamily = fonts?.alexandria,
+                fontSize = if (isTv) 16.sp else 15.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+            )
+        }
+    }
+}
+
+@Composable
+private fun V6CatalogHeader(
+    title: String,
+    resultCount: Int,
+    query: String,
+    onSearch: (String) -> Unit,
+    onRefresh: () -> Unit,
+    isTv: Boolean,
+    onManageCategories: (() -> Unit)?,
+    manageCategoriesRequester: FocusRequester?,
+    refreshRequester: FocusRequester?,
+    countUnit: String,
+    onOpenCategories: (() -> Unit)?,
+    categoriesOpen: Boolean,
+    categoriesRequester: FocusRequester? = null,
+    downOverrideRequester: FocusRequester?,
+    onMoveToCategories: (() -> Boolean)?,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val fonts = LocalHulkV6Fonts.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (isTv && onMoveToCategories != null) {
+                    Modifier.onPreviewKeyEvent { event ->
+                        val downPressed = event.type == KeyEventType.KeyDown &&
+                            event.key == Key.DirectionDown
+                        if (!downPressed) {
+                            false
+                        } else {
+                            downOverrideRequester?.let { requester ->
+                                runCatching { requester.requestFocus() }.getOrDefault(false)
+                            } ?: onMoveToCategories()
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy((metrics.unitDp * 0.55f).dp),
+        ) {
+            Column(Modifier.width(if (isTv) 170.dp else 104.dp)) {
+                Text(
+                    text = v6BidiIsolate(title),
+                    color = v6.text,
+                    fontFamily = fonts?.alexandria,
+                    fontSize = if (isTv) (metrics.unitDp * 1.55f).sp else 20.sp,
+                    lineHeight = if (isTv) (metrics.unitDp * 1.9f).sp else 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                )
+                Text(
+                    text = v6BidiIsolate("$resultCount $countUnit"),
+                    color = v6.secondary,
+                    fontFamily = fonts?.alexandria,
+                    fontSize = if (isTv) 11.sp else 10.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 1,
+                )
+            }
+            HulkTextField(
+                value = query,
+                onValueChange = onSearch,
+                label = "ابحث في $title…",
+                modifier = Modifier.weight(1f).widthIn(max = 630.dp),
+                leadingIcon = Icons.Rounded.Search,
+                leadingIconTint = v6.action,
+            )
+            if (isTv) {
+                if (onOpenCategories != null) {
+                    FocusButton(
+                        text = if (categoriesOpen) "اخفاء الفئات" else "الفئات",
+                        onClick = onOpenCategories,
+                        modifier = if (categoriesRequester != null) {
+                            Modifier.focusRequester(categoriesRequester)
+                        } else Modifier,
+                        primary = categoriesOpen,
+                        compact = true,
+                        trailingIcon = Icons.Rounded.Tune,
+                        trailingIconTint = if (categoriesOpen) v6.onAction else v6.action,
+                        v6Style = true,
+                    )
+                }
+                if (onManageCategories != null) {
+                    FocusButton(
+                        text = "ادارة الفئات",
+                        onClick = onManageCategories,
+                        modifier = if (manageCategoriesRequester != null) {
+                            Modifier.focusRequester(manageCategoriesRequester)
+                        } else Modifier,
+                        primary = false,
+                        compact = true,
+                        trailingIcon = Icons.Rounded.Tune,
+                        trailingIconTint = v6.action,
+                        v6Style = true,
+                    )
+                }
+                RoundAction(
+                    Icons.Rounded.Refresh,
+                    "تحديث",
+                    onRefresh,
+                    iconTint = v6.action,
+                    requester = refreshRequester,
+                )
+            }
+        }
+        if (!isTv) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onOpenCategories != null) {
+                    FocusButton(
+                        text = if (categoriesOpen) "اخفاء الفئات" else "الفئات",
+                        onClick = onOpenCategories,
+                        modifier = if (categoriesRequester != null) {
+                            Modifier.focusRequester(categoriesRequester)
+                        } else Modifier,
+                        primary = categoriesOpen,
+                        compact = true,
+                        trailingIcon = Icons.Rounded.Tune,
+                        trailingIconTint = if (categoriesOpen) v6.onAction else v6.action,
+                        v6Style = true,
+                    )
+                }
+                if (onManageCategories != null) {
+                    FocusButton(
+                        text = "ادارة الفئات",
+                        onClick = onManageCategories,
+                        modifier = if (manageCategoriesRequester != null) {
+                            Modifier.focusRequester(manageCategoriesRequester)
+                        } else Modifier,
+                        primary = false,
+                        compact = true,
+                        trailingIcon = Icons.Rounded.Tune,
+                        trailingIconTint = v6.action,
+                        v6Style = true,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                RoundAction(
+                    Icons.Rounded.Refresh,
+                    "تحديث",
+                    onRefresh,
+                    iconTint = v6.action,
+                    requester = refreshRequester,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun V6CategoryPane(
+    serverCategories: List<Category>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit,
+    isTv: Boolean,
+    focusRestoreController: CategoryFocusRestoreController,
+    initialAllFocusRequester: FocusRequester?,
+    initialAllFocusPending: Boolean,
+    noticeRetryRequester: FocusRequester?,
+    modifier: Modifier = Modifier,
+    requestInitialFocus: Boolean = false,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val fonts = LocalHulkV6Fonts.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val paneSaveFocusRequester = remember { FocusRequester() }
+    val paneScrollSaveFocusRequester = remember { FocusRequester() }
+    val ownedAllFocusRequester = remember { FocusRequester() }
+    val allFocusRequester = initialAllFocusRequester ?: ownedAllFocusRequester
+    val favoritesFocusRequester = remember { FocusRequester() }
+    val recentFocusRequester = remember { FocusRequester() }
+    val stableCategoryIds = remember(serverCategories) { serverCategories.map(Category::id) }
+    val categoryFocusRequesters = remember(stableCategoryIds) {
+        stableCategoryIds.associateWith { FocusRequester() }
+    }
+    val orderedIds = remember(serverCategories) { serverCategories.map(Category::id) }
+    var paneHasFocus by remember { mutableStateOf(false) }
+    val leadingIds = remember { listOf<String?>(null, FAVORITES_CATEGORY_ID, CONTINUE_CATEGORY_ID) }
+
+    fun selectedFocusTarget(): CategoryFocusTarget? {
+        val targetIndex = selectedCategoryFocusIndex(
+            selectedId = selectedId,
+            leadingIds = leadingIds,
+            orderedIds = orderedIds,
+        ) ?: return null
+        val requester = when (selectedId) {
+            null -> allFocusRequester
+            FAVORITES_CATEGORY_ID -> favoritesFocusRequester
+            CONTINUE_CATEGORY_ID -> recentFocusRequester
+            else -> selectedId?.let(categoryFocusRequesters::get)
+        } ?: return null
+        return CategoryFocusTarget(selectedId, targetIndex, requester)
+    }
+
+    fun retainedOriginRequester(): FocusRequester? {
+        if (!focusRestoreController.hasRetainedOrigin) return null
+        return when (val origin = focusRestoreController.retainedOriginCategoryId) {
+            null -> allFocusRequester
+            FAVORITES_CATEGORY_ID -> favoritesFocusRequester
+            CONTINUE_CATEGORY_ID -> recentFocusRequester
+            else -> categoryFocusRequesters[origin]
+        }
+    }
+    focusRestoreController.resolveTarget = { selectedFocusTarget() }
+    focusRestoreController.restore = { cancelDefaultEntry ->
+        restoreSelectedCategoryFocus(
+            listState = listState,
+            scope = scope,
+            controller = focusRestoreController,
+            cancelDefaultEntry = cancelDefaultEntry,
+        )
+    }
+    DisposableEffect(focusRestoreController) {
+        onDispose {
+            focusRestoreController.restore = null
+            focusRestoreController.resolveTarget = null
+            focusRestoreController.cancel()
+        }
+    }
+    LaunchedEffect(selectedId) { focusRestoreController.clearRetainedOrigin() }
+    LaunchedEffect(requestInitialFocus) {
+        if (!requestInitialFocus) return@LaunchedEffect
+        withFrameNanos { }
+        val target = selectedFocusTarget()
+        if (target != null) {
+            runCatching { target.requester.requestFocus() }
+        } else {
+            runCatching { allFocusRequester.requestFocus() }
+        }
+    }
+    LaunchedEffect(orderedIds, selectedId) {
+        if (isTv) return@LaunchedEffect
+        val targetIndex = selectedCategoryFocusIndex(
+            selectedId = selectedId,
+            leadingIds = leadingIds,
+            orderedIds = orderedIds,
+        )
+        if (targetIndex != null && targetIndex > 2) {
+            listState.scrollToItem((targetIndex - 1).coerceAtLeast(0))
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .background(v6.underlay)
+            .padding(vertical = 4.dp),
+    ) {
+        Text(
+            text = "الفئات",
+            color = v6.secondary,
+            fontFamily = fonts?.alexandria,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .focusRequester(paneSaveFocusRequester)
+                .focusProperties {
+                    onEnter = {
+                        if (isTv) {
+                            val retainedRequester = retainedOriginRequester()
+                            val retainedFocused = retainedRequester != null &&
+                                runCatching { retainedRequester.requestFocus() }.getOrDefault(false)
+                            if (!retainedFocused) {
+                                focusRestoreController.clearRetainedOrigin()
+                                restoreSelectedCategoryFocus(
+                                    listState = listState,
+                                    scope = scope,
+                                    controller = focusRestoreController,
+                                    cancelDefaultEntry = { cancelFocusChange() },
+                                )
+                            }
+                        }
+                    }
+                    onExit = {
+                        val ordinaryExit = focusRestoreController.consumeOrdinaryExit() ||
+                            requestedFocusDirection == FocusDirection.Up ||
+                            requestedFocusDirection == FocusDirection.Down
+                        applyCategoryGroupExit(
+                            saveFocusedChild = { paneSaveFocusRequester.saveFocusedChild() },
+                            ordinaryExit = ordinaryExit,
+                            clearRetainedOrigin = focusRestoreController::clearRetainedOrigin,
+                            retainLastFocusedOrigin = focusRestoreController::retainLastFocusedOrigin,
+                        )
+                    }
+                }
+                .focusGroup()
+                .saveFocusedChildOnExit(paneScrollSaveFocusRequester)
+                .onFocusChanged { focusState -> paneHasFocus = focusState.hasFocus }
+                .then(
+                    if (noticeRetryRequester != null) {
+                        Modifier.onPreviewKeyEvent { event ->
+                            event.type == KeyEventType.KeyDown &&
+                                event.key == Key.DirectionUp &&
+                                focusRestoreController.requestOrdinaryFocus({
+                                    noticeRetryRequester.requestFocus()
+                                })
+                        }
+                    } else Modifier,
+                ),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            item(key = "v6-cat-all") {
+                V6CategoryRow(
+                    label = "الكل",
+                    selected = selectedId == null,
+                    onClick = { onSelect(null) },
+                    icon = Icons.Rounded.Home,
+                    onFocusChanged = { focusRestoreController.onTargetFocusChanged(null, it) },
+                    modifier = Modifier.categoryChipFocus(
+                        isTv, null, selectedId, paneHasFocus,
+                        allFocusRequester, focusRestoreController,
+                        allowInitialEntry = initialAllFocusPending,
+                    ),
+                )
+            }
+            item(key = "v6-cat-favorites") {
+                V6CategoryRow(
+                    label = "المفضلة",
+                    selected = selectedId == FAVORITES_CATEGORY_ID,
+                    onClick = { onSelect(FAVORITES_CATEGORY_ID) },
+                    icon = Icons.Rounded.Favorite,
+                    onFocusChanged = { focusRestoreController.onTargetFocusChanged(FAVORITES_CATEGORY_ID, it) },
+                    modifier = Modifier.categoryChipFocus(
+                        isTv, FAVORITES_CATEGORY_ID, selectedId, paneHasFocus,
+                        favoritesFocusRequester, focusRestoreController,
+                    ),
+                )
+            }
+            item(key = "v6-cat-recent") {
+                V6CategoryRow(
+                    label = "اخر مشاهدة",
+                    selected = selectedId == CONTINUE_CATEGORY_ID,
+                    onClick = { onSelect(CONTINUE_CATEGORY_ID) },
+                    icon = Icons.Outlined.Schedule,
+                    onFocusChanged = { focusRestoreController.onTargetFocusChanged(CONTINUE_CATEGORY_ID, it) },
+                    modifier = Modifier.categoryChipFocus(
+                        isTv, CONTINUE_CATEGORY_ID, selectedId, paneHasFocus,
+                        recentFocusRequester, focusRestoreController,
+                    ),
+                )
+            }
+            items(serverCategories, key = Category::id) { category ->
+                V6CategoryRow(
+                    label = category.name,
+                    selected = selectedId == category.id,
+                    onClick = { onSelect(category.id) },
+                    onFocusChanged = { focusRestoreController.onTargetFocusChanged(category.id, it) },
+                    modifier = Modifier.categoryChipFocus(
+                        isTv, category.id, selectedId, paneHasFocus,
+                        categoryFocusRequesters.getValue(category.id), focusRestoreController,
+                    ),
+                )
+            }
         }
     }
 }
@@ -8197,6 +8969,7 @@ private fun ContentGrid(
     firstItemUpRequester: FocusRequester? = null,
     preparedContentKeys: List<String>? = null,
     preparedContentKeyIndex: Map<String, Int>? = null,
+    v6PaneConstrained: Boolean = false,
 ) {
     val contentIdentity = preparedContentKeys ?: content
     val contentKeys = remember(contentIdentity) {
@@ -8238,9 +9011,23 @@ private fun ContentGrid(
     val horizontalGridPadding = if (
         isTv && (destination == MainDestination.FAVORITES || destination == MainDestination.SEARCH)
     ) 12.dp else 5.dp
-    LazyVerticalGrid(
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+      val v6CatalogGrid = destination == MainDestination.MOVIES || destination == MainDestination.SERIES
+      val v6Metrics = LocalV6AdaptiveMetrics.current
+      val v6Columns = if (v6CatalogGrid) {
+          v6ContentGridColumns(
+              viewportWidthDp = v6Metrics.usableWidthDp,
+              viewportHeightDp = v6Metrics.usableHeightDp,
+              gridWidthDp = maxWidth.value,
+              gridHeightDp = maxHeight.value,
+              fontScale = v6Metrics.fontScale,
+              isTelevision = isTv,
+              paneConstrained = v6PaneConstrained,
+          )
+      } else 0
+      LazyVerticalGrid(
         state = gridState,
-        columns = GridCells.Adaptive(if (isTv) 132.dp else 105.dp),
+        columns = if (v6CatalogGrid) GridCells.Fixed(v6Columns) else GridCells.Adaptive(if (isTv) 132.dp else 105.dp),
         horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 9.dp),
         verticalArrangement = Arrangement.spacedBy(if (isTv) 15.dp else 10.dp),
         contentPadding = PaddingValues(
@@ -8278,6 +9065,7 @@ private fun ContentGrid(
                     modifier = cardModifier,
                     onLongClick = { onToggleFavorite(item) },
                     onFocused = { navigationMemory.save(destination, key, index) },
+                    v6Style = destination == MainDestination.MOVIES,
                 )
             } else if (destination == MainDestination.SERIES) {
                 SeriesCatalogBoxedCard(
@@ -8287,6 +9075,7 @@ private fun ContentGrid(
                     modifier = cardModifier,
                     onLongClick = { onToggleFavorite(item) },
                     onFocused = { navigationMemory.save(destination, key, index) },
+                    v6Style = destination == MainDestination.SERIES,
                 )
             } else {
                 UniversalPosterCard(
@@ -8299,6 +9088,7 @@ private fun ContentGrid(
                 )
             }
         }
+    }
     }
 }
 
@@ -9878,6 +10668,8 @@ private fun CategoryManagerDialog(
     onCommitOrder: ((List<String>) -> Unit)? = null,
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     val density = LocalDensity.current
     val reorderEnabled = onCommitOrder != null
@@ -9995,21 +10787,24 @@ private fun CategoryManagerDialog(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val dialogWidth = if (adaptiveUi.isTelevision) {
-                (maxWidth * 0.42f).coerceIn(340.dp, 520.dp)
-            } else {
-                (maxWidth * 0.92f).coerceIn(280.dp, 520.dp)
-            }
-            val dialogHeight = (maxHeight * 0.86f).coerceAtLeast(200.dp)
-            val shape = RoundedCornerShape(18.dp)
+            val preferredWidth = (v6Metrics.unitDp * 27f).coerceIn(280f, 520f).dp
+            val dialogWidth = if (maxWidth - 24.dp < preferredWidth) maxWidth - 24.dp else preferredWidth
+            val dialogHeight = (maxHeight * 0.9f).coerceAtLeast(200.dp)
+            val shape = RoundedCornerShape((v6Metrics.unitDp * 1.85f).coerceIn(18f, 28f).dp)
             Column(
                 modifier = Modifier
                     .width(dialogWidth)
                     .height(dialogHeight)
                     .clip(shape)
-                    .background(NeoNeutralSurfaces.modal)
-                    .border(1.dp, NeoNeutralSurfaces.stroke, shape)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .background(v6.sheet)
+                    .border(1.dp, v6.rule, shape)
+                    .v6FocusEdge(
+                        shape = shape,
+                        visible = false,
+                        unitDp = v6Metrics.unitDp,
+                        isTelevision = adaptiveUi.isTelevision,
+                    )
+                    .padding(horizontal = (v6Metrics.unitDp * 1.0f).dp, vertical = (v6Metrics.unitDp * 0.9f).dp)
                     .onPreviewKeyEvent { event ->
                         // While moving, consume the complete BACK sequence: the first press cancels
                         // the draft, keeps the manager open and its release can never close it.
@@ -10101,6 +10896,7 @@ private fun CategoryManagerDialog(
                                 },
                                 focusRequester = categoryFocusRequesters[category.id],
                                 liveStyle = liveStyle,
+                                v6Style = true,
                             )
                         }
                     }
@@ -10135,8 +10931,11 @@ private fun LiveCategoryManagerRow(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     liveStyle: Boolean = false,
+    v6Style: Boolean = false,
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     var focused by remember { mutableStateOf(false) }
     var longPressConsumed by remember(category.id) { mutableStateOf(false) }
@@ -10153,20 +10952,37 @@ private fun LiveCategoryManagerRow(
     // Focus is distinct from hidden/moving state and never toggles visibility; the pale edge stays
     // inside the row bounds with no scale or size jump.
     val showFocused = focused && adaptiveUi.showFocusHighlights
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape((if (v6Style) v6Metrics.unitDp * 1.1f else 12f).coerceIn(10f, 18f).dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(
                 when {
+                    v6Style && moving -> v6.raised
+                    v6Style -> v6.sheet
                     moving -> NeoNeutralSurfaces.control
                     else -> NeoNeutralSurfaces.card
                 },
             )
+            .then(
+                if (v6Style) {
+                    Modifier.v6FocusEdge(
+                        shape = shape,
+                        visible = showFocused,
+                        unitDp = v6Metrics.unitDp,
+                        isTelevision = adaptiveUi.isTelevision,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .border(
-                width = if (showFocused || moving) 2.dp else 1.dp,
+                width = if (showFocused && !v6Style || moving) 2.dp else 1.dp,
                 color = when {
+                    v6Style && showFocused -> Color.Transparent
+                    v6Style && moving -> v6.action.copy(alpha = .62f)
+                    v6Style -> v6.rule
                     showFocused -> colors.goldBright
                     moving -> colors.gold.copy(alpha = .62f)
                     else -> NeoNeutralSurfaces.stroke
@@ -10357,21 +11173,26 @@ private fun LiveCategoryManagerRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = category.name,
-            color = if (hidden) colors.textMuted else colors.text,
-            fontSize = 13.sp,
+            text = if (v6Style) v6BidiIsolate(category.name) else category.name,
+            color = when {
+                hidden -> if (v6Style) v6.hint else colors.textMuted
+                v6Style -> v6.label
+                else -> colors.text
+            },
+            fontSize = if (v6Style) (v6Metrics.unitDp * 1.04f).sp else 13.sp,
+            lineHeight = if (v6Style) (v6Metrics.unitDp * 1.55f).sp else 16.sp,
             fontWeight = FontWeight.Bold,
-            maxLines = if (reorderEnabled) Int.MAX_VALUE else 1,
-            overflow = if (reorderEnabled) TextOverflow.Clip else TextOverflow.Ellipsis,
+            maxLines = if (v6Style || reorderEnabled) Int.MAX_VALUE else 1,
+            overflow = if (v6Style || reorderEnabled) TextOverflow.Clip else TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Icon(
             imageVector = if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
             contentDescription = if (hidden) "مخفية" else "ظاهرة",
             tint = when {
-                hidden -> colors.textMuted
-                liveStyle -> colors.gold
-                else -> colors.goldBright
+                hidden -> if (v6Style) v6.hint else colors.textMuted
+                liveStyle -> if (v6Style) v6.action else colors.gold
+                else -> if (v6Style) v6.remote else colors.goldBright
             },
             modifier = Modifier.size(18.dp),
         )
@@ -10379,7 +11200,7 @@ private fun LiveCategoryManagerRow(
             Icon(
                 imageVector = Icons.Rounded.DragHandle,
                 contentDescription = "اسحب للترتيب",
-                tint = if (moving) colors.goldBright else colors.textMuted,
+                tint = if (moving) (if (v6Style) v6.action else colors.goldBright) else (if (v6Style) v6.hint else colors.textMuted),
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -10503,3 +11324,305 @@ private val destinations = listOf(
     DestinationEntry(MainDestination.DOWNLOADS, Icons.Rounded.Download, "التنزيلات"),
     DestinationEntry(MainDestination.SETTINGS, Icons.Rounded.Settings, "الاعدادات"),
 )
+
+/**
+ * Horizon Gold V6 persistent shell header (P01 bridge).
+ *
+ * Replaces the old vertical rail for migrated main-shell layouts while preserving the exact
+ * destination keys, callbacks, focus requesters and selection semantics. Arabic order is
+ * physically right-anchored: primary destinations appear in reading order (Home rightmost),
+ * with stable source-gated utilities and the fitted NEO 4K mark. The legacy rail composables
+ * stay available for unported callers but are not duplicated alongside this header.
+ */
+@Composable
+internal fun HorizonV6ShellHeader(
+    selected: MainDestination,
+    downloadsEnabled: Boolean,
+    onSelect: (MainDestination) -> Unit,
+    onSwitchProfile: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    destinationFocusRequesters: Map<MainDestination, FocusRequester>,
+    onHeaderFocused: () -> Unit,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val fonts = LocalHulkV6Fonts.current
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val primary = listOf(
+        MainDestination.HOME to "الرئيسية",
+        MainDestination.LIVE to "البث المباشر",
+        MainDestination.MOVIES to "الافلام",
+        MainDestination.SERIES to "المسلسلات",
+    )
+    val utilityEntries = buildList {
+        add(Triple(MainDestination.SEARCH, "بحث", destinationFocusRequesters[MainDestination.SEARCH]))
+        add(Triple(MainDestination.FAVORITES, "المفضلة", destinationFocusRequesters[MainDestination.FAVORITES]))
+        if (downloadsEnabled) {
+            add(Triple(MainDestination.DOWNLOADS, "التنزيلات", destinationFocusRequesters[MainDestination.DOWNLOADS]))
+        }
+        add(Triple(MainDestination.SETTINGS, "الاعدادات", destinationFocusRequesters[MainDestination.SETTINGS]))
+    }
+    val notificationRequester = remember { FocusRequester() }
+    val profileRequester = remember { FocusRequester() }
+    val menuTriggerRequester = remember { FocusRequester() }
+    val firstMenuRequester = remember { FocusRequester() }
+    var menuOpen by remember { mutableStateOf(false) }
+    var menuWasOpen by remember { mutableStateOf(false) }
+    var restoreTriggerOnMenuClose by remember { mutableStateOf(false) }
+    val markSize = (v6Metrics.unitDp * 4.9f).coerceIn(32f, 62f)
+    val headerPaddingDp = v6Metrics.unitDp * 1.1f
+    val gapDp = 7f
+    fun naturalWidth(label: String, textSizeSp: Float, includeIcon: Boolean = false): Float {
+        val textPx = textMeasurer.measure(
+            text = AnnotatedString(label),
+            style = TextStyle(
+                fontSize = textSizeSp.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = fonts?.alexandria,
+            ),
+            maxLines = 1,
+        ).size.width
+        val textDp = with(density) { textPx.toDp().value }
+        return textDp + 24f + (if (includeIcon) 23f else 0f) + 8f
+    }
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(v6.underlay)
+            .onFocusChanged { if (it.hasFocus) onHeaderFocused() },
+    ) {
+        val primaryWidths = primary.map { (_, label) -> naturalWidth(label, 12f) }
+        val utilityWidths = buildList {
+            utilityEntries.forEach { (_, label, _) -> add(naturalWidth(label, 11f)) }
+            add(naturalWidth("تنبيهات", 11f))
+            add(naturalWidth("حساب", 11f))
+        }
+        val policy = v6HeaderUtilityPolicy(
+            availableWidthDp = maxWidth.value - headerPaddingDp * 2f,
+            primaryWidthsDp = primaryWidths,
+            utilityWidthsDp = utilityWidths,
+            markWidthDp = markSize,
+            gapDp = gapDp,
+        )
+        val overflow = policy == V6HeaderUtilityPolicy.SEARCH_AND_OVERFLOW
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { if (it.hasFocus) onHeaderFocused() },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = headerPaddingDp.dp,
+                        vertical = (v6Metrics.unitDp * 0.55f).dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(gapDp.dp),
+            ) {
+                primary.forEach { (destination, label) ->
+                    val requester = destinationFocusRequesters[destination]
+                    FocusButton(
+                        text = label,
+                        onClick = { onSelect(destination) },
+                        modifier = if (requester != null) Modifier.focusRequester(requester) else Modifier,
+                        primary = false,
+                        compact = true,
+                        v6Style = true,
+                        v6Selected = selected == destination,
+                        v6ActiveUnderline = selected == destination,
+                        v6UnderlineOnlySelection = true,
+                        textSizeSp = 12,
+                    )
+                }
+                if (!overflow) {
+                    utilityEntries.forEach { (destination, label, requester) ->
+                        FocusButton(
+                            text = label,
+                            onClick = { onSelect(destination) },
+                            modifier = if (requester != null) Modifier.focusRequester(requester) else Modifier,
+                            primary = false,
+                            compact = true,
+                            outlined = true,
+                            v6Style = true,
+                            v6Selected = selected == destination,
+                            v6ActiveUnderline = selected == destination,
+                            v6UnderlineOnlySelection = true,
+                            textSizeSp = 11,
+                        )
+                    }
+                    FocusButton(
+                        text = "تنبيهات",
+                        onClick = onOpenNotifications,
+                        modifier = Modifier.focusRequester(notificationRequester),
+                        primary = false,
+                        compact = true,
+                        outlined = true,
+                        v6Style = true,
+                        textSizeSp = 11,
+                    )
+                    FocusButton(
+                        text = "حساب",
+                        onClick = onSwitchProfile,
+                        modifier = Modifier.focusRequester(profileRequester),
+                        primary = false,
+                        compact = true,
+                        outlined = true,
+                        v6Style = true,
+                        textSizeSp = 11,
+                    )
+                } else {
+                    val search = utilityEntries.first()
+                    val searchRequester = search.third
+                    FocusButton(
+                        text = search.second,
+                        onClick = { onSelect(search.first) },
+                        modifier = if (searchRequester != null) {
+                            Modifier.focusRequester(searchRequester)
+                        } else {
+                            Modifier
+                        },
+                        primary = false,
+                        compact = true,
+                        outlined = true,
+                        v6Style = true,
+                        v6Selected = selected == search.first,
+                        textSizeSp = 11,
+                    )
+                    FocusButton(
+                        text = "المزيد",
+                        onClick = {
+                            restoreTriggerOnMenuClose = false
+                            menuOpen = true
+                        },
+                        modifier = Modifier.focusRequester(menuTriggerRequester),
+                        primary = false,
+                        compact = true,
+                        outlined = true,
+                        leadingIcon = Icons.Rounded.MoreVert,
+                        v6Style = true,
+                        textSizeSp = 11,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape((v6Metrics.unitDp * 1.1f).coerceIn(10f, 18f).dp))
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TvFittedBrandMark(Modifier.size(markSize.dp))
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(v6.rule),
+            )
+        }
+        if (overflow && menuOpen) {
+            Dialog(
+                onDismissRequest = {
+                    restoreTriggerOnMenuClose = true
+                    menuOpen = false
+                },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val sheetShape = RoundedCornerShape((v6Metrics.unitDp * 1.85f).coerceIn(18f, 28f).dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = (v6Metrics.unitDp * 27f).coerceIn(280f, 520f).dp)
+                            .clip(sheetShape)
+                            .background(v6.sheet)
+                            .border(1.dp, v6.rule, sheetShape)
+                            .padding(
+                                horizontal = (v6Metrics.unitDp * 1.0f).dp,
+                                vertical = (v6Metrics.unitDp * 0.9f).dp,
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "المزيد",
+                            color = v6.label,
+                            fontFamily = fonts?.alexandria,
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        data class OverflowHeaderItem(
+                            val label: String,
+                            val selected: Boolean,
+                            val action: () -> Unit,
+                        )
+                        val overflowItems = buildList {
+                            utilityEntries.drop(1).forEach {
+                                add(
+                                    OverflowHeaderItem(
+                                        label = it.second,
+                                        selected = selected == it.first,
+                                        action = { onSelect(it.first) },
+                                    ),
+                                )
+                            }
+                            add(OverflowHeaderItem("تنبيهات", false, onOpenNotifications))
+                            add(OverflowHeaderItem("حساب", false, onSwitchProfile))
+                        }
+                        overflowItems.forEachIndexed { index, item ->
+                            FocusButton(
+                                text = item.label,
+                                onClick = {
+                                    restoreTriggerOnMenuClose = false
+                                    menuOpen = false
+                                    item.action()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (index == 0) Modifier.focusRequester(firstMenuRequester) else Modifier,
+                                    ),
+                                primary = false,
+                                compact = true,
+                                outlined = true,
+                                v6Style = true,
+                                v6Selected = item.selected,
+                            )
+                        }
+                        FocusButton(
+                            text = "اغلاق",
+                            onClick = {
+                                restoreTriggerOnMenuClose = true
+                                menuOpen = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            compact = true,
+                            v6Style = true,
+                        )
+                    }
+                }
+            }
+        }
+        LaunchedEffect(menuOpen) {
+            if (menuOpen) {
+                menuWasOpen = true
+                withFrameNanos { }
+                if (menuOpen) runCatching { firstMenuRequester.requestFocus() }
+            } else if (menuWasOpen) {
+                menuWasOpen = false
+                if (restoreTriggerOnMenuClose) {
+                    restoreTriggerOnMenuClose = false
+                    withFrameNanos { }
+                    runCatching { menuTriggerRequester.requestFocus() }
+                }
+            }
+        }
+    }
+}

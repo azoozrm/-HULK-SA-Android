@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -48,7 +49,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.theme.HorizonGoldV6Surfaces
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
+// V6 chrome supersedes NeoNeutralSurfaces.control for migrated management close buttons.
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 
 /** Stable mapping from the Home section registry key to an existing application icon. */
@@ -84,6 +92,8 @@ internal fun ManagementDialogHeader(
     closeFocusRequester: FocusRequester? = null,
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val fonts = LocalHulkV6Fonts.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -107,15 +117,17 @@ internal fun ManagementDialogHeader(
                     Icon(
                         imageVector = Icons.Rounded.Tune,
                         contentDescription = null,
-                        tint = colors.goldBright,
+                        tint = v6.action,
                         modifier = Modifier
                             .size(20.dp)
                             .testTag("management-header-icon"),
                     )
                     Text(
                         text = title,
-                        color = colors.text,
+                        color = v6.label,
+                        fontFamily = fonts?.alexandria,
                         fontSize = 17.sp,
+                        lineHeight = 22.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -138,16 +150,24 @@ private fun ManagementCloseButton(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape((metrics.unitDp * 0.78f).coerceIn(9f, 14f).dp)
     Box(
         modifier = modifier
-            .size(34.dp)
+            .size(44.dp)
             .clip(shape)
-            .background(NeoNeutralSurfaces.control)
+            .background(if (focused) v6.raised else v6.sheet)
+            .v6FocusEdge(
+                shape = shape,
+                visible = focused,
+                unitDp = metrics.unitDp,
+                isTelevision = LocalAdaptiveUi.current.isTelevision,
+            )
             .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) colors.goldBright else NeoNeutralSurfaces.stroke,
+                width = if (focused) 0.dp else 1.dp,
+                color = if (focused) Color.Transparent else v6.rule,
                 shape = shape,
             )
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -158,8 +178,8 @@ private fun ManagementCloseButton(
         Icon(
             imageVector = Icons.Rounded.Close,
             contentDescription = description,
-            tint = if (focused) colors.goldBright else colors.text,
-            modifier = Modifier.size(18.dp),
+            tint = if (focused) v6.action else v6.label,
+            modifier = Modifier.size(19.dp),
         )
     }
 }

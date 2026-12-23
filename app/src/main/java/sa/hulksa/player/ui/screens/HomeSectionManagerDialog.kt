@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -74,7 +75,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.withTimeoutOrNull
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
+import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.HorizonGoldV6Surfaces
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 
 /** Bounded frames used to reveal and refocus the moving row after one remote step. */
@@ -94,6 +101,8 @@ internal fun HomeSectionManagerDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     val density = LocalDensity.current
     val commitOrder by rememberUpdatedState(onCommitOrder)
@@ -248,21 +257,19 @@ internal fun HomeSectionManagerDialog(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val dialogWidth = if (adaptiveUi.isTelevision) {
-                (maxWidth * 0.42f).coerceIn(340.dp, 520.dp)
-            } else {
-                (maxWidth * 0.92f).coerceIn(280.dp, 520.dp)
-            }
-            val dialogHeight = (maxHeight * 0.86f).coerceAtLeast(200.dp)
-            val shape = RoundedCornerShape(18.dp)
+            val preferredWidth = (v6Metrics.unitDp * 27f).coerceIn(280f, 520f).dp
+            val dialogWidth = if (maxWidth - 24.dp < preferredWidth) maxWidth - 24.dp else preferredWidth
+            val dialogHeight = (maxHeight * 0.9f).coerceAtLeast(200.dp)
+            val shape = RoundedCornerShape((v6Metrics.unitDp * 1.85f).coerceIn(18f, 28f).dp)
             Column(
                 modifier = Modifier
                     .width(dialogWidth)
                     .height(dialogHeight)
                     .clip(shape)
-                    .background(NeoNeutralSurfaces.modal)
-                    .border(1.dp, NeoNeutralSurfaces.stroke, shape)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    // V6 sheet surface supersedes the legacy NeoNeutralSurfaces.modal paint.
+                    .background(v6.sheet)
+                    .border(1.dp, v6.rule, shape)
+                    .padding(horizontal = (v6Metrics.unitDp * 1.0f).dp, vertical = (v6Metrics.unitDp * 0.9f).dp)
                     .onPreviewKeyEvent { event ->
                         // While moving, consume the complete BACK sequence: the first press cancels
                         // the draft, keeps the manager open and its release can never close it.
@@ -398,6 +405,9 @@ private fun HomeSectionManagerRow(
     focusRequester: FocusRequester? = null,
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val fonts = LocalHulkV6Fonts.current
     val adaptiveUi = LocalAdaptiveUi.current
     var focused by remember { mutableStateOf(false) }
     var longPressConsumed by remember(sectionKey) { mutableStateOf(false) }
@@ -411,24 +421,21 @@ private fun HomeSectionManagerRow(
     val currentOnDrop by rememberUpdatedState(onDrop)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
     val showFocused = focused && adaptiveUi.showFocusHighlights
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape((v6Metrics.unitDp * 1.1f).coerceIn(10f, 18f).dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                when {
-                    moving -> NeoNeutralSurfaces.control
-                    else -> NeoNeutralSurfaces.card
-                },
+            .background(if (moving) v6.raised else v6.sheet)
+            .v6FocusEdge(
+                shape = shape,
+                visible = showFocused,
+                unitDp = v6Metrics.unitDp,
+                isTelevision = adaptiveUi.isTelevision,
             )
             .border(
-                width = if (showFocused || moving) 2.dp else 1.dp,
-                color = when {
-                    showFocused -> colors.goldBright
-                    moving -> colors.gold.copy(alpha = .62f)
-                    else -> NeoNeutralSurfaces.stroke
-                },
+                width = if (showFocused) 0.dp else 1.dp,
+                color = if (showFocused) Color.Transparent else if (moving) v6.action.copy(alpha = .62f) else v6.rule,
                 shape = shape,
             )
             .drawWithContent {
@@ -444,7 +451,7 @@ private fun HomeSectionManagerRow(
                                 lineTo(centerX + triangle, triangle)
                                 close()
                             },
-                            colors.goldBright,
+                            v6.action,
                         )
                     }
                     if (canMoveDown) {
@@ -455,7 +462,7 @@ private fun HomeSectionManagerRow(
                                 lineTo(centerX + triangle, size.height - triangle)
                                 close()
                             },
-                            colors.goldBright,
+                            v6.action,
                         )
                     }
                 }
@@ -588,13 +595,15 @@ private fun HomeSectionManagerRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (hidden) colors.textMuted else colors.text,
+            tint = if (hidden) v6.hint else v6.secondary,
             modifier = Modifier.size(18.dp),
         )
         Text(
-            text = label,
-            color = if (hidden) colors.textMuted else colors.text,
-            fontSize = 13.sp,
+            text = v6BidiIsolate(label),
+            color = if (hidden) v6.hint else v6.label,
+            fontFamily = fonts?.alexandria,
+            fontSize = (v6Metrics.unitDp * 1.04f).sp,
+            lineHeight = (v6Metrics.unitDp * 1.55f).sp,
             fontWeight = FontWeight.Bold,
             maxLines = Int.MAX_VALUE,
             overflow = TextOverflow.Clip,
@@ -603,13 +612,13 @@ private fun HomeSectionManagerRow(
         Icon(
             imageVector = if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
             contentDescription = if (hidden) "مخفية" else "ظاهرة",
-            tint = if (hidden) colors.textMuted else colors.goldBright,
+            tint = if (hidden) v6.hint else v6.action,
             modifier = Modifier.size(18.dp),
         )
         Icon(
             imageVector = Icons.Rounded.DragHandle,
             contentDescription = "اسحب للترتيب",
-            tint = if (moving) colors.goldBright else colors.textMuted,
+            tint = if (moving) v6.action else v6.hint,
             modifier = Modifier.size(18.dp),
         )
     }

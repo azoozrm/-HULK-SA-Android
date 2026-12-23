@@ -195,7 +195,10 @@ class StableMainShellNavigationContractTest(unittest.TestCase):
         rail = self.section(source, "private fun CinematicNavigationRail(", "private fun DestinationContent(")
         self.assertIn("private fun Modifier.railContentReturn(", source)
         self.assertIn("onReturnToContent: () -> Boolean", rail)
-        self.assertIn("onReturnToContent = restoreTvContentFocus", source)
+        # V6 main shell routes rail-style selection through the persistent header while
+        # preserving the same selectTvDestination/restoreTvContentFocus ownership.
+        self.assertIn("HorizonV6ShellHeader(", source)
+        self.assertIn("onSelect = selectTvDestination", source)
         self.assertIn("tvRailContentReturnDirection(layoutDirection)", rail)
         self.assertIn(".then(contentReturnModifier)", rail)
         self.assertEqual(3, rail.count(".then(contentReturnModifier)"))
@@ -225,7 +228,7 @@ class StableMainShellNavigationContractTest(unittest.TestCase):
         self.assertNotIn("focusRestorer", helper)
         self.assertNotIn("onEnter", helper)
         self.assertIn(
-            "modifier = Modifier.fillMaxSize().saveFocusedChildOnExit(homeColumnSaveFocusRequester)",
+            "modifier = feedModifier.saveFocusedChildOnExit(homeColumnSaveFocusRequester)",
             source,
         )
         self.assertEqual(3, source.count(".saveFocusedChildOnExit(rowSaveFocusRequester)"))

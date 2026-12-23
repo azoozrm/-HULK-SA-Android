@@ -42,3 +42,22 @@ Product design/Movies acceptance does not certify all layouts or release readine
 inherit the target under later bounded tasks; they are not declared migrated by this index.
 Capture remains OFF unless currently authorized. No Android changes, capture, signing or release
 are authorized by the reference.
+
+## Horizon Gold V6 supersession (owner-approved 2026-12-23)
+
+`docs/design/shared-ui/HULK-SHARED-UI-DESIGN-CONTRACT.md` section 21 records adoption of the
+Horizon Gold V6 freeze (`NEO4K-HORIZON-GOLD-V6-FINAL.zip`, SHA-256
+`b200e17b389d6a6d889122e597db189ee5802a6d6a1feb2849a539771cc3ef36`) bound to source baseline
+`148fc98f988817968b0ca35d8e16b2ce32bcb782`. Historical board table/hashes above remain unchanged.
+
+| Record | Current V6 rule |
+| --- | --- |
+| V6 Movie | Five controls only: More, rewind, pause/play, forward, favorites; centered play; no episode buttons; preserve More/seek/eligibility/favorite and R25–R28 |
+| V6 Series | Seven direct controls: More, Previous Episode, rewind 10 s, pause/play, forward 10 s, Next Episode, Favorites — exact physical left→right order; supersedes every five-control Series limit/helper/test assumption; preserve authoritative neighbor owner, media keys, countdown and foreground arbitration |
+| V6 Live | Seven dedicated controls: More, last channel, next channel, pause/play, previous channel, favorites, channel list; distinct from Series; preserve list/browser/last/scheduler ownership |
+| V6 Narrow/adaptive | Physical left→right always; 48 dp targets, 2 dp gaps, 6/5 dp tray padding; Series/Live 4+3 below 376 dp; Movie single row at 260 dp; Movie 224–259 dp pending D-01; below 224 dp vertical scroll 3+2 (Movie) / 3+2+2 (Series/Live); preserve modal/Resume/error/lock ownership |
+
+The exact slot tables and wide/narrow placement rules are in the V6 `PLAYBACK.md` annex (SHA-256
+`426bf72c06c46a33a9a6e7d02f2773c6a6067f65c3ada97f3957a040e7f632b0`) and shared contract §21.
+Implementation of the player variants belongs to later authorized player batches; Batch 1 did not
+change playback behavior. Capture remains OFF; owner acceptance is PENDING for exact candidates.

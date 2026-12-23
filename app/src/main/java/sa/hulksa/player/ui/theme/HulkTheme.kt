@@ -31,17 +31,74 @@ data class HulkColors(
     val danger: Color = Color(0xFFFF746C),
 )
 
+/**
+ * Horizon Gold V6 semantic token layer (P01). Immutable roles are opt-in for migrated
+ * surfaces; legacy [HulkColors] and Material defaults remain untouched for unported callers.
+ */
+@Immutable
+data class HulkV6Colors(
+    val canvas: Color = Color(0xFF0E0E0E),
+    val underlay: Color = Color(0xFF0B0B0B),
+    val sheet: Color = Color(0xFF1D1D1C),
+    val raised: Color = Color(0xFF222220),
+    val end: Color = Color(0xFF1B1B1A),
+    val rule: Color = Color(0x17FFFFFF),
+    val utility: Color = Color(0x0EFFFFFF),
+    val action: Color = Color(0xFFE6C352),
+    val persistent: Color = Color(0xFFE6C352),
+    val progress: Color = Color(0xFFE6C352),
+    val onAction: Color = Color(0xFF161307),
+    val remote: Color = Color(0xFFFFF0A8),
+    val innerKeyline: Color = Color(0xBA130F09),
+    val text: Color = Color(0xFFFAF5E7),
+    val label: Color = Color(0xFFDFDACE),
+    val secondary: Color = Color(0xFFC0BAAE),
+    val hint: Color = Color(0xFFA09D92),
+    val negative: Color = Color(0xFFFF837E),
+    val tint: Color = Color(0x19E6C352),
+    val focusFill: Color = Color(0x0DFFFFFF),
+    val selectedFocusFill: Color = Color(0x2BE6C352),
+    val video: Color = Color(0xFF050505),
+    val toast: Color = Color(0xFF242423),
+    val categoryFocus: Color = Color(0xFF252525),
+)
+
+@Immutable
+data class HulkV6FontFamilies(
+    val manrope: FontFamily,
+    val alexandria: FontFamily,
+    val arefRuqaa: FontFamily,
+)
+
 val LocalHulkColors = staticCompositionLocalOf { HulkColors() }
+val LocalHulkV6Colors = staticCompositionLocalOf { HulkV6Colors() }
+val LocalHulkV6Fonts = staticCompositionLocalOf<HulkV6FontFamilies?> { null }
 
 @Composable
 fun HulkTheme(content: @Composable () -> Unit) {
     val colors = HulkColors()
+    val v6Colors = HulkV6Colors()
     val plex = FontFamily(
         Font(R.font.ibm_plex_sans_arabic_regular, FontWeight.Normal),
         Font(R.font.ibm_plex_sans_arabic_medium, FontWeight.Medium),
         Font(R.font.ibm_plex_sans_arabic_semibold, FontWeight.SemiBold),
         Font(R.font.ibm_plex_sans_arabic_bold, FontWeight.Bold),
     )
+    val manrope = FontFamily(
+        Font(R.font.manrope_400, FontWeight.Normal),
+        Font(R.font.manrope_500, FontWeight.Medium),
+        Font(R.font.manrope_600, FontWeight.SemiBold),
+        Font(R.font.manrope_700, FontWeight.Bold),
+        Font(R.font.manrope_800, FontWeight.ExtraBold),
+    )
+    val alexandria = FontFamily(
+        Font(R.font.alexandria_400, FontWeight.Normal),
+        Font(R.font.alexandria_500, FontWeight.Medium),
+        Font(R.font.alexandria_600, FontWeight.SemiBold),
+        Font(R.font.alexandria_700, FontWeight.Bold),
+        Font(R.font.alexandria_800, FontWeight.ExtraBold),
+    )
+    val arefRuqaa = FontFamily(Font(R.font.aref_ruqaa_700, FontWeight.Bold))
     val baseTypography = Typography()
     val typography = Typography(
         displayLarge = baseTypography.displayLarge.withFamily(plex),
@@ -62,6 +119,8 @@ fun HulkTheme(content: @Composable () -> Unit) {
     )
     CompositionLocalProvider(
         LocalHulkColors provides colors,
+        LocalHulkV6Colors provides v6Colors,
+        LocalHulkV6Fonts provides HulkV6FontFamilies(manrope, alexandria, arefRuqaa),
         LocalLayoutDirection provides LayoutDirection.Rtl,
     ) {
         MaterialTheme(
@@ -85,3 +144,67 @@ fun HulkTheme(content: @Composable () -> Unit) {
 }
 
 private fun TextStyle.withFamily(fontFamily: FontFamily): TextStyle = copy(fontFamily = fontFamily)
+
+// ---------------------------------------------------------------------------
+// V6 text and bidi helpers (pure, JVM-testable).
+// ---------------------------------------------------------------------------
+
+private const val LRI = '\u2066'
+private const val PDI = '\u2069'
+
+private fun isLatinOrDigit(c: Char): Boolean =
+    c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9'
+
+private fun isDirectionalJoiner(c: Char): Boolean =
+    c == '.' || c == ',' || c == ':' || c == '+' || c == '-' || c == '/' || c == '%' || c == '×'
+
+/**
+ * Wraps LTR runs (Latin provider names, years, numeric values, terminal HD/4K quality suffixes)
+ * in Unicode LRI/PDI isolates. Arabic text and existing isolates are preserved verbatim. The
+ * canonical source string is never modified by display helpers; this only affects rendering.
+ */
+fun v6BidiIsolate(text: String): String {
+    if (text.isEmpty()) return text
+    val out = StringBuilder(text.length + 8)
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (c == LRI || c == PDI) {
+            out.append(c)
+            i += 1
+            continue
+        }
+        if (isLatinOrDigit(c)) {
+            val start = i
+            i += 1
+            while (i < text.length) {
+                val n = text[i]
+                if (isLatinOrDigit(n)) {
+                    i += 1
+                } else if (isDirectionalJoiner(n) && i + 1 < text.length && isLatinOrDigit(text[i + 1])) {
+                    i += 1
+                } else {
+                    break
+                }
+            }
+            out.append(LRI).append(text, start, i).append(PDI)
+        } else {
+            out.append(c)
+            i += 1
+        }
+    }
+    return out.toString()
+}
+
+/** Aref Ruqaa is restricted to short pure-Arabic display titles; everything else uses sans. */
+fun v6UseDisplayFaceForTitle(title: String): Boolean {
+    val trimmed = title.trim()
+    if (trimmed.isEmpty() || trimmed.length > 24) return false
+    var hasArabic = false
+    for (c in trimmed) {
+        if (isLatinOrDigit(c)) return false
+        if (c in '\u0600'..'\u06FF') hasArabic = true
+        if (c in '\u0660'..'\u0669') return false
+    }
+    return hasArabic
+}

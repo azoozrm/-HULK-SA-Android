@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
@@ -44,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import sa.hulksa.player.MainDestination
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
 
 private data class StableMobileEntry(
     val destination: MainDestination,
@@ -102,16 +106,15 @@ internal fun StableMobileBottomNavigation(
 ) {
     if (WindowInsets.isImeVisible) return
 
-    val visibleEntries = if (downloadsEnabled) {
-        stableMobileEntries
-    } else {
-        stableMobileEntries.filterNot { it.destination == MainDestination.DOWNLOADS }
-    }
+    // P01 Horizon Gold shell: four primary destinations ordered from the physical right
+    // (Home, Live, Movies, Series). Secondary destinations live in the persistent header/menu.
+    val visibleEntries = stableMobileEntries.take(4)
+    val v6 = LocalHulkV6Colors.current
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF090A07))
+            .background(v6.underlay)
             .navigationBarsPadding()
             .padding(
                 horizontal = MOBILE_BOTTOM_NAVIGATION_HORIZONTAL_PADDING,
@@ -186,13 +189,11 @@ private fun StableMobileNavItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHulkColors.current
-    val scale by animateFloatAsState(
-        targetValue = if (active) 1.07f else 1f,
-        label = "stableMobileNavScale",
-    )
+    val v6 = LocalHulkV6Colors.current
+    val fonts = LocalHulkV6Fonts.current
     val shape = RoundedCornerShape(12.dp)
 
-    Column(
+    Box(
         modifier = modifier
             .height(MOBILE_BOTTOM_NAVIGATION_ITEM_HEIGHT)
             .then(
@@ -203,36 +204,40 @@ private fun StableMobileNavItem(
                 },
             )
             .clip(shape)
-            .background(
-                if (active) colors.gold.copy(alpha = .16f)
-                else Color.Transparent,
-            )
+            .background(if (active) v6.tint else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (active) colors.goldBright else colors.textMuted,
-            modifier = Modifier
-                .size(22.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    shadowElevation = if (active) 5.dp.toPx() else 0f
-                },
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            color = if (active) colors.text else colors.textMuted,
-            fontSize = 8.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 2,
-            lineHeight = 8.sp,
-            textAlign = TextAlign.Center,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) v6.action else v6.secondary,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                color = if (active) v6.action else v6.secondary,
+                fontFamily = fonts?.alexandria,
+                fontSize = 9.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 2,
+                lineHeight = 11.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 1.dp)
+                .width(if (active) 18.dp else 0.dp)
+                .height(2.dp)
+                .background(if (active) v6.action else Color.Transparent),
         )
     }
 }

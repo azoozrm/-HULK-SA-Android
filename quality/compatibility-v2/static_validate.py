@@ -10,6 +10,7 @@ import json
 import re
 import struct
 import sys
+import zipfile
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,6 +53,71 @@ FORBIDDEN_PRODUCTION_MARKERS = (
     "qa-tv-",
     "compatibilityTestOverlay",
 )
+# Horizon Gold V6 production boundary (P00 06 / D-07). These are prototype review
+# artifacts, illustration sheets, demo data markers and synthetic fixture inputs that must
+# never ship in production sources or the APK. Test sources are intentionally excluded.
+V6_EXCLUDED_FILENAMES = {
+    "neo4k-horizon-gold-v6.html",
+    "review.html",
+    "neo4k-horizon-gold-v6.pdf",
+    "assemble.py",
+    "cases.json",
+    "tokens.json",
+    "shell.txt",
+    "account.js",
+    "actions.js",
+    "cinema.js",
+    "core.js",
+    "studio.js",
+    "watch.js",
+    "main.css",
+    "symbols.svg",
+    "manifest.sha256",
+}
+V6_EXCLUDED_SUFFIXES = (".woff2", ".woff")
+V6_EXCLUDED_SHA256 = {
+    "f4929045a51821e6453f1d43ed7eb3991c65dde32316fe46676321af8d88b034": "NEO4K-Horizon-Gold-V6.html",
+    "7b3e838a61e0ec65a791ba3269c22edfcdd8407699c5ce883cc7839fbd2f691d": "REVIEW.html",
+    "c820781e21c5c283d493fd4d30d757eb84f6c2b1f1b8fd05249bae81e93d470d": "reference/NEO4K-Horizon-Gold-V6.pdf",
+    "b0df19d196049f06b3d59c94f2985cd90ce156b7affe9fce3d0a721d7ed2f91b": "design/assemble.py",
+    "83013ab1df924e31f15254f1c4a99d222ab6061c1af608d5775d60e6511b3de0": "design/cases.json",
+    "3be449d12f821320e203d872c7d47b0d919930dc5f95befee6eb2eb9df99e42d": "design/tokens.json",
+    "22102fc45d0175b7769f36dba87a62dfb7a7c756302a39b886e548cd1e9df3ad": "design/shell.txt",
+    "c8e3ba7d54dcdd1757115b01199be35711990399bf48529d0f0f42b448e9a02f": "design/media/19d1.webp",
+    "50e63b44c86e693ba74391aebf37b5823056b2eb1920289ada7b37c3def0a47c": "design/media/3dc3.webp",
+    "3b9302ec3174af8d6444524e77bdad791223bdadc7c82c476fd141268e4ec423": "design/media/4fa4.webp",
+    "8c0c1f17ddb3ae50a684f85634bd5b0a75945a889f5749699496cec6c0ef9d12": "design/media/cb27.webp",
+    "427997fec9c57f5b74ee42bc55a345cf88174b56943c1bd6d718b25e8775d8ab": "design/media/still.webp",
+}
+V6_FORBIDDEN_FIXTURE_MARKERS = (
+    "PIN 1234",
+    "neo.demo",
+    "DEMO-1234",
+    "048 362",
+    "2027/03/22",
+    "HG-0",
+)
+V6_REQUIRED_ASSET_NOTICES = (
+    "app/src/main/assets/licenses/@fontsource-aref-ruqaa.txt",
+    "app/src/main/assets/licenses/@fontsource-variable-alexandria.txt",
+    "app/src/main/assets/licenses/@fontsource-variable-manrope.txt",
+    "app/src/main/assets/licenses/@phosphor-icons-core.txt",
+)
+V6_REQUIRED_FONTS = (
+    "manrope_400.ttf",
+    "manrope_500.ttf",
+    "manrope_600.ttf",
+    "manrope_700.ttf",
+    "manrope_800.ttf",
+    "alexandria_400.ttf",
+    "alexandria_500.ttf",
+    "alexandria_600.ttf",
+    "alexandria_700.ttf",
+    "alexandria_800.ttf",
+    "aref_ruqaa_700.ttf",
+)
+# Existing approved login poster wall assets are not prototype illustration sheets and are
+# allowed by path; the guard relying on exact excluded hashes above avoids false positives.
 LEGACY_PATHS = (
     "qa/compatibility",
     "qa/quality",
@@ -166,6 +232,112 @@ def player_focus_race_findings(text: str) -> list[str]:
     if delayed.search(text):
         findings.append("time-delayed requestFocus")
     return findings
+
+
+def _is_excluded_fixture_name(name: str) -> bool:
+    lowered = name.replace("\\", "/").lower()
+    base = lowered.rsplit("/", 1)[-1]
+    if base in V6_EXCLUDED_FILENAMES:
+        return True
+    if lowered.endswith(V6_EXCLUDED_SUFFIXES):
+        return True
+    return any(
+        lowered.endswith(suffix)
+        for suffix in ("/design/media/", "/design/web/", "/reference/neo4k-horizon-gold-v6.pdf")
+    )
+
+
+def scan_production_fixture_violations(repo_root: Path) -> list[str]:
+    """Return D-07 findings from production inputs (app/src/main and build configs).
+
+    Excludes app/src/test and app/src/androidTest by construction: deterministic fixtures and
+    state injection are permitted only in test sources.
+    """
+    findings: list[str] = []
+    main_root = repo_root / "app/src/main"
+    if not main_root.is_dir():
+        return ["app/src/main is missing"]
+    text_suffixes = {
+        ".kt", ".java", ".xml", ".json", ".js", ".html", ".htm", ".txt", ".csv",
+        ".md", ".css", ".svg", ".properties", ".gradle", ".kts",
+    }
+    for path in sorted(p for p in main_root.rglob("*") if p.is_file()):
+        relative = path.relative_to(repo_root).as_posix()
+        if _is_excluded_fixture_name(relative):
+            findings.append(f"{relative}: excluded prototype/fixture filename")
+            continue
+        try:
+            digest = sha256(path)
+        except OSError as exc:
+            findings.append(f"{relative}: unreadable ({exc})")
+            continue
+        if digest in V6_EXCLUDED_SHA256:
+            findings.append(f"{relative}: exact excluded artifact bytes ({V6_EXCLUDED_SHA256[digest]})")
+            continue
+        if path.suffix.lower() in text_suffixes:
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for marker in V6_FORBIDDEN_FIXTURE_MARKERS:
+                if marker in text:
+                    findings.append(f"{relative}: forbidden demo/fixture marker {marker!r}")
+    return findings
+
+
+def scan_apk_fixture_violations(apk_path: Path) -> list[str]:
+    """Return D-07 findings from all APK entries (names, hashes and bytes)."""
+    findings: list[str] = []
+    if not apk_path.is_file():
+        return [f"{apk_path}: APK is missing"]
+    try:
+        archive = zipfile.ZipFile(apk_path, "r")
+    except (OSError, zipfile.BadZipFile) as exc:
+        return [f"{apk_path}: unreadable APK ({exc})"]
+    with archive:
+        names = archive.namelist()
+        if len(names) != len(set(names)):
+            findings.append("duplicate APK zip entries present")
+        for info in archive.infolist():
+            name = info.filename
+            if _is_excluded_fixture_name(name):
+                findings.append(f"{name}: excluded prototype/fixture path inside APK")
+                continue
+            if info.is_dir():
+                continue
+            try:
+                data = archive.read(info)
+            except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+                findings.append(f"{name}: unreadable entry ({exc})")
+                continue
+            digest = hashlib.sha256(data).hexdigest()
+            if digest in V6_EXCLUDED_SHA256:
+                findings.append(f"{name}: exact excluded artifact hash ({V6_EXCLUDED_SHA256[digest]})")
+            for marker in V6_FORBIDDEN_FIXTURE_MARKERS:
+                encoded = marker.encode("utf-8")
+                if encoded in data:
+                    # Markers are checked in every entry; binary resources are unlikely to
+                    # collide with these long literal demo identifiers.
+                    findings.append(f"{name}: forbidden demo/fixture marker {marker!r} in APK entry")
+    return findings
+
+
+def validate_apk(apk_path: Path) -> list[Check]:
+    checks: list[Check] = []
+    findings = scan_apk_fixture_violations(apk_path)
+    checks.append(
+        Check(
+            "apk-production-fixture-guard",
+            "PASS" if not findings else "FAIL",
+            (
+                "Built APK contains no excluded prototype/fixture artifacts or demo markers"
+                if not findings
+                else "Built APK production fixture guard failed: " + "; ".join(findings[:20])
+            ),
+            [str(apk_path)],
+        )
+    )
+    return checks
 
 
 def validate_repo(repo_root: Path, expected_logo_sha256: str = DEFAULT_LOGO_SHA256) -> list[Check]:
@@ -424,6 +596,50 @@ def validate_repo(repo_root: Path, expected_logo_sha256: str = DEFAULT_LOGO_SHA2
         "Hardcoded pixel layout candidates found: " + ", ".join(hardcoded_pixel_hits),
         hardcoded_pixel_hits or ["app/src/main"],
     )
+    fixture_findings = scan_production_fixture_violations(repo_root)
+    add(
+        "production-fixture-guard",
+        not fixture_findings,
+        "Production inputs contain no prototype HTML/PDF, illustration sheets, demo fixtures or fixture logic",
+        "Production fixture guard failed: " + "; ".join(fixture_findings[:20]),
+        fixture_findings or ["app/src/main"],
+    )
+    missing_fonts = [
+        relative for relative in V6_REQUIRED_FONTS
+        if not (repo_root / "app/src/main/res/font" / relative).is_file()
+    ]
+    missing_notices = [
+        relative for relative in V6_REQUIRED_ASSET_NOTICES
+        if not (repo_root / relative).is_file()
+    ]
+    icon_registry = repo_root / "app/src/main/assets/icons/phosphor/icon-index.csv"
+    has_v6_assets = (
+        (repo_root / "app/src/main/res/font").is_dir()
+        or (repo_root / "app/src/main/assets/icons").is_dir()
+    )
+    if has_v6_assets:
+        notice_text = ""
+        for relative in V6_REQUIRED_ASSET_NOTICES:
+            notice_path = repo_root / relative
+            if notice_path.is_file():
+                notice_text += notice_path.read_text(encoding="utf-8", errors="replace")
+        notices_ok = (
+            not missing_notices
+            and "SIL OPEN FONT LICENSE" in notice_text.upper()
+            and "MIT" in notice_text.upper()
+            and icon_registry.is_file()
+        )
+        add(
+            "v6-approved-assets-and-notices",
+            not missing_fonts and notices_ok,
+            "Approved V6 fonts/icons and OFL/MIT notices are present",
+            "V6 asset/license requirement incomplete: missing_fonts="
+            + ",".join(missing_fonts)
+            + " missing_notices="
+            + ",".join(missing_notices)
+            + f" icon_registry={icon_registry.is_file()}",
+            ["app/src/main/res/font", "app/src/main/assets/licenses", str(icon_registry)],
+        )
 
     player_file = repo_root / "app/src/main/java/sa/hulksa/player/ui/screens/PlayerScreen.kt"
     if player_file.is_file():
@@ -522,8 +738,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-root", type=Path, default=Path("."))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--expected-logo-sha256", default=DEFAULT_LOGO_SHA256)
+    parser.add_argument("--apk", type=Path, help="Also run the D-07 production fixture guard on a built APK")
     args = parser.parse_args(argv)
     checks = validate_repo(args.repo_root.resolve(), args.expected_logo_sha256)
+    if args.apk is not None:
+        checks.extend(validate_apk(args.apk.resolve()))
     payload = write_reports(checks, args.out)
     print(json.dumps(payload["summary"], sort_keys=True))
     return 1 if payload["summary"]["FAIL"] else 0

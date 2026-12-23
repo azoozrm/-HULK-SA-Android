@@ -85,9 +85,10 @@ class SingleMobileNavigationOwnerContractTest(unittest.TestCase):
         shell = self.read(MAIN_SHELL)
         search = self.read(SMART_SEARCH)
 
-        rail = shell.index("CinematicNavigationRail(")
+        # Horizon Gold V6 keeps the same TV/expanded ownership through the persistent header.
+        header = shell.index("HorizonV6ShellHeader(")
         shell_spacer = shell.index("stableMobileNavigationReservedHeight(")
-        self.assertLess(rail, shell_spacer)
+        self.assertLess(header, shell_spacer)
         self.assertIn("if (useNavigationRail) {", shell)
         self.assertIn("initialAllFocusRequester = tvCatalogAllFocusRequesters[state.destination]", shell)
         self.assertIn(".focusRequester(currentTvContentFocusRequester)", shell)

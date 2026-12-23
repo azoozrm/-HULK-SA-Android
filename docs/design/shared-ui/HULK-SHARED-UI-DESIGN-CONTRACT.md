@@ -59,6 +59,8 @@ and bold, existing typography roles, original HS assets, RTL policy, shapes and 
 Colors and dimensions come from accepted source, not photographed displays or generated boards.
 For owner-adopted V5 neutral roles only, section 19.2 specifies the new exact source targets.
 
+> **Scoped V6 supersession pointer:** for surfaces migrated to Horizon Gold V6, section 21 supersedes conflicting visual geometry/palette/typography/player-control limits below. Unported callers keep these accepted defaults until their own authorized phase. Historical decisions and evidence remain unchanged.
+
 | Token | Exact value | Role |
 | --- | --- | --- |
 | gold | #E6C352 | Warm accent, semantic icons, primary fill, committed category, specified progress |
@@ -154,6 +156,8 @@ accepted expressions in section 4.1.
 
 ## 4. Catalog, categories and cards
 
+> **Scoped V6 supersession pointer:** for surfaces migrated to Horizon Gold V6, section 21 supersedes conflicting visual geometry/palette/typography/player-control limits below. Unported callers keep these accepted defaults until their own authorized phase. Historical decisions and evidence remain unchanged.
+
 Keep the accepted toolbar hierarchy: real section title/count, Search, Refresh and Category
 Management, with its existing type, shapes and content gutters. Category appearance and
 management follow the later Live reference below. Category width follows real wording.
@@ -166,6 +170,8 @@ long-press reorder belongs exclusively to Category Management. Notices stay with
 gutter and do not cover the navigation rail.
 
 ### 4.1 Category strip and selector appearance — Live reference
+
+> **Scoped V6 supersession pointer:** migrated V6 catalogs use vertical full-name category lists/drawers and V6 management chrome per section 21; selection-only semantics and manager-only mutation remain.
 
 Use the accepted Live strip on phone and TV: `LiveCategoryBar`, its fixed-category `FocusButton`
 call sites and its actual `rememberLiveCategoryStripMetrics` / `LiveCategoryChip` expressions.
@@ -203,6 +209,8 @@ show reorder instructions after a long press. Channel/media-item long-press favo
 separate existing behavior.
 
 ### 4.2 Category Management — sole ordering and hide/show surface
+
+> **Scoped V6 supersession pointer:** migrated V6 catalogs use vertical full-name category lists/drawers and V6 management chrome per section 21; selection-only semantics and manager-only mutation remain.
 
 Use the accepted Live manager composition: centered bounded dark dialog, fixed title/scope line,
 one scrolling category list and the fixed centered `تم` footer. Adapt within actual safe window
@@ -285,6 +293,8 @@ left/bottom TV safe insets. Preserve accepted column/adaptive artwork policies, 
 column count. Short windows may use the existing bounded artwork reduction or scroll.
 
 ## 5. TV navigation and adaptive behavior
+
+> **Scoped V6 supersession pointer:** for surfaces migrated to Horizon Gold V6, section 21 supersedes conflicting visual geometry/palette/typography/player-control limits below. Unported callers keep these accepted defaults until their own authorized phase. Historical decisions and evidence remain unchanged.
 
 Preserve the accepted R10 Movies single scroll owner and scoped BringIntoView policy.
 Fully visible LEFT/RIGHT moves in any row cause no vertical movement or card resizing.
@@ -370,6 +380,8 @@ cancellation, stale-result protection and valid local/downloaded-media exemption
 
 ## 8. Player, timeline, More and time picker
 
+> **Scoped V6 supersession pointer:** for surfaces migrated to Horizon Gold V6, section 21 supersedes conflicting visual geometry/palette/typography/player-control limits below. Unported callers keep these accepted defaults until their own authorized phase. Historical decisions and evidence remain unchanged.
+
 The accepted Movies player is the implementation baseline for future shared players:
 dominant video, restrained gradients, original top-bar assets/context, thin timeline and compact
 icon-above-caption tools. No tall outlined dock or oversized play control.
@@ -411,6 +423,10 @@ disabled unknown-duration path and complete `انتقال` / `رجوع` actions.
 confirm commits once. BACK restores the Go-to-time More row.
 
 ## 9. Section-specific variants
+
+> **Scoped V6 supersession pointer:** for surfaces migrated to Horizon Gold V6, section 21 supersedes conflicting visual geometry/palette/typography/player-control limits below. Unported callers keep these accepted defaults until their own authorized phase. Historical decisions and evidence remain unchanged.
+
+> **V6 Matches exclusion:** Matches entry points and routes are omitted from V6 presentation; underlying code, data, football infrastructure and ordinary provider/live channel categories are preserved with no deletion authority.
 
 | Section | Shared appearance | Functions that remain specific |
 | --- | --- | --- |
@@ -1673,6 +1689,8 @@ PR #351 heart/focus corrections remain unchanged. R03 owner acceptance is PENDIN
 verification and static artwork inspection are not Android runtime or device visual acceptance.
 ## 19. Owner-adopted NEO 4K neutral-surface standard — Version 5 (2026-11-19)
 
+> **Scoped V6 supersession pointer:** for surfaces migrated to Horizon Gold V6, section 21 supersedes conflicting visual geometry/palette/typography/player-control limits below. Unported callers keep these accepted defaults until their own authorized phase. Historical decisions and evidence remain unchanged.
+
 ### 19.1 Decision, precedence, and scope
 
 On 2026-11-19 (Asia/Riyadh), the owner rejected the yellow/olive wash on football cards,
@@ -1759,6 +1777,8 @@ apply the neutral control body and preserve its real emphasis/semantic accent an
 do not change that action's meaning or safety.
 
 ### 19.3 Football and common Category Management — approved composition
+
+> **Scoped V6 supersession pointer:** migrated V6 catalogs use vertical full-name category lists/drawers and V6 management chrome per section 21; selection-only semantics and manager-only mutation remain.
 
 - FootballHomeCard, FootballHomeTeam and FootballCompetitionMark / FootballCrest:
   maintain the current horizontal adaptive Home rail, stable card identities, widths,
@@ -1892,6 +1912,8 @@ and exact-candidate visual acceptance pending.
 
 ## 20. Unified management dialogs (owner-approved 2026-11-25)
 
+> **Scoped V6 supersession pointer:** for surfaces migrated to Horizon Gold V6, section 21 supersedes conflicting visual geometry/palette/typography/player-control limits below. Unported callers keep these accepted defaults until their own authorized phase. Historical decisions and evidence remain unchanged.
+
 The owner approved the attached two-state management reference and adopted one window family for
 Home section management and the Live/Movies/Series category managers. This supersedes only the
 manager chrome requirements in section 4.2 for these four dialogs: the long instruction paragraphs
@@ -1984,3 +2006,156 @@ remote key hints with touch-specific hints; the X closes/cancels as above.
 Status at adoption: design ACCEPTED; R02 physical-order and hint-typography corrections applied;
 R03 subtitle removal in all four headers and shared hint strip applied; R04 extended the strip to the Live channel browser; R05 replaced the plain key text and back arrow with outlined OK/BACK keycaps; implementation, build, device and
 exact-candidate owner visual acceptance PENDING.
+
+
+## 21. Horizon Gold V6 adoption (owner-approved 2026-12-23)
+
+### 21.1 Identity, binding and precedence
+
+This section records scoped adoption of the owner-approved Horizon Gold V6 design freeze:
+
+- Freeze archive: `NEO4K-HORIZON-GOLD-V6-FINAL.zip` (29,173,569 bytes), SHA-256
+  `b200e17b389d6a6d889122e597db189ee5802a6d6a1feb2849a539771cc3ef36`.
+- Pinned source baseline: `azoozrm/-HULK-SA-Android` branch
+  `phase-3-v0.9.3.0-adaptive-foundation`, HEAD
+  `148fc98f988817968b0ca35d8e16b2ce32bcb782`.
+- Contract binding hashes (SHA-256): `DESIGN-CONTRACT-V6.md`
+  `84edac91a74ce64305d8edb23cc96bbdc9acaaa91cb4971ecbbdac34635c9581`;
+  `ADAPTIVE.md` `47e7769276094afc86201e9c306d7a18f05ab8dffe0c2dfbe758b9164f003776`;
+  `COMPONENTS.md` `05883f4963095c3758668917f49f62973abe15f38ed47e0e0be44feb3da6eb9d`;
+  `PLAYBACK.md` `426bf72c06c46a33a9a6e7d02f2773c6a6067f65c3ada97f3957a040e7f632b0`;
+  `SCREENS.md` `6c74a57ae9c57a660effe1cff166e627fc9cbd960bcdfb5df6fe019d868ad697`;
+  `design/tokens.json` `3be449d12f821320e203d872c7d47b0d919930dc5f95befee6eb2eb9df99e42d`.
+
+Binding order for migrated visual implementation: explicit owner decisions, the V6 contract and
+its annexes, approved layout references, then compatible V5 details. Live governance, execution,
+evidence and physical contracts are unchanged. Sections 1–20 remain historical accepted records;
+this section supersedes only conflicting visual/interaction provisions on surfaces explicitly
+migrated in an authorized V6 phase. Unported screens and shared callers keep accepted defaults
+through opt-in parameters until their own phase.
+
+### 21.2 Owner decisions
+
+1. Horizon Gold black-and-gold identity with matte near-black environment and one gold action accent;
+   NEO 4K brand, official application ID/signing/data/endpoints untouched.
+2. Vertical categories: Movies, Series and Live use vertical full-name category lists/drawers; no
+   horizontal category strip in V6 presentation; only managers mutate order or visibility.
+3. Dedicated adaptive device layouts driven by actual window constraints, safe insets, posture and
+   input modality (44 named windows × 4 native text scales baseline), not diagonal/model heuristics.
+4. Movies keep five transport controls: More, rewind, pause/play, fast, favorites.
+5. Series uses seven direct controls: More, Previous Episode, rewind 10 s, pause/play, fast 10 s,
+   Next Episode, Favorites (exact physical left→right order); this supersedes every legacy
+   five-control Series limit, helper and test assumption.
+6. Live uses seven dedicated controls: More, last channel, next channel, pause/play, previous
+   channel, favorites, channel list; distinct from Series; scheduler/generation ownership preserved.
+7. Matches is excluded from V6 presentation: omit entry points and routes; no authority to delete
+   underlying code, data, football infrastructure or ordinary provider channel categories.
+8. Existing functional and persistence ownership is preserved: ViewModel, repositories, stores,
+   profile isolation/Kids/PIN/security, downloads/scheduler/storage/service, notifications/operations,
+   login classification, player request/session/resume/error ownership and protected behavior remain
+   with existing source owners.
+
+### 21.3 Tokens and typography
+
+Exact V6 token roles (immutable semantic roles; legacy `HulkColors` defaults remain for unported
+callers): canvas `#0E0E0E`; underlay `#0B0B0B`; sheet `#1D1D1C`; raised `#222220`; end `#1B1B1A`;
+rule `#FFFFFF17`; utility `#FFFFFF0E`; action/persistent/progress `#E6C352`; onAction `#161307`;
+remote focus `#FFF0A8`; inner keyline `#130F09BA` (ARGB `0xBA130F09`); text `#FAF5E7`; label
+`#DFDACE`; secondary `#C0BAAE`; hint `#A09D92`; negative `#FF837E`; tint `#E6C35219`; focus fill
+`#FFFFFF0D`; selected+focus fill `#E6C3522B`; video `#050505`; toast `#242423`. Sheet gradient uses
+140° `#222220` → `#1B1B1A` at 74% with flat `#1D1D1C` fallback on constrained hardware.
+
+Typography binds Manrope (Latin) + Alexandria (Arabic) static 400/500/600/700/800 and Aref Ruqaa
+700 only for short Arabic display titles; longer, mixed-script or missing-art titles use the
+legible sans family and remaining scripts fall back to the system family. Round intermediate weights
+to nearest supplied weight, ties upward. Android applies platform font scaling once (never multiply
+sp by F again); preserve Arabic marks and metrics; no negative tracking or transforms on user text.
+LTR numbers, provider runs and terminal HD/4K suffixes are wrapped in bidi isolates while the
+immutable canonical provider name survives unchanged. Existing IBM Plex fonts remain for unported
+callers until their phase.
+
+### 21.4 Focus, selection and motion
+
+V6 focus is drawn inside existing control bounds: outer pale edge `#FFF0A8` width `0.195 U`
+(snapped to physical px, minimum 3 physical px and minimum 2 dp on Android TV), immediately
+followed inward by the dark separator `#130F09BA` at 1.5 dp, then content/fill. The pale edge is
+never directly adjacent to `#E6C352` (contrast 1.49:1 is insufficient). Shape follows pill/circle/
+rounded rect; no scale, layout growth or clipping. Persistent selection remains distinct and
+persists after focus leaves: selected+focused keeps the selection marker and `#E6C3522B` fill plus
+the inset edge; normal focus fill is `#FFFFFF0D` (category focus tint `#252525`); primary actions
+stay solid gold `#E6C352` with `#161307` content. Pressed ink compresses to 0.978 for the press
+interval without changing hit bounds; disabled content opacity is 38% with geometry retained.
+Motion: route 270 ms, dialog 230 ms, side sheet 210 ms, compact sheet 190 ms, cover 300 ms, ease-out
+`(0, 0, 0.58, 1)`; reduced motion/disabled animations collapse to instantaneous (0 ms). Legacy
+`goldFocusEdge`/`FocusButton` defaults stay unchanged for unported callers; V6 behavior is opt-in.
+
+### 21.5 Adaptive and window/posture contract
+
+Measure usable W/H from current Activity window constraints in dp after consuming safeDrawing,
+caption bars, cutouts, waterfall and gesture margins once, unioning IME bottom with system bottom by
+taking the larger inset. Decorative/video surfaces may draw edge to edge; interactive content stays
+safe. Design unit `U`: compact touch `clamp(min(W,H)/26, 12.9, 15.2)`; larger touch
+`clamp(W/73, 13.3, 17)`; TV `clamp(min(W/90,H/47), 11, 46)`. Role `X U` is `X×U dp` geometry or
+`X×U sp` before platform scaling. Preserve 600/840 width classes, height rules (H<500 short, 500–539
+medium-compressed, H≤360 split), 320–359/360–375/376–459/460–599/600–719/720–839/840–1059/≥1060
+breakpoints, grid formulas with column decrement before art resize, 1440 dp editorial cap for ordinary
+touch sections, TV policy (TV stays TV even with mouse), and state retention across fold/rotation/
+resize/IME/process recreation by stable IDs. Split only on actual separating or occluding display
+features, translate bounds locally, remove actual feature bounds plus 12 dp clearance each side and
+measure panes independently; never split control glyphs or focus rings; missing posture metadata
+uses the continuous safe viewport. The isolated `androidx.window:window:1.5.1` adapter supplies real
+WindowLayoutInfo features; failure/absence falls back safely.
+
+### 21.6 Components, shell and section bindings
+
+C01 header/utility group, C02 four-target bottom bar/menu, C03 primary/secondary actions, C04 feature,
+C05 poster card, C06 rails, C07 category/browser/manager, C08 channel/preview, C09 detail/episode,
+C10 sheet/dialog, C11 form/search, C12 profile/PIN, C13 downloads, C14 settings/notifications, C15
+notice, C16 loading/empty/recovery, C17 player follow `COMPONENTS.md` and `SCREENS.md`.
+
+Persistent shell: header physically right-anchored in Arabic with fitted mark; primary destinations
+in reading order الرئيسية، البث المباشر، الأفلام، المسلسلات with active gold ink + separate underline
+(focus never navigates/clears selection) and rightmost target returning Home; stable source-gated
+utilities for Search, Favorites, Downloads, notifications, settings and profiles. Phone portrait uses
+a four-target bottom bar ordered from physical right; short landscape relocates navigation into the
+compact header; never duplicate the old rail alongside new navigation. Existing route keys, callbacks,
+selection intent, navigation memory and focus ownership remain authoritative.
+
+Cards reserve exactly two title lines (`minLines = maxLines = 2`, line height 1.62, 3.24 em block,
+ellipsis only after line two), metadata slot ≥1.59 em aligned per row, missing metadata stays blank,
+and merged card semantics expose the complete canonical name. Categories and manager rows use natural
+multi-line full names with fixed indicator/visibility columns; no artificial maxLines or ellipsis.
+
+Home (P04): right feature artwork/copy with grouped CTA/heart/info and left independent Continue
+Watching lane at 2.27:1 on TV/wide (stacked on compact/tall), no synopsis; preserve HomeContentSnapshot
+settling, fetch, removal/focus, favorites and progress ownership; missing feature/history/partial load/
+offline/renewal states keep unrelated focus stable.
+
+Catalogues (P03a Movies, P03b Series): vertical full-name categories/drawer, no horizontal strip;
+category selection changes the result set once; TV Left enters the grid, Right/Back restores exact
+category; manager-only mutation (short OK toggle, long OK draft move, arrows move, OK commit once,
+Back cancels draft leaving manager open, next Back closes; touch hold-drag/drop/cancel semantics) with
+existing per-section/per-profile persistence stores preserved.
+
+Player transport (later P11 implementation; recorded here for adoption): physical left→right always;
+Movie five, Series seven direct incl. Previous/Next Episode, Live seven distinct; touch targets
+48×48 dp, 2 dp gaps, 6/5 dp tray padding, Movie 260 dp single-row, Series/Live 376 dp single-row
+else 4+3, `<224 dp` vertical 3+2 / 3+2+2 fallback, Movie 224–259 dp remains D-01 pending decision.
+Preserve R25–R28, physical LTR timeline, modal ownership and player policies. P01 delivers only shared
+edge/layout primitives; P11 behavior is unchanged in Batch 1.
+
+### 21.7 Preservation, assets and licensing
+
+Preserve protected product fields and behavior: application ID/namespace `sa.hulksa.player`, version
+and signing identity, endpoints, ABI policy, official brand assets/hashes, authentication/login
+classification incl. ambiguous-auth fixes, profile isolation/Kids/PIN, navigation/deep links/focus/
+scroll, downloads/notifications/operations and player ownership. Production uses only actual provider/
+account/profile/library data and approved fallback art; never package prototype HTML/PDF/WebP sheets,
+`design/`/`qa/`/`evidence/`/`contracts/`/`engineering/` review files, demo QR/PIN/accounts/timers or
+synthetic fixtures. Approved static fonts (11 TTFs) and 149 Phosphor icons are integrated with OFL and
+MIT notices in app assets/licenses; brand mark bytes remain unchanged.
+
+Status: design direction owner-approved; repository V6 implementation candidate under owner review —
+**PENDING**. Automated visual validation: `NOT RUN — CAPTURE NOT AUTHORIZED`. Android runtime/device
+qualification remains separate and release-blocking; no capture, signing, publication or release
+authority is implied by this adoption.
