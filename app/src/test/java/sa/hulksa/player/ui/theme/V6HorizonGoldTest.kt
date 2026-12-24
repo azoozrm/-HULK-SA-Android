@@ -48,10 +48,11 @@ class V6HorizonGoldTest {
     fun mixedArabicProviderNamesAndQualityTwinsKeepIsolatedRuns() {
         val raw = "فيلم 4K HD"
         val isolated = v6BidiIsolate(raw)
-        assertEquals(2, isolated.count { it == '\u2066' })
-        assertEquals(2, isolated.count { it == '\u2069' })
-        assertTrue(isolated.contains("\u20664K\u2069"))
-        assertTrue(isolated.contains("\u2066HD\u2069"))
+        // R04: a contiguous Latin/provider phrase stays one isolated LTR run so RTL paragraphs
+        // never reverse its internal word order.
+        assertEquals(1, isolated.count { it == '\u2066' })
+        assertEquals(1, isolated.count { it == '\u2069' })
+        assertTrue(isolated.contains("\u20664K HD\u2069"))
         assertTrue(isolated.contains("فيلم"))
         assertEquals(raw, isolated.replace("\u2066", "").replace("\u2069", ""))
     }

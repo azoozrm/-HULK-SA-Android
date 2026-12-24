@@ -19,6 +19,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -91,6 +92,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -114,17 +116,47 @@ import sa.hulksa.player.model.ContentType
 import sa.hulksa.player.model.HistoryEntry
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import sa.hulksa.player.ui.adaptive.astraFamily
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
 import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
 import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import sa.hulksa.player.ui.theme.v6UseDisplayFaceForTitle
 import java.util.Locale
+import kotlin.math.sqrt
 
 internal const val V6_CARD_ARTWORK_ASPECT_RATIO = 69f / 100f
 internal const val V6_CARD_TITLE_LINE_HEIGHT_RATIO = 1.62f
 internal const val V6_CARD_TITLE_MIN_BLOCK_EM = 3.24f
 internal const val V6_CARD_METADATA_MIN_EM = 1.59f
+
+/**
+ * Measured clearance from the outer C05 card bounds to its footer content on Android TV.
+ *
+ * The V6 focus edge (pale outer stroke plus dark inner keyline) is drawn fully inside the card
+ * bounds, and the rounded lower corners pull the inner safe shape inward. The footer title,
+ * metadata and quality badge therefore use this inset on both physical edges and the bottom. It
+ * depends only on the measured card metrics, never on focus state, so normal and focused footer
+ * geometry (and the measured footer height) stay identical.
+ */
+internal fun v6CardTvFooterFocusInsetDp(
+    unitDp: Float,
+    density: Float,
+    isTelevision: Boolean,
+    cornerRadiusDp: Float,
+): Float {
+    if (!isTelevision) return 0f
+    val focusBandDp = v6FocusEdgeWidthDp(
+        unitDp = unitDp,
+        density = density,
+        isTelevision = true,
+    ).value + V6_FOCUS_INNER_KEYLINE.value
+    val radius = cornerRadiusDp.coerceAtLeast(0f)
+    val innerRadius = (radius - focusBandDp).coerceAtLeast(0f)
+    val cornerClearanceDp = radius - innerRadius / sqrt(2f)
+    return maxOf(focusBandDp, cornerClearanceDp)
+}
 
 private data class VerifiedMovieCardMetadata(
     val quality: String? = null,
@@ -376,6 +408,8 @@ fun FocusButton(
     v6Selected: Boolean = false,
     v6ActiveUnderline: Boolean = false,
     v6UnderlineOnlySelection: Boolean = false,
+    fontFamily: FontFamily? = null,
+    horizontalPaddingDp: Dp? = null,
 ) {
     val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
@@ -385,7 +419,9 @@ fun FocusButton(
     val v6UnderlinePx = with(density) {
         (v6Metrics.unitDp * 0.18f).coerceAtLeast(2f).dp.toPx()
     }
-    val v6UnderlineInsetPx = with(density) { 4.dp.toPx() }
+    val v6UnderlineInsetPx = with(density) {
+        if (v6UnderlineOnlySelection) 0.dp.toPx() else 4.dp.toPx()
+    }
     var focused by remember { mutableStateOf(false) }
     val showFocused = focused && adaptiveUi.showFocusHighlights
     val scale by animateFloatAsState(
@@ -398,6 +434,7 @@ fun FocusButton(
         v6Style && primary -> v6.action
         v6Style && showFocused -> if (v6Selected) v6.selectedFocusFill else v6.focusFill
         v6Style && v6Selected -> if (v6UnderlineOnlySelection) Color.Transparent else v6.selectedFocusFill
+        v6Style && v6UnderlineOnlySelection -> Color.Transparent
         v6Style && outlined -> v6.underlay
         v6Style -> v6.sheet
         primary -> colors.gold
@@ -474,7 +511,7 @@ fun FocusButton(
             .onPreviewKeyEvent { e -> if(enabled && onLongClick!=null && e.type==KeyEventType.KeyDown && (e.key==Key.Enter||e.key==Key.DirectionCenter)){onLongClick();true}else false }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(
-                horizontal = if (compact) 12.dp else 21.dp,
+                horizontal = horizontalPaddingDp ?: if (compact) 12.dp else 21.dp,
                 vertical = if (compact) 9.dp else 12.dp,
             ),
     ) {
@@ -482,6 +519,7 @@ fun FocusButton(
             Text(
                 text = if (v6Style) v6BidiIsolate(text) else text,
                 color = textColor,
+                fontFamily = fontFamily,
                 fontSize = (textSizeSp ?: if (compact) 13 else 15).sp,
                 lineHeight = textLineHeightSp?.sp ?: TextUnit.Unspecified,
                 fontWeight = FontWeight.Bold,
@@ -504,6 +542,7 @@ fun FocusButton(
                 Text(
                     text = if (v6Style) v6BidiIsolate(text) else text,
                     color = textColor,
+                    fontFamily = fontFamily,
                     fontSize = (textSizeSp ?: if (compact) 13 else 15).sp,
                     lineHeight = textLineHeightSp?.sp ?: if (compact) 15.sp else 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -586,10 +625,15 @@ fun HulkTextField(
     leadingIcon: ImageVector? = null,
     leadingIconTint: Color? = null,
     endActionSpace: Dp = 0.dp,
+    v6Style: Boolean = false,
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val fonts = LocalHulkV6Fonts.current
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(if (v6Style) (v6Metrics.unitDp * 1.0f).coerceIn(12f, 20f).dp else 12.dp)
+    val fieldFontSize = if (v6Style) v6Metrics.unitDp.coerceIn(13f, 18f).sp else 15.sp
 
     BasicTextField(
         value = value,
@@ -598,23 +642,50 @@ fun HulkTextField(
         modifier = modifier
             .onFocusChanged { focused = it.isFocused }
             .clip(shape)
-            .background(Color(0xFF12130F))
+            .background(if (v6Style) Color(0xFF242423) else Color(0xFF12130F))
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) colors.gold else colors.line,
+                color = if (focused) {
+                    if (v6Style) v6.action else colors.gold
+                } else {
+                    if (v6Style) v6.rule else colors.line
+                },
                 shape = shape,
             )
-            .padding(horizontal = 15.dp, vertical = 13.dp),
+            .then(
+                if (v6Style) {
+                    Modifier.heightIn(min = (v6Metrics.unitDp * 3.45f).coerceIn(48f, 64f).dp)
+                } else Modifier,
+            )
+            .padding(
+                horizontal = if (v6Style) (v6Metrics.unitDp * 1.1f).coerceIn(14f, 24f).dp else 15.dp,
+                vertical = if (v6Style) (v6Metrics.unitDp * 0.6f).coerceIn(8f, 16f).dp else 13.dp,
+            ),
         singleLine = true,
-        textStyle = TextStyle(color = colors.text, fontSize = 15.sp, textAlign = TextAlign.Start),
-        cursorBrush = Brush.verticalGradient(listOf(colors.gold, colors.gold)),
+        textStyle = TextStyle(
+            color = if (v6Style) v6.text else colors.text,
+            fontFamily = if (v6Style) fonts?.alexandria else null,
+            fontSize = fieldFontSize,
+            textAlign = TextAlign.Start,
+        ),
+        cursorBrush = Brush.verticalGradient(
+            listOf(
+                if (v6Style) v6.action else colors.gold,
+                if (v6Style) v6.action else colors.gold,
+            ),
+        ),
         visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         decorationBox = { innerField ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(label, color = colors.textMuted, fontSize = 14.sp)
+                    if (value.isEmpty()) Text(
+                        text = label,
+                        color = if (v6Style) v6.secondary else colors.textMuted,
+                        fontFamily = if (v6Style) fonts?.alexandria else null,
+                        fontSize = if (v6Style) fieldFontSize else 14.sp,
+                    )
                     innerField()
                 }
                 leadingIcon?.let { icon ->
@@ -622,8 +693,8 @@ fun HulkTextField(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = leadingIconTint ?: colors.textMuted,
-                        modifier = Modifier.size(18.dp),
+                        tint = leadingIconTint ?: if (v6Style) v6.secondary else colors.textMuted,
+                        modifier = Modifier.size(if (v6Style) (v6Metrics.unitDp * 1.15f).coerceIn(16f, 24f).dp else 18.dp),
                     )
                 }
                 if (endActionSpace > 0.dp) {
@@ -1056,6 +1127,549 @@ data class BoxedCardArtworkBadge(
  * row (it never appends a row), and [artworkBadge] draws a passive numeric mark inside the square
  * artwork. Both default to null so every existing caller keeps its exact appearance.
  */
+
+/** Display-only metadata line for C05 cards; real fields only, blank stays blank. */
+internal fun v6PosterMetadataText(
+    item: ContentItem,
+    fallbackSecondary: String? = null,
+    seasonCount: Int? = null,
+): String {
+    val fields = listOfNotNull(
+        item.genre?.trim()?.takeIf(String::isNotBlank),
+        item.year?.trim()?.takeIf(String::isNotBlank),
+    )
+    if (fields.isNotEmpty()) return fields.joinToString(" · ")
+    val fallback = listOfNotNull(
+        seasonCount?.takeIf { it > 0 }?.let { "$it موسم" },
+        fallbackSecondary?.trim()?.takeIf(String::isNotBlank),
+    )
+    return fallback.joinToString(" · ")
+}
+
+/**
+ * Horizon Gold V6 C05 poster card (TV, phone, tablet and foldable):
+ * 69:100 artwork, rating on the physical top-left, favorite on the physical top-right,
+ * two-line right-aligned title directly on the canvas and muted metadata below. No footer panel.
+ * Canonical full name remains the merged accessibility label; state keys and callbacks are owned
+ * by the caller and unchanged.
+ */
+@Composable
+private fun AstraPosterCard(
+    item: ContentItem,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    onLongClick: (() -> Unit)?,
+    onFocused: (() -> Unit)?,
+    artworkUrl: String?,
+    onArtworkError: () -> Unit,
+    artworkHeightDp: Dp?,
+    onFooterHeightMeasured: ((Int) -> Unit)?,
+    rating: String?,
+    metadataText: String,
+    footerMetadata: (@Composable () -> Unit)?,
+    artworkBadge: BoxedCardArtworkBadge?,
+    footerAction: (@Composable () -> Unit)?,
+    quality: String? = null,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val adaptiveUi = LocalAdaptiveUi.current
+    val fonts = LocalHulkV6Fonts.current
+    val density = LocalDensity.current
+    val unit = metrics.unitDp
+    val phone = astraFamily(metrics.usableWidthDp, metrics.usableHeightDp, metrics.isTelevision, metrics.hasFeatureData) ==
+        sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE ||
+        astraFamily(metrics.usableWidthDp, metrics.usableHeightDp, metrics.isTelevision, metrics.hasFeatureData) ==
+        sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE_FLAT
+    var focused by remember(item.type, item.id) { mutableStateOf(false) }
+    var remoteLongPressHandled by remember(item.type, item.id) { mutableStateOf(false) }
+    val showFocused = focused && adaptiveUi.showFocusHighlights
+    val shapeRadiusDp = (unit * 1.03f).coerceIn(10f, 24f)
+    val shape = RoundedCornerShape(shapeRadiusDp.dp)
+    val artShape = RoundedCornerShape(shapeRadiusDp.dp)
+    val tvFooterInsetDp = v6CardTvFooterFocusInsetDp(
+        unitDp = unit,
+        density = density.density,
+        isTelevision = adaptiveUi.isTelevision,
+        cornerRadiusDp = shapeRadiusDp,
+    ).dp
+    val footerBottomPadding = if (adaptiveUi.isTelevision) {
+        maxOf((unit * 0.09f).dp, tvFooterInsetDp)
+    } else {
+        (unit * 0.09f).dp
+    }
+    val titleSp = unit * (if (phone) 1.0f else 1.08f)
+    val titleLine = titleSp * V6_CARD_TITLE_LINE_HEIGHT_RATIO
+    val metaSp = unit * 0.87f
+    val metaLine = metaSp * 1.6f
+    val badgeSize = (unit * (if (phone) 2.35f else 2.1f)).coerceIn(22f, 42f).dp
+    val displayTitle = v6DisplayTitle(item.name)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .v6FocusEdge(
+                shape = shape,
+                visible = showFocused,
+                unitDp = unit,
+                isTelevision = adaptiveUi.isTelevision,
+            )
+            .semantics(mergeDescendants = true) { contentDescription = item.name }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused?.invoke()
+            }
+            .onPreviewKeyEvent { event ->
+                if (onLongClick == null || !event.nativeKeyEvent.isRemoteSelectKey()) {
+                    false
+                } else if (event.type == KeyEventType.KeyDown) {
+                    if (
+                        (event.nativeKeyEvent.repeatCount > 0 || event.nativeKeyEvent.isLongPress) &&
+                        !remoteLongPressHandled
+                    ) {
+                        remoteLongPressHandled = true
+                        onLongClick()
+                    }
+                    true
+                } else if (event.type == KeyEventType.KeyUp) {
+                    if (!remoteLongPressHandled) onClick()
+                    remoteLongPressHandled = false
+                    true
+                } else {
+                    false
+                }
+            }
+            .focusable()
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .then(
+                    if (artworkHeightDp != null) {
+                        Modifier.height(artworkHeightDp)
+                    } else {
+                        Modifier.aspectRatio(V6_CARD_ARTWORK_ASPECT_RATIO)
+                    },
+                )
+                .clip(artShape)
+                .background(v6.raised),
+        ) {
+            if (artworkUrl != null) {
+                AsyncImage(
+                    model = artworkUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    placeholder = rememberHulkPlaceholderPainter(),
+                    onError = { onArtworkError() },
+                )
+            } else {
+                HulkFallbackArtwork(Modifier.fillMaxSize(), HulkArtworkSurface.POSTER)
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .border(1.dp, Color.White.copy(alpha = .09f), artShape),
+            )
+            Row(
+                modifier = Modifier
+                    .align(AbsoluteAlignment.TopLeft)
+                    .padding((unit * (if (phone) 0.4f else 0.62f)).coerceIn(4f, 12f).dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val trimmedRating = rating?.trim()?.takeIf(String::isNotBlank)
+                if (trimmedRating != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xD40A0A0A))
+                            .padding(
+                                horizontal = (unit * 0.52f).coerceIn(6f, 12f).dp,
+                                vertical = (unit * 0.24f).coerceIn(2f, 7f).dp,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.v6_ic_star),
+                            contentDescription = null,
+                            tint = v6.action,
+                            modifier = Modifier.size((unit * 0.92f).coerceIn(11f, 18f).dp),
+                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = v6BidiIsolate(trimmedRating),
+                                color = v6.text,
+                                fontFamily = fonts?.manrope,
+                                fontSize = (unit * (if (phone) 0.72f else 0.82f)).coerceIn(10f, 16f).sp,
+                                lineHeight = (unit * (if (phone) 1.0f else 1.1f)).coerceIn(13f, 20f).sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                artworkBadge?.let { badge ->
+                    Box(
+                        modifier = Modifier
+                            .size((unit * 1.55f).coerceIn(22f, 34f).dp)
+                            .clip(CircleShape)
+                            .background(v6.action)
+                            .border(1.dp, Color.Black.copy(alpha = .35f), CircleShape)
+                            .clearAndSetSemantics { contentDescription = badge.contentDescription },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = badge.text,
+                            color = Color.Black,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+            if (isFavorite) {
+                Box(
+                    modifier = Modifier
+                        .align(AbsoluteAlignment.TopRight)
+                        .padding((unit * (if (phone) 0.42f else 0.55f)).coerceIn(4f, 12f).dp)
+                        .size(badgeSize)
+                        .clip(CircleShape)
+                        .background(Color(0xDB0E0E0E)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.v6_ic_heart),
+                        contentDescription = null,
+                        tint = v6.action,
+                        modifier = Modifier.size((badgeSize * 0.56f)),
+                    )
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { onFooterHeightMeasured?.invoke(it.height) }
+                .padding(
+                    start = tvFooterInsetDp,
+                    end = tvFooterInsetDp,
+                    top = (unit * 0.70f).dp,
+                    bottom = footerBottomPadding,
+                ),
+        ) {
+            Text(
+                text = v6BidiIsolate(displayTitle),
+                color = v6.text,
+                fontFamily = fonts?.alexandria,
+                fontWeight = FontWeight.Bold,
+                fontSize = titleSp.sp,
+                lineHeight = titleLine.sp,
+                maxLines = 2,
+                minLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Right,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height((unit * 0.09f).dp))
+            val cleanQuality = quality?.trim()?.takeIf(String::isNotBlank)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = with(density) { (metaSp * V6_CARD_METADATA_MIN_EM).sp.toDp() }),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((unit * 0.4f).coerceIn(4f, 8f).dp),
+            ) {
+                if (footerMetadata != null) {
+                    Box(Modifier.weight(1f)) { footerMetadata() }
+                } else {
+                    Text(
+                        text = v6BidiIsolate(metadataText),
+                        color = v6.secondary,
+                        fontFamily = fonts?.alexandria,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = metaSp.sp,
+                        lineHeight = metaLine.sp,
+                        maxLines = 1,
+                        minLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Right,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (cleanQuality != null) {
+                    // Preserve one clean quality badge in the info row when metadata supplies it;
+                    // never paint a second duplicate badge over the rating pill on the artwork.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = v6BidiIsolate(cleanQuality),
+                            color = v6.text,
+                            fontFamily = fonts?.manrope,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = (metaSp * 0.9f).coerceIn(9f, 15f).sp,
+                            lineHeight = metaLine.sp,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape((unit * 0.32f).coerceIn(4f, 8f).dp))
+                                .background(Color.White.copy(alpha = .08f))
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = .38f),
+                                    shape = RoundedCornerShape((unit * 0.32f).coerceIn(4f, 8f).dp),
+                                )
+                                .padding(horizontal = (unit * 0.42f).coerceIn(5f, 9f).dp),
+                        )
+                    }
+                }
+            }
+            if (footerAction != null) {
+                Spacer(Modifier.height(4.dp))
+                footerAction()
+            }
+        }
+    }
+}
+
+/**
+ * Horizon Gold V6 Continue Watching resume row: 1.56:1 thumbnail at the physical right with the
+ * saved-progress fill on its bottom edge, title/identity/remaining-time copy to its left and a
+ * separate removal control at the physical left. The title is formatted display-only; the source
+ * history identity is never rewritten. Long-press removal semantics remain on the row.
+ */
+@Composable
+internal fun V6ContinueWatchingCard(
+    entry: HistoryEntry,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onFocused: (() -> Unit)? = null,
+    identityText: String? = null,
+    reserveIdentitySlot: Boolean = true,
+    onRemoveRequested: ((HistoryEntry, Boolean) -> Unit)? = null,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val adaptiveUi = LocalAdaptiveUi.current
+    val fonts = LocalHulkV6Fonts.current
+    val density = LocalDensity.current
+    val unit = metrics.unitDp
+    val family = sa.hulksa.player.ui.adaptive.astraFamily(
+        metrics.usableWidthDp, metrics.usableHeightDp, metrics.isTelevision, metrics.hasFeatureData,
+    )
+    val phone = family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE ||
+        family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE_FLAT
+    var focused by remember(entry.key) { mutableStateOf(false) }
+    var removeFocused by remember(entry.key) { mutableStateOf(false) }
+    var artworkFailed by remember(entry.key, entry.posterUrl) { mutableStateOf(false) }
+    var remoteLongPressHandled by remember(entry.key) { mutableStateOf(false) }
+    val canDismiss = !entry.isLive
+    val showFocused = focused && adaptiveUi.showFocusHighlights
+    val showRemoveFocused = removeFocused && adaptiveUi.showFocusHighlights
+    val cardCornerRadiusDp = (unit * 1.0f).coerceIn(10f, 20f)
+    val shape = RoundedCornerShape(cardCornerRadiusDp.dp)
+    val thumbShape = RoundedCornerShape((unit * 0.92f).coerceIn(10f, 18f).dp)
+    // Keep the complete resume row inside the measured TV focus edge/keyline and rounded
+    // corners in both normal and focused states. The inset depends only on card metrics.
+    val tvFocusInsetDp = v6CardTvFooterFocusInsetDp(
+        unitDp = unit,
+        density = density.density,
+        isTelevision = adaptiveUi.isTelevision,
+        cornerRadiusDp = cardCornerRadiusDp,
+    ).dp
+    val displayTitle = v6DisplayTitle(historyPrimaryTitle(entry))
+    val titleSp = unit * (if (phone) 1.04f else 1.09f)
+    val metaSp = unit * 0.83f
+    val playedFraction = movieRecentPlayedFraction(entry.positionMs, entry.durationMs)
+    val elapsed = movieRecentElapsedText(entry.positionMs)
+    val total = movieRecentTotalText(entry.durationMs)
+    val timeText = if (total.isNullOrBlank()) elapsed else "\u2066$elapsed / $total\u2069"
+    val primaryMeta = identityText?.trim()?.takeIf(String::isNotBlank)
+        ?: timeText.takeIf(String::isNotBlank)
+    val remainingMinutes = if (entry.durationMs > entry.positionMs && entry.durationMs > 0L) {
+        ((entry.durationMs - entry.positionMs + 59_999L) / 60_000L).toInt()
+    } else null
+    val etaText = remainingMinutes?.takeIf { it > 0 }?.let { "تبقى $it د" }
+    val requestRemoval: (Boolean) -> Unit = { remote ->
+        if (canDismiss) {
+            if (onRemoveRequested != null) onRemoveRequested(entry, remote)
+        }
+    }
+    val cardRowSurface = family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.FOLD ||
+        (
+            family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.TABLET &&
+                metrics.usableHeightDp <= metrics.usableWidthDp
+            )
+    Row(
+        modifier = modifier
+            .then(
+                if (cardRowSurface) {
+                    Modifier
+                        .clip(shape)
+                        .background(v6.utility)
+                        .border(1.dp, v6.rule, shape)
+                        .padding((unit * 0.43f).coerceIn(5f, 10f).dp)
+                } else {
+                    Modifier
+                },
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .clip(shape)
+                .v6FocusEdge(shape, showFocused, unit, adaptiveUi.isTelevision)
+                .semantics(mergeDescendants = true) { contentDescription = entry.title }
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) onFocused?.invoke()
+                }
+                .onPreviewKeyEvent { event ->
+                    if (!canDismiss || onRemoveRequested == null || !event.nativeKeyEvent.isRemoteSelectKey()) {
+                        false
+                    } else if (event.type == KeyEventType.KeyDown) {
+                        if (
+                            (event.nativeKeyEvent.repeatCount > 0 || event.nativeKeyEvent.isLongPress) &&
+                            !remoteLongPressHandled
+                        ) {
+                            remoteLongPressHandled = true
+                            requestRemoval(true)
+                        }
+                        true
+                    } else if (event.type == KeyEventType.KeyUp) {
+                        if (!remoteLongPressHandled) onClick()
+                        remoteLongPressHandled = false
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .focusable()
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = if (canDismiss && onRemoveRequested != null) ({ requestRemoval(false) }) else null,
+                )
+                .padding(tvFocusInsetDp),
+        ) {
+            val thumbWidth = maxWidth * if (cardRowSurface) 0.41f else 0.45f
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // DOM order in the RTL shell: thumbnail physical right, copy grows to the left.
+                Box(
+                    modifier = Modifier
+                        .width(thumbWidth)
+                        .aspectRatio(1.56f)
+                        .clip(thumbShape)
+                        .background(v6.raised),
+                ) {
+                    if (!entry.posterUrl.isNullOrBlank() && !artworkFailed) {
+                        AsyncImage(
+                            model = entry.posterUrl,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            placeholder = rememberHulkPlaceholderPainter(),
+                            onError = { artworkFailed = true },
+                        )
+                    } else {
+                        HulkFallbackArtwork(Modifier.fillMaxSize(), HulkArtworkSurface.WIDE)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height((unit * 0.27f).coerceIn(3f, 6f).dp)
+                            .background(Color(0x61FFF6D6)),
+                    ) {
+                        PhysicalLeftProgressFill(fraction = playedFraction, color = v6.action)
+                    }
+                }
+                Spacer(Modifier.width((unit * 1.0f).coerceIn(8f, 22f).dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = (unit * 0.2f).dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    Text(
+                        text = v6BidiIsolate(displayTitle),
+                        color = v6.text,
+                        fontFamily = fonts?.alexandria,
+                        fontSize = titleSp.sp,
+                        lineHeight = (titleSp * 1.45f).sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Right,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (primaryMeta != null) {
+                        Spacer(Modifier.height((unit * 0.2f).dp))
+                        Text(
+                            text = v6BidiIsolate(primaryMeta),
+                            color = v6.label,
+                            fontFamily = fonts?.alexandria,
+                            fontSize = metaSp.sp,
+                            lineHeight = (metaSp * 1.55f).sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Right,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else if (reserveIdentitySlot) {
+                        Spacer(Modifier.height((unit * 1.28f).dp))
+                    }
+                    if (etaText != null) {
+                        Text(
+                            text = v6BidiIsolate(etaText),
+                            color = v6.action,
+                            fontFamily = fonts?.alexandria,
+                            fontSize = metaSp.sp,
+                            lineHeight = (metaSp * 1.55f).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Right,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+        if (canDismiss && onRemoveRequested != null) {
+            Box(
+                modifier = Modifier
+                    .size((unit * 2.42f).coerceIn(34f, 48f).dp)
+                    .clip(CircleShape)
+                    .v6FocusEdge(CircleShape, showRemoveFocused, unit, adaptiveUi.isTelevision)
+                    .onFocusChanged { removeFocused = it.isFocused }
+                    .clickable(role = Role.Button) { requestRemoval(false) }
+                    .semantics { contentDescription = "إزالة من المتابعة" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.v6_ic_x),
+                    contentDescription = null,
+                    tint = v6.hint,
+                    modifier = Modifier.size((unit * 1.0f).coerceIn(13f, 20f).dp),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun BoxedCatalogCard(
     item: ContentItem,
@@ -1074,6 +1688,7 @@ internal fun BoxedCatalogCard(
     footerMetadata: (@Composable () -> Unit)? = null,
     artworkBadge: BoxedCardArtworkBadge? = null,
     artworkFallbackUrl: String? = null,
+    quality: String? = null,
     v6Style: Boolean = false,
 ) {
     val colors = LocalHulkColors.current
@@ -1095,6 +1710,33 @@ internal fun BoxedCatalogCard(
         )
     }
     val activeArtworkUrl = activeBoxedCardArtwork(artworkCandidates, failedArtworkUrls)
+    if (v6Style) {
+        AstraPosterCard(
+            item = item,
+            isFavorite = isFavorite,
+            onClick = onClick,
+            modifier = modifier,
+            onLongClick = onLongClick,
+            onFocused = onFocused,
+            artworkUrl = activeArtworkUrl,
+            onArtworkError = {
+                activeArtworkUrl?.let { failedUrl -> failedArtworkUrls = failedArtworkUrls + failedUrl }
+            },
+            artworkHeightDp = artworkHeightDp,
+            onFooterHeightMeasured = onFooterHeightMeasured,
+            rating = footerPrimary,
+            metadataText = v6PosterMetadataText(
+                item = item,
+                fallbackSecondary = footerSecondary,
+                seasonCount = footerSeasonCount,
+            ),
+            footerMetadata = footerMetadata,
+            artworkBadge = artworkBadge,
+            footerAction = footerAction,
+            quality = quality,
+        )
+        return
+    }
     var remoteLongPressHandled by remember { mutableStateOf(false) }
     val showFocused = focused && adaptiveUi.showFocusHighlights
     val scale = if (adaptiveUi.isTelevision || v6Style) {
@@ -1500,6 +2142,7 @@ fun MoviesCatalogBoxedCard(
         footerSecondary = compactMovieDuration(verifiedMovieMetadata.durationMs),
         footerSecondaryIcon = Icons.Rounded.Schedule,
         footerAction = footerAction,
+        quality = verifiedMovieMetadata.quality,
         v6Style = v6Style,
     )
 }
@@ -1552,6 +2195,7 @@ fun SeriesCatalogBoxedCard(
         footerAction = footerAction,
         footerMetadata = footerMetadata,
         artworkBadge = artworkBadge,
+        quality = metadata.quality,
         v6Style = v6Style,
     )
 }
@@ -2677,6 +3321,7 @@ internal fun V6CategoryRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    iconRes: Int? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
@@ -2687,7 +3332,7 @@ internal fun V6CategoryRow(
     val fonts = LocalHulkV6Fonts.current
     var focused by remember { mutableStateOf(false) }
     val showFocused = focused && adaptiveUi.showFocusHighlights
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape((v6Metrics.unitDp * 0.8f).coerceIn(9f, 16f).dp)
     val unit = v6Metrics.unitDp
     Box(
         modifier = modifier
@@ -2698,7 +3343,7 @@ internal fun V6CategoryRow(
                     !enabled -> v6.raised.copy(alpha = 0.38f)
                     showFocused && selected -> v6.selectedFocusFill
                     showFocused -> v6.categoryFocus
-                    selected -> v6.sheet
+                    selected -> v6.tint
                     else -> Color.Transparent
                 },
             )
@@ -2706,12 +3351,16 @@ internal fun V6CategoryRow(
                 if (selected) {
                     Modifier.drawWithContent {
                         drawContent()
-                        // Physical right marker in both RTL and LTR Arabic category lists.
-                        val markerWidth = 3.dp.toPx()
-                        drawRect(
+                        // V6 persistent selection stripe on the physical right edge (26%-74%).
+                        val markerWidth = (unit * 0.23f).dp.toPx().coerceAtLeast(2f)
+                        val radius = markerWidth / 2f
+                        val top = size.height * 0.26f
+                        val bottom = size.height * 0.74f
+                        drawRoundRect(
                             color = v6.action,
-                            topLeft = Offset(size.width - markerWidth, 0f),
-                            size = Size(markerWidth, size.height),
+                            topLeft = Offset(size.width - markerWidth, top),
+                            size = Size(markerWidth, (bottom - top).coerceAtLeast(markerWidth)),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
                         )
                     }
                 } else Modifier,
@@ -2743,12 +3392,18 @@ internal fun V6CategoryRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy((unit * 0.91f).dp),
         ) {
-            if (icon != null) {
-                Icon(
+            when {
+                iconRes != null -> Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = if (selected) v6.action else v6.secondary,
+                    modifier = Modifier.size((unit * 1.55f).coerceIn(18f, 28f).dp),
+                )
+                icon != null -> Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = if (selected) v6.action else v6.secondary,
-                    modifier = Modifier.size((unit * 1.55f).coerceIn(18f, 24f).dp),
+                    modifier = Modifier.size((unit * 1.55f).coerceIn(18f, 28f).dp),
                 )
             }
             Text(

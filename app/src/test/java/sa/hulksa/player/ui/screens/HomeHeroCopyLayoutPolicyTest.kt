@@ -108,14 +108,23 @@ class HomeHeroCopyLayoutPolicyTest {
         availableHeightPx: Int,
     ) {
         assertTrue(placement.fitsContent)
+        assertTrue(placement.genreTopPx >= 0)
+        assertTrue(placement.genreBottomPx <= placement.titleTopPx)
         assertTrue(placement.titleTopPx >= 0)
-        assertTrue(placement.titleBottomPx <= placement.genreTopPx)
-        assertTrue(placement.genreBottomPx <= placement.factsTopPx)
+        assertTrue(placement.titleBottomPx <= placement.factsTopPx)
         assertTrue(
             placement.factsBottomPx + placement.spacing.factsActionsGapPx <=
                 placement.actionsTopPx,
         )
         assertTrue(placement.actionsBottomPx <= availableHeightPx)
+    }
+
+    private fun assertLabelAboveTitleThenFacts(
+        placement: HeroCopyPlacement,
+    ) {
+        assertTrue(placement.genreTopPx >= 0)
+        assertTrue(placement.genreBottomPx <= placement.titleTopPx)
+        assertTrue(placement.titleBottomPx <= placement.factsTopPx)
     }
 
     @Test
@@ -153,12 +162,12 @@ class HomeHeroCopyLayoutPolicyTest {
     }
 
     @Test
-    fun `two wrapped facts rows fit without moving title genre or actions`() {
+    fun `two wrapped facts rows fit below measured label without moving actions`() {
         val placement = nonTvPlacement(copyHeightPx = 234, factsHeightPx = 46)
 
         assertEquals(HeroCopyFallback.NONE, placement.fallback)
-        assertEquals(12, placement.titleTopPx)
-        assertEquals(86, placement.genreTopPx)
+        assertEquals(12, placement.genreTopPx)
+        assertEquals(36, placement.titleTopPx)
         assertEquals(108, placement.factsTopPx)
         assertEquals(154, placement.factsBottomPx)
         assertEquals(164, placement.actionsTopPx)
@@ -208,22 +217,23 @@ class HomeHeroCopyLayoutPolicyTest {
             placement.factsBottomPx + placement.spacing.factsActionsGapPx,
             placement.actionsTopPx,
         )
-        assertEquals(38, placement.titleTopPx)
+        assertEquals(38, placement.genreTopPx)
+        assertEquals(62, placement.titleTopPx)
         assertNonOverlapping(placement, 234)
     }
 
     @Test
-    fun `fixed two-line title slot keeps genre and facts below the title regardless of title line count`() {
+    fun `fixed two-line title slot keeps measured label above title and facts below`() {
         val placement = nonTvPlacement(copyHeightPx = 234, factsHeightPx = 46)
 
         assertEquals(68, placement.titleSlotPx)
         assertEquals(18, placement.genreSlotPx)
         assertEquals(
-            placement.titleTopPx + 68 + normalNonTv.titleGenreGapPx,
-            placement.genreTopPx,
+            placement.genreTopPx + 18 + normalNonTv.titleGenreGapPx,
+            placement.titleTopPx,
         )
         assertEquals(
-            placement.genreTopPx + 18 + normalNonTv.genreFactsGapPx,
+            placement.titleTopPx + 68 + normalNonTv.genreFactsGapPx,
             placement.factsTopPx,
         )
     }
@@ -237,6 +247,53 @@ class HomeHeroCopyLayoutPolicyTest {
         assertEquals(HeroCopyFallback.MINIMAL, minimalPlacement.fallback)
         assertNonOverlapping(compactPlacement, 234)
         assertNonOverlapping(minimalPlacement, 234)
+        assertLabelAboveTitleThenFacts(compactPlacement)
+        assertLabelAboveTitleThenFacts(minimalPlacement)
+    }
+
+    @Test
+    fun `r04b every placement fallback keeps label title facts actions order across font scales`() {
+        val actions = 46
+        val normalFacts = 46
+        val compactFacts = 70
+        val minimalFacts = 80
+        for (scale in listOf(1f, 1.25f, 1.5f, 2f)) {
+            val scaledTitleSlot = (68f * scale).toInt().coerceAtLeast(1)
+            val scaledGenreSlot = (18f * scale).toInt().coerceAtLeast(1)
+            val normalHeight = 12 + scaledGenreSlot + 6 + scaledTitleSlot + 4 +
+                normalFacts + 10 + 24 + actions
+            val compactHeight = 4 + 4 + scaledGenreSlot + 4 + scaledTitleSlot + 4 +
+                compactFacts + 4 + 8 + actions
+            val minimalHeight = scaledGenreSlot + 2 + scaledTitleSlot + 2 +
+                minimalFacts + 4 + actions
+            val cases = listOf(
+                Triple(normalHeight, normalFacts, HeroCopyFallback.NONE),
+                Triple(compactHeight, compactFacts, HeroCopyFallback.COMPACT),
+                Triple(minimalHeight, minimalFacts, HeroCopyFallback.MINIMAL),
+            )
+            for ((height, facts, expectedFallback) in cases) {
+                val placement = nonTvPlacement(
+                    copyHeightPx = height,
+                    factsHeightPx = facts,
+                    genreSlotPx = scaledGenreSlot,
+                    titleSlotPx = scaledTitleSlot,
+                )
+                assertEquals("scale=$scale facts=$facts", expectedFallback, placement.fallback)
+                assertNonOverlapping(placement, height)
+                assertLabelAboveTitleThenFacts(placement)
+                assertTrue(placement.titleBottomPx <= placement.factsTopPx)
+                assertTrue(placement.actionsTopPx >= placement.factsBottomPx)
+            }
+            val overflow = nonTvPlacement(
+                copyHeightPx = 48,
+                factsHeightPx = 120,
+                genreSlotPx = scaledGenreSlot,
+                titleSlotPx = scaledTitleSlot,
+            )
+            assertTrue(!overflow.fitsContent)
+            assertEquals(HeroCopyFallback.MINIMAL, overflow.fallback)
+            assertLabelAboveTitleThenFacts(overflow)
+        }
     }
 
     @Test

@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
@@ -91,53 +94,33 @@ internal fun ManagementDialogHeader(
     onClose: () -> Unit,
     closeFocusRequester: FocusRequester? = null,
 ) {
-    val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
     val fonts = LocalHulkV6Fonts.current
-    Box(
+    val metrics = LocalV6AdaptiveMetrics.current
+    val unit = metrics.unitDp
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("management-dialog-header")
-            .padding(bottom = 14.dp),
+            .padding(bottom = (unit * 0.85f).coerceIn(8f, 18f).dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((unit * 0.55f).dp),
     ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 44.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // The approved reference places the management glyph physically LEFT of the title.
-            // Pin the inner order so the inherited RTL layout direction cannot mirror it.
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = null,
-                        tint = v6.action,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .testTag("management-header-icon"),
-                    )
-                    Text(
-                        text = title,
-                        color = v6.label,
-                        fontFamily = fonts?.alexandria,
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        }
+        Text(
+            text = title,
+            color = v6.text,
+            fontFamily = fonts?.alexandria,
+            fontSize = (unit * 1.48f).coerceIn(18f, 30f).sp,
+            lineHeight = (unit * 2.0f).coerceIn(24f, 42f).sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            modifier = Modifier.weight(1f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Right,
+        )
         ManagementCloseButton(
             description = closeDescription,
             onClick = onClose,
             focusRequester = closeFocusRequester,
-            modifier = Modifier.align(AbsoluteAlignment.CenterLeft),
         )
     }
 }
@@ -149,37 +132,33 @@ private fun ManagementCloseButton(
     focusRequester: FocusRequester?,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
     val metrics = LocalV6AdaptiveMetrics.current
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape((metrics.unitDp * 0.78f).coerceIn(9f, 14f).dp)
+    val diameter = (metrics.unitDp * 2.45f).coerceIn(40f, 56f).dp
+    val shape = CircleShape
     Box(
         modifier = modifier
-            .size(44.dp)
+            .size(diameter)
             .clip(shape)
-            .background(if (focused) v6.raised else v6.sheet)
+            .background(v6.raised)
             .v6FocusEdge(
                 shape = shape,
                 visible = focused,
                 unitDp = metrics.unitDp,
                 isTelevision = LocalAdaptiveUi.current.isTelevision,
             )
-            .border(
-                width = if (focused) 0.dp else 1.dp,
-                color = if (focused) Color.Transparent else v6.rule,
-                shape = shape,
-            )
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.Rounded.Close,
-            contentDescription = description,
-            tint = if (focused) v6.action else v6.label,
-            modifier = Modifier.size(19.dp),
+            painter = androidx.compose.ui.res.painterResource(sa.hulksa.player.R.drawable.v6_ic_close),
+            contentDescription = null,
+            tint = v6.text,
+            modifier = Modifier.size((diameter * 0.46f).coerceIn(16.dp, 26.dp)),
         )
     }
 }
@@ -198,6 +177,10 @@ internal fun ManagementHintBar(
     moving: Boolean,
     reorderEnabled: Boolean,
 ) {
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val fonts = LocalHulkV6Fonts.current
+    val unit = metrics.unitDp
     val hints = when {
         isTv && moving -> listOf(
             ManagementHint("OK", "حفظ"),
@@ -205,36 +188,49 @@ internal fun ManagementHintBar(
             ManagementHint("BACK", "الغاء"),
         )
         isTv -> buildList {
-            add(ManagementHint("OK", "اظهار / اخفاء"))
+            add(ManagementHint("OK", "إخفاء أو إظهار"))
             if (reorderEnabled) add(ManagementHint("OK", "ترتيب", qualifier = "مطولا"))
-            add(ManagementHint("BACK", "حفظ وخروج"))
+            add(ManagementHint("BACK", "خروج"))
         }
-        moving -> listOf(
-            ManagementHint("اسحب", "تحريك"),
-            ManagementHint("افلت", "حفظ"),
-        )
-        else -> buildList {
-            add(ManagementHint("اضغط", "اظهار / اخفاء"))
-            if (reorderEnabled) add(ManagementHint("اضغط", "ترتيب", qualifier = "مطولا"))
-        }
+        else -> emptyList()
     }
     Column(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height((unit * 0.7f).dp))
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(NeoNeutralSurfaces.stroke),
+                .background(v6.rule),
         )
-        Spacer(Modifier.height(9.dp))
-        RemoteHintStrip(
-            items = hints.map { hint ->
-                RemoteHintItem(
-                    key = hint.key,
-                    label = hint.label,
-                    qualifier = hint.qualifier,
-                )
-            },
-        )
+        Spacer(Modifier.height((unit * 0.7f).dp))
+        if (isTv) {
+            RemoteHintStrip(
+                items = hints.map { hint ->
+                    RemoteHintItem(
+                        key = hint.key,
+                        label = hint.label,
+                        qualifier = hint.qualifier,
+                    )
+                },
+            )
+        } else {
+            val touchText = if (moving) {
+                "أفلت للحفظ · اسحب للتحريك"
+            } else if (reorderEnabled) {
+                "لمسة للإخفاء أو الإظهار · اضغط مطولًا واسحب لتغيير الترتيب"
+            } else {
+                "لمسة للإخفاء أو الإظهار"
+            }
+            Text(
+                text = touchText,
+                color = v6.label,
+                fontFamily = fonts?.alexandria,
+                fontSize = (unit * 0.9f).coerceIn(12f, 17f).sp,
+                lineHeight = (unit * 1.55f).coerceIn(19f, 28f).sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = (unit * 0.4f).dp),
+            )
+        }
     }
 }

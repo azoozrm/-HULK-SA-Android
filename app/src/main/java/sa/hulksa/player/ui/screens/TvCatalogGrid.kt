@@ -49,6 +49,10 @@ import sa.hulksa.player.ui.adaptive.HulkWindowWidthClass
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.adaptive.v6CatalogGridColumnCount
+import sa.hulksa.player.ui.adaptive.v6ContentGridColumns
+import sa.hulksa.player.ui.adaptive.astraFamily
+import sa.hulksa.player.ui.adaptive.AstraDeviceFamily
+import sa.hulksa.player.ui.adaptive.astraContentPaddingU
 import sa.hulksa.player.ui.adaptive.tvPremiumWindowPolicy
 import sa.hulksa.player.ui.components.LiveChannelHomeCard
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
@@ -340,6 +344,25 @@ internal fun TvCatalogGrid(
     val bottomContentPadding = metrics.bottomContentPaddingDp.dp
     val focusViewportInset = metrics.focusViewportInsetDp.dp
     val focusSafeBottomInset = metrics.focusSafeBottomInsetDp.dp
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val v6Catalog = destination == MainDestination.MOVIES || destination == MainDestination.SERIES
+    val v6Family = astraFamily(
+        v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, isTelevision, v6Metrics.hasFeatureData,
+    )
+    val v6VerticalSpacing = (v6Metrics.unitDp * 1.5f).dp
+    val v6HorizontalSpacing = when (v6Family) {
+        AstraDeviceFamily.PHONE, AstraDeviceFamily.PHONE_FLAT -> (v6Metrics.unitDp * 0.85f).dp
+        AstraDeviceFamily.FOLD -> (v6Metrics.unitDp * 1.0f).dp
+        AstraDeviceFamily.TABLET -> (v6Metrics.unitDp * 1.3f).dp
+        AstraDeviceFamily.TV -> (v6Metrics.unitDp * 1.1f).dp
+    }
+    val gridHorizontalSpacing = if (v6Catalog) v6HorizontalSpacing else horizontalSpacing
+    val gridVerticalSpacing = if (v6Catalog) v6VerticalSpacing else verticalSpacing
+    val gridStartPadding = if (v6Catalog) 0.dp else horizontalContentPadding
+    val gridEndPadding = if (v6Catalog) 0.dp else focusSafeEndPadding
+    val gridBottomPadding = if (v6Catalog) {
+        (v6Metrics.unitDp * 1.65f).dp
+    } else bottomContentPadding
 
     val remembered = navigationMemory.position(destination)
     val rememberedKeyIndex = contentKeyIndex[remembered.itemKey] ?: -1
@@ -353,6 +376,8 @@ internal fun TvCatalogGrid(
     val density = LocalDensity.current
     val focusViewportInsetPx = with(density) { focusViewportInset.roundToPx() }
     val focusSafeBottomInsetPx = with(density) { focusSafeBottomInset.roundToPx() }
+    val gridFocusInsetPx = if (v6Catalog) 0 else focusViewportInsetPx
+    val gridFocusSafeBottomPx = if (v6Catalog) 0 else focusSafeBottomInsetPx
     val focusMoveState = remember(contentKeys, destination) { TvCatalogFocusMoveState() }
     // The Movies TV D-pad transaction is the sole vertical scroll owner: framework BringIntoView
     // relocation must not move the viewport after focus (Downloads uses the same pattern).
@@ -377,9 +402,9 @@ internal fun TvCatalogGrid(
         return focusedCardScrollCorrection(
             itemTop = targetInfo.offset.y,
             itemBottom = targetInfo.offset.y + targetInfo.size.height,
-            usableStart = layoutInfo.viewportStartOffset + focusViewportInsetPx,
-            usableEnd = layoutInfo.viewportEndOffset - focusSafeBottomInsetPx - focusViewportInsetPx,
-            marginPx = if (boxedCards) focusViewportInsetPx else 0,
+            usableStart = layoutInfo.viewportStartOffset + gridFocusInsetPx,
+            usableEnd = layoutInfo.viewportEndOffset - gridFocusSafeBottomPx - gridFocusInsetPx,
+            marginPx = if (boxedCards) gridFocusInsetPx else 0,
         )
     }
 
@@ -387,10 +412,10 @@ internal fun TvCatalogGrid(
         revealFocusedGridItem(
             gridState = gridState,
             index = index,
-            focusInsetPx = focusViewportInsetPx,
-            safeBottomInsetPx = focusSafeBottomInsetPx,
+            focusInsetPx = gridFocusInsetPx,
+            safeBottomInsetPx = gridFocusSafeBottomPx,
             // Movies add the extra focus margin; Series keeps its historical single-inset bound.
-            extraMarginPx = if (boxedCards) focusViewportInsetPx else 0,
+            extraMarginPx = if (boxedCards) gridFocusInsetPx else 0,
         )
     }
 
@@ -477,11 +502,9 @@ internal fun TvCatalogGrid(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val availableGridWidth = (
-            maxWidth - horizontalContentPadding - focusSafeEndPadding
+            maxWidth - gridStartPadding - gridEndPadding
         ).coerceAtLeast(minCellWidth)
-        val v6Metrics = LocalV6AdaptiveMetrics.current
-        val v6Catalog = destination == MainDestination.MOVIES || destination == MainDestination.SERIES
-        val v6ColumnCount = if (v6Catalog) {
+        val paneColumnCount = if (v6Catalog) {
             v6CatalogGridColumnCount(
                 paneWidthDp = maxWidth.value,
                 paneHeightDp = maxHeight.value,
@@ -490,6 +513,22 @@ internal fun TvCatalogGrid(
                 bookOrUnusualPane = v6PaneConstrained,
             )
         } else 0
+        val v6ColumnCount = if (!v6Catalog) 0 else if (v6PaneConstrained) {
+            paneColumnCount
+        } else {
+            v6ContentGridColumns(
+                viewportWidthDp = v6Metrics.usableWidthDp,
+                viewportHeightDp = v6Metrics.usableHeightDp,
+                gridWidthDp = maxWidth.value,
+                gridHeightDp = maxHeight.value,
+                fontScale = v6Metrics.fontScale,
+                isTelevision = isTelevision,
+                paneConstrained = false,
+                horizontalPaddingDp = 0f,
+                horizontalSpacingDp = v6HorizontalSpacing.value,
+                minCellWidthDp = 100f,
+            )
+        }
         val columnCount = when {
             v6Catalog -> v6ColumnCount
             !isTelevision -> {
@@ -523,10 +562,11 @@ internal fun TvCatalogGrid(
         }
         // Movie-only compact fallback: measure the real footer, then cap only when the accepted
         // square card cannot fit the usable grid window. Normal TVs keep the accepted geometry.
-        val cellWidth = ((availableGridWidth - horizontalSpacing * (columnCount - 1)) / columnCount)
+        val cellWidth = ((availableGridWidth - gridHorizontalSpacing * (columnCount - 1)) / columnCount)
             .coerceAtLeast(1.dp)
         val usableGridHeightPx = with(density) {
-            (maxHeight - horizontalContentPadding - focusSafeBottomInset).coerceAtLeast(1.dp).roundToPx()
+            (maxHeight - gridBottomPadding - (if (v6Catalog) 0.dp else horizontalContentPadding + focusSafeBottomInset))
+                .coerceAtLeast(1.dp).roundToPx()
         }
         var boxedFooterHeightPx by remember(contentKeys) { mutableIntStateOf(0) }
         val compactArtworkHeightPx = if (isTelevision && boxedCards && boxedFooterHeightPx > 0) {
@@ -560,17 +600,17 @@ internal fun TvCatalogGrid(
                 GridCells.Fixed(columnCount)
             },
             horizontalArrangement = Arrangement.spacedBy(
-                if (isTelevision) horizontalSpacing else FAVORITES_MOBILE_HORIZONTAL_SPACING,
+                if (isTelevision) gridHorizontalSpacing else FAVORITES_MOBILE_HORIZONTAL_SPACING,
             ),
             verticalArrangement = Arrangement.spacedBy(
-                if (isTelevision) verticalSpacing else FAVORITES_MOBILE_VERTICAL_SPACING,
+                if (isTelevision) gridVerticalSpacing else FAVORITES_MOBILE_VERTICAL_SPACING,
             ),
             contentPadding = if (isTelevision) {
                 PaddingValues(
-                    start = horizontalContentPadding,
-                    top = horizontalContentPadding,
-                    end = focusSafeEndPadding,
-                    bottom = bottomContentPadding,
+                    start = gridStartPadding,
+                    top = if (v6Catalog) (v6Metrics.unitDp * 0.4f).dp else gridStartPadding,
+                    end = gridEndPadding,
+                    bottom = gridBottomPadding,
                 )
             } else {
                 PaddingValues(
@@ -632,10 +672,10 @@ internal fun TvCatalogGrid(
                             itemCount = content.size,
                             itemTop = targetInfo?.offset?.y,
                             itemBottom = targetInfo?.let { it.offset.y + it.size.height },
-                            viewportStart = layoutInfo.viewportStartOffset + focusViewportInsetPx,
+                            viewportStart = layoutInfo.viewportStartOffset + gridFocusInsetPx,
                             viewportEnd = layoutInfo.viewportEndOffset -
-                                focusSafeBottomInsetPx - focusViewportInsetPx,
-                            extraMargin = if (boxedCards) focusViewportInsetPx else 0,
+                                gridFocusSafeBottomPx - gridFocusInsetPx,
+                            extraMargin = if (boxedCards) gridFocusInsetPx else 0,
                         )
                         if (focusPath == TvCatalogFocusPath.INVALID) {
                             return@onPreviewKeyEvent false

@@ -66,6 +66,30 @@ internal class CatalogScreenModelInput(
     }
 }
 
+internal data class CatalogCategoryCounts(
+    val all: Int,
+    val favorites: Int,
+    val recent: Int,
+    val byCategory: Map<String, Int>,
+)
+
+/** Real item counts for the V6 vertical category list; search filtering never mutates counts. */
+internal fun deriveCatalogCategoryCounts(
+    catalog: Catalog?,
+    favorites: CatalogFavoriteSnapshot,
+    history: List<HistoryEntry>,
+    type: ContentType,
+): CatalogCategoryCounts {
+    val items = catalog?.items.orEmpty()
+    val kind = if (type == ContentType.MOVIE) "movie" else "series"
+    return CatalogCategoryCounts(
+        all = items.size,
+        favorites = items.count { favorites.contains(it) },
+        recent = history.count { it.streamKind == kind && it.isResumable() },
+        byCategory = items.groupingBy(ContentItem::categoryId).eachCount(),
+    )
+}
+
 internal data class CatalogScreenModel(
     val visible: List<ContentItem>,
     val continueWatching: List<HistoryEntry>,

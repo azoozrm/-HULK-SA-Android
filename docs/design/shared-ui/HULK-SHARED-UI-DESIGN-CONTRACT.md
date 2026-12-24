@@ -2113,6 +2113,18 @@ C05 poster card, C06 rails, C07 category/browser/manager, C08 channel/preview, C
 C10 sheet/dialog, C11 form/search, C12 profile/PIN, C13 downloads, C14 settings/notifications, C15
 notice, C16 loading/empty/recovery, C17 player follow `COMPONENTS.md` and `SCREENS.md`.
 
+r04 owner addenda (recorded 2026-12-24): (1) The earlier TV-only batch scope is superseded; the
+Astra V6 direction applies to TV, Phone, Tablet and Foldable across Home, Movies, Series and affected
+shared components/overlays, with Home's hero full usable width and Continue Watching as an independent
+rail below on every family; separating folds use safe content pane(s), captures use the actual Android
+implementation via Compose UI snapshots or authorized isolated emulator, fixtures live only in test
+code, and capture/test packages stay off owner devices. (2) Home's provider genre line is replaced by
+the measured selection label (Movie `— مختارات NEO 4K · فيلم`, Series `— مختارات NEO 4K · مسلسل`, gold
+on `مختارات NEO 4K`, secondary on type, LTR isolate `NEO 4K`); one shared display-only title formatter
+strips complete leading provider tags in Home hero, VOD cards and Continue Watching while preserving
+internal/unknown/empty fallback and canonical titles/IDs/search/history/favorites; one clean quality
+badge stays in the info row when metadata supplies it.
+
 Persistent shell: header physically right-anchored in Arabic with fitted mark; primary destinations
 in reading order الرئيسية، البث المباشر، الأفلام، المسلسلات with active gold ink + separate underline
 (focus never navigates/clears selection) and rightmost target returning Home; stable source-gated
@@ -2123,13 +2135,37 @@ selection intent, navigation memory and focus ownership remain authoritative.
 
 Cards reserve exactly two title lines (`minLines = maxLines = 2`, line height 1.62, 3.24 em block,
 ellipsis only after line two), metadata slot ≥1.59 em aligned per row, missing metadata stays blank,
-and merged card semantics expose the complete canonical name. Categories and manager rows use natural
-multi-line full names with fixed indicator/visibility columns; no artificial maxLines or ellipsis.
+and merged card semantics expose the complete canonical name. One shared display-only title formatter
+is used by the Home hero, VOD cards and Continue Watching: it strips only complete leading provider
+tags (`4K-AR:`, `4K-EN:`, `8K-AR:`, `8K:`, `AR:`, `HD:`, `FHD:`, `UHD:`, `4K:`, and the frozen list)
+while preserving internal punctuation/colons, unknown prefixes, case-only differences and terminal
+quality tokens such as `… 4K`; if stripping would leave an empty title the original string is shown.
+Canonical titles, IDs, search, history and favorites are never rewritten. When VOD metadata supplies
+a quality value, exactly one clean quality badge stays in the card info row and never duplicates on
+the artwork. On TV, the C05 footer title, metadata and quality badge are inset on both physical
+edges and at the lower corners by the measured focus stroke plus dark inner keyline (including
+measured rounded-corner clearance), with identical footer geometry in normal and focused states,
+69:100 artwork and the same two-line title contract. Categories and manager rows use natural
+multi-line full names with fixed
+indicator/visibility columns; no artificial maxLines or ellipsis. V6 category/manager dialogs are
+right-anchored V6 sheets: width `31 U` (full available width with gutter on phone), title right,
+circular close left, row order grip → two-digit position → full name → visibility/eye; TV hints
+`BACK خروج`, `OK مطولا ترتيب`, `OK إخفاء أو إظهار` and touch hint
+`لمسة للإخفاء أو الإظهار · اضغط مطولًا واسحب لتغيير الترتيب`.
 
-Home (P04): right feature artwork/copy with grouped CTA/heart/info and left independent Continue
-Watching lane at 2.27:1 on TV/wide (stacked on compact/tall), no synopsis; preserve HomeContentSnapshot
-settling, fetch, removal/focus, favorites and progress ownership; missing feature/history/partial load/
-offline/renewal states keep unrelated focus stable.
+Home (P04, r04 owner decisions recorded 2026-12-24): the feature hero uses the full usable content
+width with grouped CTA/heart/info on TV, Phone, Tablet and Foldable; Continue Watching is an independent
+rail below the hero on every family instead of the earlier 2.27:1 TV/wide side lane. The old provider
+genre line is replaced by one measured selection label: Movie `— مختارات NEO 4K · فيلم`, Series
+`— مختارات NEO 4K · مسلسل` (gold on `مختارات NEO 4K`, secondary on the type, with `NEO 4K` in an LTR
+isolate). Every layout fallback keeps the fixed visual order label, title, facts, then actions:
+the measured editorial label stays above the hero title, facts follow the title and actions stay
+last, while the hero remains full safe width and Continue Watching stays its own row below it.
+No synopsis; preserve HomeContentSnapshot settling, fetch, removal/focus, favorites and
+progress ownership; missing feature/history/partial load/offline/renewal states keep unrelated focus
+stable. Management and refresh actions live outside the artwork. On a separating fold, Home renders
+the primary safe pane (feature + rails) with a quiet contextual companion surface in the other pane;
+tabletop renders contextual art/mark above and interactive content below.
 
 Catalogues (P03a Movies, P03b Series): vertical full-name categories/drawer, no horizontal strip;
 category selection changes the result set once; TV Left enters the grid, Right/Back restores exact
@@ -2155,7 +2191,65 @@ account/profile/library data and approved fallback art; never package prototype 
 synthetic fixtures. Approved static fonts (11 TTFs) and 149 Phosphor icons are integrated with OFL and
 MIT notices in app assets/licenses; brand mark bytes remain unchanged.
 
-Status: design direction owner-approved; repository V6 implementation candidate under owner review —
-**PENDING**. Automated visual validation: `NOT RUN — CAPTURE NOT AUTHORIZED`. Android runtime/device
-qualification remains separate and release-blocking; no capture, signing, publication or release
-authority is implied by this adoption.
+r04c pre-sign corrections (recorded 2026-12-24): the measured phone hero metadata groups are
+centered inside the full-width hero at 100% and 150% font scale; the right-anchored fact
+rectangles are placed in a measured centered band rather than shifted outside the hero, while
+complete facts remain visible. The phone bottom navigation dock and its reserved clearance are
+sized from the measured icon and wrapped label at the active font scale, so `البث المباشر` stays
+fully visible at 150% with the existing four destinations, order and typography preserved. TV
+Continue Watching reserves the measured focus-edge, dark keyline and rounded-corner clearance in
+both normal and focused states, keeping `تبقى 42 د` inside the focus edge at 150% while preserving
+the thumbnail, progress fill, resume action and separate removal control. The reference capture
+harness applies the actual V6 device, posture and font scale, asserts Book and Tabletop render
+modes before capture, compares matching viewports including the existing P390R landscape cases,
+and applies the owner's latest Home layout where it supersedes the frozen HTML (full-width hero,
+independent Continue Watching rail below, measured selection label replacing the provider genre
+line). Evidence is recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04c/`; the
+pre-sign visual gate remains pending.
+
+r04d pre-sign corrections (recorded 2026-12-24): compact landscape phone Home uses the accepted
+content-driven hero floor `15.5 U` (`#screen.flat .premiere{aspect-ratio:auto;height:auto;
+min-height:15.5rem}`) instead of the superseded `width / 1.85` aspect height, while longer titles,
+mixed-direction copy and enlarged text grow the measured hero and scroll rather than clipping or
+reducing type; at the reference 844x390 viewport the initial screen shows the complete editorial
+label, complete normal-length title, facts/quality badge, primary and secondary actions, hero
+pagination and the beginning of `متابعة المشاهدة`. The shell header restores the approved Astra
+utility presentation across TV, Phone, Tablet and Foldable: compact landscape at `>= 810 dp`
+keeps Search, Favorites, Downloads, notifications, settings and profile inline with a
+flexible/scrollable tab row and the accepted zero-padding label-width tab geometry; narrow compact
+landscape below `810 dp` and lite non-compact windows
+use Search + menu; portrait phones keep their compact header; legitimate measured overflow and
+all callbacks remain. Compact/short windows (`W < 600` or `H < 500 && W < 1000`) use the compact
+touch design unit while tablets and foldables use the larger-touch unit, matching the accepted
+Astra geometry and keeping fold-table utilities inline. Evidence is recorded in
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04d/`; the pre-sign visual gate remains pending.
+
+r04e pre-sign correction (recorded 2026-12-24): the compact-landscape shell header now fits its
+measured available header width from actual tab label widths and real touch-target widths. At the
+accepted default scale all utilities stay inline while every tab is complete; when text growth
+means the tabs would be clipped (844x390 at 150%), secondary utilities collapse into the existing
+overflow menu so `الرئيسية`, `البث المباشر`, `الافلام` and `المسلسلات` all remain complete without
+smaller fonts, ellipsis, clipping or hidden actions; the existing overflow sheet scrolls
+vertically so every collapsed action remains reachable when enlarged text makes it taller than
+the viewport. When even the collapsed header cannot fit all tabs (for example tablet 800x1280 at
+200%), the tab row scrolls from the actual measured tab widths and the selected or focused tab is
+kept fully visible while preserving focus ownership, RTL order and every callback.
+Evidence is recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04e/`; owner visual
+acceptance awaits the official owner-test candidate.
+
+Status: design direction owner-approved; repository V6 r04d implementation candidate with r04e
+pre-sign correction under owner review — **PENDING**. The r04 addenda supersede the earlier TV-only
+batch scope: the same Astra V6 direction applies to TV, Phone, Tablet and Foldable across Home,
+Movies, Series and the affected shared components/overlays, with actual Android Compose UI
+snapshots captured locally from the frozen candidate source (test fixtures confined to test code;
+capture and test packages stay off owner devices; unavailable windows marked BLOCKED rather than
+PASS). The r04b visual correction records the fixed hero label → title → facts → actions order and
+the TV C05 footer clearance; `r04` visual evidence is recorded in
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04/`, `r04b` in
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04b/`, and the r04d/r04e pre-sign corrections in
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04d/` and
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04e/`. Batches 1–5 remain at the **pre-sign visual
+gate**: PR publication, official signing and `MIBOX4` installation wait for the recorded owner
+visual gate, and merge waits for owner acceptance. Android runtime/device qualification remains
+separate and release-blocking; no signing, publication or release authority is implied by this
+adoption.

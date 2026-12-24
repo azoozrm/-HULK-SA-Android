@@ -105,7 +105,8 @@ class V6HorizonR02ContractTest(unittest.TestCase):
         # Grid remains composed under the overlay so its LazyGridState survives Back/close.
         self.assertIn("catalogContent(false)", poster)
         self.assertIn("catalogContent(true)", poster)
-        self.assertIn("if (compactCategoryDrawerOpen) drawerOverlay()", poster)
+        self.assertIn("drawerOverlay()", poster)
+        self.assertIn("if (compactCategoryDrawerOpen) {", poster)
 
     def test_tv_focus_remains_separate_from_selection_with_dark_keyline_and_grid_return(self) -> None:
         focus = self.read(FOCUS)

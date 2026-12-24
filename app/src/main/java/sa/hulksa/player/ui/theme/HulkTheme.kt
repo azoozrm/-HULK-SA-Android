@@ -155,13 +155,16 @@ private const val PDI = '\u2069'
 private fun isLatinOrDigit(c: Char): Boolean =
     c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9'
 
-private fun isDirectionalJoiner(c: Char): Boolean =
-    c == '.' || c == ',' || c == ':' || c == '+' || c == '-' || c == '/' || c == '%' || c == '×'
+private fun isLtrInlinePunctuation(c: Char): Boolean =
+    c == '.' || c == ',' || c == ':' || c == '+' || c == '-' || c == '/' || c == '%' ||
+        c == '×' || c == '&' || c == '\'' || c == '\u2014' || c == '\u2013'
 
 /**
- * Wraps LTR runs (Latin provider names, years, numeric values, terminal HD/4K quality suffixes)
- * in Unicode LRI/PDI isolates. Arabic text and existing isolates are preserved verbatim. The
- * canonical source string is never modified by display helpers; this only affects rendering.
+ * Wraps LTR runs (Latin provider names, years, numeric values, mixed Latin phrases and terminal
+ * HD/4K quality suffixes) in Unicode LRI/PDI isolates. A complete Latin phrase such as
+ * "The Last Light Beyond the Mountains — Extended Edition 4K" stays one isolated LTR run so RTL
+ * paragraphs do not reverse its words. Arabic text and existing isolates are preserved verbatim.
+ * The canonical source string is never modified by display helpers; this only affects rendering.
  */
 fun v6BidiIsolate(text: String): String {
     if (text.isEmpty()) return text
@@ -169,31 +172,80 @@ fun v6BidiIsolate(text: String): String {
     var i = 0
     while (i < text.length) {
         val c = text[i]
-        if (c == LRI || c == PDI) {
+        if (c == LRI) {
+            val close = text.indexOf(PDI, startIndex = i + 1)
+            if (close >= 0) {
+                out.append(text, i, close + 1)
+                i = close + 1
+                continue
+            }
+            out.append(c)
+            i += 1
+            continue
+        }
+        if (c == PDI) {
             out.append(c)
             i += 1
             continue
         }
         if (isLatinOrDigit(c)) {
             val start = i
+            var lastCore = i + 1
             i += 1
             while (i < text.length) {
                 val n = text[i]
-                if (isLatinOrDigit(n)) {
+                if (isLatinOrDigit(n) || isLtrInlinePunctuation(n)) {
                     i += 1
-                } else if (isDirectionalJoiner(n) && i + 1 < text.length && isLatinOrDigit(text[i + 1])) {
-                    i += 1
+                    lastCore = i
+                } else if (n.isWhitespace()) {
+                    var j = i
+                    while (
+                        j < text.length &&
+                        (text[j].isWhitespace() || isLtrInlinePunctuation(text[j])) &&
+                        text[j] != LRI && text[j] != PDI
+                    ) {
+                        j += 1
+                    }
+                    if (j < text.length && isLatinOrDigit(text[j])) {
+                        i = j
+                    } else {
+                        break
+                    }
                 } else {
                     break
                 }
             }
-            out.append(LRI).append(text, start, i).append(PDI)
+            out.append(LRI).append(text, start, lastCore).append(PDI)
+            i = lastCore
         } else {
             out.append(c)
             i += 1
         }
     }
     return out.toString()
+}
+
+
+/**
+ * Display-only provider-prefix formatter for Home hero and VOD/Continue Watching titles.
+ *
+ * Only complete known leading provider tags with their delimiter are stripped. Internal
+ * punctuation, unknown prefixes, case-only differences and canonical/source strings stay intact.
+ * If stripping would leave an empty title, the original string is returned unchanged.
+ */
+private val V6_LEADING_PROVIDER_TAG = Regex(
+    "^(?:4K-AR|4K-EN|4K-FR|4K-TR|4K-ES|8K-AR|8K-EN|8K|AR|EN|FR|TR|HD|FHD|UHD|4K):\\s*",
+)
+
+fun v6DisplayTitle(raw: String): String {
+    var current = raw
+    while (true) {
+        val match = V6_LEADING_PROVIDER_TAG.find(current) ?: break
+        val next = current.substring(match.range.last + 1)
+        if (next.isBlank()) return raw
+        current = next
+    }
+    return current.ifEmpty { raw }
 }
 
 /** Aref Ruqaa is restricted to short pure-Arabic display titles; everything else uses sans. */

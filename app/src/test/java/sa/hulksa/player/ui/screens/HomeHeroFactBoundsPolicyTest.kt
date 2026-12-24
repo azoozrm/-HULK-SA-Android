@@ -187,4 +187,71 @@ class HomeHeroFactBoundsPolicyTest {
             }
         }
     }
+
+    @Test
+    fun `r04c centered phone fact rows stay complete and inside the hero at 100 and 150 percent`() {
+        val parent = 709
+        val baseWidths = listOf(80, 160, 140, 100)
+        for (scale in listOf(1f, 1.5f)) {
+            val metrics = homeHeroCopyMetrics(isTv = false, fontScale = scale).copy(titleCenter = true)
+            val widths = baseWidths.map { (it * scale).toInt() }
+            val presentation = homeHeroFactPresentation(
+                groupWidthsPx = widths,
+                preferredWidthPx = parent,
+                maxWidthPx = parent,
+                separatorWidthPx = 2,
+                maxRows = metrics.maxFactsRows,
+            )
+
+            assertTrue("scale=$scale fits", presentation.layout.fits)
+            assertEquals(parent, presentation.widthPx)
+            assertEquals(listOf(0, 1, 2, 3), presentation.layout.rows.flatMap { it.groupIndices })
+            if (scale == 1f) {
+                assertEquals(1, presentation.layout.rows.size)
+            } else {
+                assertEquals(2, presentation.layout.rows.size)
+            }
+            presentation.layout.rows.forEach { row ->
+                val rowWidths = row.groupIndices.map { widths[it] }
+                val rects = homeHeroFactRowRects(
+                    parentWidthPx = presentation.widthPx,
+                    renderWidthsPx = rowWidths,
+                    separatorWidthPx = 2,
+                    centerHorizontal = true,
+                )
+
+                requireNotNull(rects)
+                assertTrue("scale=$scale row inside hero: $rects", inside(rects, parent))
+                val rowLeft = rects.minOf { it.leftPx }
+                val rowRight = rects.maxOf { it.rightPx }
+                val leftMargin = rowLeft
+                val rightMargin = parent - rowRight
+                assertTrue(
+                    "scale=$scale centered margins left=$leftMargin right=$rightMargin",
+                    kotlin.math.abs(leftMargin - rightMargin) <= 1,
+                )
+                assertEquals(row.groupIndices.size, rects.count { !it.separator })
+                assertEquals(row.groupIndices.size - 1, rects.count { it.separator })
+            }
+        }
+    }
+
+    @Test
+    fun `r04c centered single measured group lands in the measured center band`() {
+        val parent = 709
+        val rects = homeHeroFactRowRects(
+            parentWidthPx = parent,
+            renderWidthsPx = listOf(100),
+            separatorWidthPx = 2,
+            centerHorizontal = true,
+        )
+
+        requireNotNull(rects)
+        assertTrue(inside(rects, parent))
+        assertEquals(304, rects.single().leftPx)
+        assertEquals(404, rects.single().rightPx)
+        assertTrue(
+            kotlin.math.abs(rects.single().leftPx - (parent - rects.single().rightPx)) <= 1,
+        )
+    }
 }

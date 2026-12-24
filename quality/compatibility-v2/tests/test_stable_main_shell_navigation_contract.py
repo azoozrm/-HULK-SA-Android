@@ -42,8 +42,10 @@ class StableMainShellNavigationContractTest(unittest.TestCase):
         self.assertNotIn("val queryMemory = remember", shell)
         self.assertNotIn("val categoryMemory = remember", shell)
         self.assertNotIn("rememberingSelectDestination", shell)
-        self.assertNotIn("onSelect = onSelectDestination", shell)
+        # Astra V6: the rail/desktop header routes through selectTvDestination while the
+        # persistent mobile header keeps the profile-owned mobile selection callback.
         self.assertIn("onSelect = selectTvDestination", shell)
+        self.assertIn("onSelect = onSelectDestination", shell)
         self.assertIn("onSelectDestination = onSelectDestination", shell)
 
     def test_shared_category_underlap_preserves_shell_geometry(self) -> None:
@@ -133,7 +135,7 @@ class StableMainShellNavigationContractTest(unittest.TestCase):
         handoff = self.section(
             shell,
             "LaunchedEffect(\n        useNavigationRail,",
-            "Box(Modifier.fillMaxSize().background(colors.background))",
+            "Box(Modifier.fillMaxSize().background(LocalHulkV6Colors.current.canvas))",
         )
 
         self.assertIn("when (tvRailSelectionIntent(state.destination, destination))", selection)

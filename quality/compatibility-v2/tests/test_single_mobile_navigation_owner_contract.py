@@ -54,17 +54,20 @@ class SingleMobileNavigationOwnerContractTest(unittest.TestCase):
         search = self.read(SMART_SEARCH)
 
         self.assertIn(
-            "internal fun stableMobileNavigationReservedHeight(windowWidthDp: Int, downloadsEnabled: Boolean): Dp =",
+            "internal fun stableMobileNavigationReservedHeight(\n" \
+            "    windowWidthDp: Int,\n" \
+            "    downloadsEnabled: Boolean,\n" \
+            "): Dp {",
             nav,
         )
-        self.assertRegex(
-            nav,
-            r"MOBILE_BOTTOM_NAVIGATION_ITEM_HEIGHT \* stableMobileNavigationRows\("
-            r"windowWidthDp, downloadsEnabled\) \+\s*\n\s*"
-            r"MOBILE_BOTTOM_NAVIGATION_VERTICAL_PADDING \* 2",
-        )
-        self.assertIn(".height(MOBILE_BOTTOM_NAVIGATION_ITEM_HEIGHT)", nav)
+        self.assertIn("internal fun stableMobileNavigationItemHeightDp(", nav)
+        self.assertIn("internal fun stableMobileNavigationReservedHeightDp(", nav)
+        self.assertIn("rememberStableMobileNavigationItemHeight(slotWidthDp)", nav)
+        self.assertIn("measureStableMobileNavigationItemHeightDp(", nav)
+        self.assertIn("MOBILE_BOTTOM_NAVIGATION_VERTICAL_PADDING * 2", nav)
+        self.assertIn(".height(itemHeightDp)", nav)
         self.assertIn("vertical = MOBILE_BOTTOM_NAVIGATION_VERTICAL_PADDING", nav)
+        self.assertIn("stableMobileEntries.take(MOBILE_BOTTOM_NAVIGATION_VISIBLE_DESTINATIONS)", nav)
         self.assertRegex(shell, RESERVED_CLEARANCE)
         self.assertRegex(search, RESERVED_CLEARANCE)
         # Exactly one reserved clearance per path; other semantic uses (for example lifting a

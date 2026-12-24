@@ -18,6 +18,18 @@ class V6AdaptiveUiTest {
     }
 
     @Test
+    fun compactTouchWindowClassificationMatchesCompactAndShortRules() {
+        assertTrue(v6CompactTouchWindow(320f, 568f))
+        assertTrue(v6CompactTouchWindow(390f, 844f))
+        assertTrue(v6CompactTouchWindow(844f, 390f))
+        assertTrue(v6CompactTouchWindow(780f, 360f))
+        assertFalse(v6CompactTouchWindow(800f, 1280f))
+        assertFalse(v6CompactTouchWindow(840f, 720f))
+        assertFalse(v6CompactTouchWindow(1024f, 810f))
+        assertFalse(v6CompactTouchWindow(960f, 780f))
+    }
+
+    @Test
     fun breakpointsAndEditorialCapHoldAtBoundaries() {
         assertEquals(V6WindowBucket.TV, v6WindowBucket(960f, 540f, isTelevision = true))
         assertEquals(V6WindowBucket.SHORT, v6WindowBucket(480f, 320f, isTelevision = false))
@@ -160,6 +172,101 @@ class V6AdaptiveUiTest {
                 markWidthDp = 60f,
                 gapDp = 7f,
             ),
+        )
+    }
+
+    @Test
+    fun r04eMeasuredHeaderFitCollapsesSecondaryUtilitiesBeforeClippingTabs() {
+        // 844x390 compact landscape, unit 15: horizontal padding 16.8 dp each side, real 48 dp
+        // touch targets and measured Arabic label widths at the header's 14.7 sp bold font.
+        val available = 844f - 16.8f * 2f
+        val mark = 3.53f * 15f
+        val brandGap = 15f
+        val tabGap = 15f
+        val utilityGap = 0.12f * 15f
+        val utility = 48f
+        val labelsAt100 = listOf(59.6f, 88.8f, 48.9f, 86.4f)
+        fun phoneFlatFit(scale: Float) = v6HeaderUtilityPolicy(
+            availableWidthDp = available,
+            markWidthDp = mark,
+            brandGapDp = brandGap,
+            tabWidthsDp = labelsAt100.map { it * scale },
+            tabGapDp = tabGap,
+            inlineUtilityWidthsDp = List(6) { utility },
+            overflowUtilityWidthsDp = List(2) { utility },
+            utilityGapDp = utilityGap,
+        )
+        val at100 = phoneFlatFit(1f)
+        assertEquals(V6HeaderUtilityPolicy.INLINE_ALL, at100.policy)
+        assertTrue(at100.tabsFitComplete)
+        val at125 = phoneFlatFit(1.25f)
+        assertEquals(V6HeaderUtilityPolicy.INLINE_ALL, at125.policy)
+        assertTrue(at125.tabsFitComplete)
+        val at150 = phoneFlatFit(1.5f)
+        assertEquals(V6HeaderUtilityPolicy.SEARCH_AND_OVERFLOW, at150.policy)
+        assertTrue("150% tabs stay complete after collapsing utilities", at150.tabsFitComplete)
+        val at200 = phoneFlatFit(2f)
+        assertEquals(V6HeaderUtilityPolicy.SEARCH_AND_OVERFLOW, at200.policy)
+        assertTrue(at200.tabsFitComplete)
+
+        // Tablet 800x1280 at 200%: collapsed utilities still leave the tab row genuinely scrollable.
+        val tabletUnit = 13.3f
+        val tabletAvailable = 800f - (1.95f * tabletUnit) * 2f
+        fun tabletFit(scale: Float) = v6HeaderUtilityPolicy(
+            availableWidthDp = tabletAvailable,
+            markWidthDp = 4.9f * tabletUnit,
+            brandGapDp = 2.4f * tabletUnit,
+            tabWidthsDp = labelsAt100.map { it * (0.98f * tabletUnit * scale / (0.98f * 15f)) },
+            tabGapDp = 1.65f * tabletUnit,
+            inlineUtilityWidthsDp = List(6) { utility },
+            overflowUtilityWidthsDp = List(2) { utility },
+            utilityGapDp = 0.12f * tabletUnit,
+        )
+        val tablet150 = tabletFit(1.5f)
+        assertEquals(V6HeaderUtilityPolicy.SEARCH_AND_OVERFLOW, tablet150.policy)
+        assertTrue(tablet150.tabsFitComplete)
+        val tablet200 = tabletFit(2f)
+        assertEquals(V6HeaderUtilityPolicy.SEARCH_AND_OVERFLOW, tablet200.policy)
+        assertFalse("tablet 200% needs genuine tab scrolling", tablet200.tabsFitComplete)
+    }
+
+    @Test
+    fun r04eTabRevealScrollTargetUsesMeasuredWidthsAndKeepsSelectedTabComplete() {
+        val compactWidths = listOf(107f, 159f, 87f, 155f)
+        val gap = 13.846154f
+        assertEquals(
+            143,
+            v6TabRevealScrollTargetPx(compactWidths, gap, 407f, 0f, 143, 3),
+        )
+        assertEquals(
+            0,
+            v6TabRevealScrollTargetPx(compactWidths, gap, 407f, 143f, 143, 0),
+        )
+        val tabletWidths = listOf(128f, 179f, 109f, 173f)
+        assertEquals(
+            48,
+            v6TabRevealScrollTargetPx(tabletWidths, 4f, 553f, 0f, 48, 3),
+        )
+        assertEquals(
+            0,
+            v6TabRevealScrollTargetPx(tabletWidths, 4f, 553f, 48f, 48, 0),
+        )
+        // Middle tabs stay put when already visible, and targets clamp to the scroll range.
+        assertEquals(
+            0,
+            v6TabRevealScrollTargetPx(tabletWidths, 4f, 553f, 0f, 48, 1),
+        )
+        assertEquals(
+            100,
+            v6TabRevealScrollTargetPx(compactWidths, gap, 407f, 0f, 100, 3),
+        )
+        assertEquals(
+            48,
+            v6TabRevealScrollTargetPx(tabletWidths, 4f, 553f, 48f, 48, -1),
+        )
+        assertEquals(
+            12,
+            v6TabRevealScrollTargetPx(emptyList(), 4f, 553f, 12f, 48, 0),
         )
     }
 

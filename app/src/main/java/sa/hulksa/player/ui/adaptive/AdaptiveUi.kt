@@ -481,20 +481,86 @@ fun v6ContentGridColumns(
     val safeWidth = viewportWidthDp.coerceAtLeast(1f)
     val safeHeight = viewportHeightDp.coerceAtLeast(1f)
     val gridWidth = gridWidthDp.coerceAtLeast(1f)
-    val bucket = v6WindowBucket(safeWidth, safeHeight, isTelevision)
-    val desired = v6GridColumnCount(
-        widthDp = safeWidth,
-        bucket = bucket,
-        fontScale = fontScale,
-        hasCategoryPane = false,
-        physicalPaneWidthDp = gridWidth,
-    )
-    val availableCellWidth = (gridWidth - horizontalPaddingDp * 2f).coerceAtLeast(1f)
+    if (isTelevision) {
+        return v6TvPosterColumnCount(
+            usableGridWidthDp = (gridWidth - horizontalPaddingDp * 2f).coerceAtLeast(1f),
+            fontScale = fontScale,
+            spacingDp = horizontalSpacingDp,
+            minCellWidthDp = minCellWidthDp,
+        )
+    }
+    val shortWindow = safeHeight < 500f && safeWidth < 1000f
+    val fitCell = when {
+        shortWindow || safeWidth < 600f -> if (fontScale >= 1.5f) 163f else 131f
+        else -> if (fontScale >= 1.5f) 175f else 135f
+    }
     val fitColumns = (
-        (availableCellWidth + horizontalSpacingDp) /
-            (minCellWidthDp.coerceAtLeast(1f) + horizontalSpacingDp)
+        (gridWidth - if (safeWidth < 600f) 24f else 40f).coerceAtLeast(1f) /
+            fitCell.coerceAtLeast(1f)
         ).toInt().coerceAtLeast(1)
-    return minOf(desired.coerceAtLeast(1), fitColumns)
+    val bucket = v6WindowBucket(safeWidth, safeHeight, isTelevision)
+    val desired = when {
+        shortWindow -> (
+            ((safeWidth - 24f) / (if (fontScale >= 1.5f) 163f else 131f)).toInt()
+            ).coerceIn(2, 6)
+        safeWidth < 600f -> when {
+            fontScale >= 2.0f && safeWidth < 360f -> 1
+            safeWidth >= 460f && fontScale <= 1.25f -> 3
+            else -> 2
+        }
+        else -> v6GridColumnCount(
+            widthDp = safeWidth,
+            bucket = bucket,
+            fontScale = fontScale,
+            hasCategoryPane = false,
+            physicalPaneWidthDp = safeWidth,
+        ).coerceIn(2, 7)
+    }
+    val availableCellWidth = (gridWidth - horizontalPaddingDp * 2f).coerceAtLeast(1f)
+    val measuredFit = if (safeWidth < 600f) {
+        (availableCellWidth / minCellWidthDp.coerceAtLeast(1f))
+            .toInt().coerceAtLeast(1)
+    } else if (shortWindow) {
+        fitColumns
+    } else {
+        // Residual width after the persistent category pane must still be able to carry the
+        // bucket's column count at the poster minimum, not at the pre-pane nominal cell.
+        (availableCellWidth / minCellWidthDp.coerceAtLeast(1f))
+            .toInt().coerceAtLeast(1)
+    }
+    return minOf(desired.coerceAtLeast(1), measuredFit.coerceAtLeast(1))
+}
+
+/**
+ * V6 TV poster columns. Normal-scale TV targets six complete cards; a seventh column is allowed
+ * only when the measured safe grid width can carry it at the comfortable complete-card width.
+ * Enlarged text ceilings remain five at 150% and four at 200%, and every ceiling can decrement
+ * when the actual measured grid cannot fit the cells.
+ */
+fun v6TvPosterColumnCount(
+    usableGridWidthDp: Float,
+    fontScale: Float,
+    spacingDp: Float = 14f,
+    minCellWidthDp: Float = 100f,
+): Int {
+    val width = usableGridWidthDp.coerceAtLeast(1f)
+    val spacing = spacingDp.coerceAtLeast(0f)
+    fun fit(cell: Float): Int = (
+        (width + spacing) / (cell.coerceAtLeast(1f) + spacing)
+        ).toInt().coerceAtLeast(1)
+    return when {
+        fontScale >= 2.0f -> minOf(4, fit(maxOf(minCellWidthDp, 135f)))
+        fontScale >= 1.5f -> minOf(5, fit(maxOf(minCellWidthDp, 120f)))
+        else -> {
+            val sixFit = fit(minCellWidthDp)
+            val sevenFit = fit(maxOf(minCellWidthDp, 128f))
+            when {
+                sevenFit >= 7 -> 7
+                sixFit >= 6 -> 6
+                else -> sixFit.coerceAtMost(6)
+            }
+        }
+    }
 }
 
 enum class V6CategoryPaneMode { PERSISTENT, DRAWER }
@@ -530,6 +596,79 @@ fun v6HeaderUtilityPolicy(
     return if (total <= availableWidthDp) V6HeaderUtilityPolicy.INLINE_ALL
     else V6HeaderUtilityPolicy.SEARCH_AND_OVERFLOW
 }
+
+data class V6HeaderFit(
+    val policy: V6HeaderUtilityPolicy,
+    val tabsFitComplete: Boolean,
+)
+
+/**
+ * Measured shell-header fit from actual tab label widths, the real mark width and the real
+ * touch-target widths/gaps of the inline utility group. INLINE_ALL is kept only when every tab
+ * and every utility fits completely; otherwise secondary utilities collapse into the existing
+ * overflow menu so the complete tabs stay visible. [V6HeaderFit.tabsFitComplete] is false when
+ * even the collapsed header cannot fit all tabs and the tab row must scroll.
+ */
+fun v6HeaderUtilityPolicy(
+    availableWidthDp: Float,
+    markWidthDp: Float,
+    brandGapDp: Float,
+    tabWidthsDp: List<Float>,
+    tabGapDp: Float,
+    inlineUtilityWidthsDp: List<Float>,
+    overflowUtilityWidthsDp: List<Float>,
+    utilityGapDp: Float,
+): V6HeaderFit {
+    fun groupWidth(widths: List<Float>, gap: Float): Float =
+        if (widths.isEmpty()) 0f else widths.sum() + gap * (widths.size - 1)
+    val tabsPrefix = markWidthDp +
+        (if (tabWidthsDp.isEmpty()) 0f else brandGapDp + groupWidth(tabWidthsDp, tabGapDp))
+    val inlineTotal = tabsPrefix + groupWidth(inlineUtilityWidthsDp, utilityGapDp)
+    if (inlineTotal <= availableWidthDp) {
+        return V6HeaderFit(V6HeaderUtilityPolicy.INLINE_ALL, tabsFitComplete = true)
+    }
+    val collapsedTotal = tabsPrefix + groupWidth(overflowUtilityWidthsDp, utilityGapDp)
+    return V6HeaderFit(
+        policy = V6HeaderUtilityPolicy.SEARCH_AND_OVERFLOW,
+        tabsFitComplete = collapsedTotal <= availableWidthDp,
+    )
+}
+
+/**
+ * Minimal horizontal scroll offset that keeps [targetIndex] completely inside [viewportPx] in
+ * start-distance coordinates (first tab at 0, measured tab widths plus gaps). Used by the shell
+ * header when genuine tab scrolling is required and by pure JVM regressions.
+ */
+fun v6TabRevealScrollTargetPx(
+    tabWidthsPx: List<Float>,
+    tabGapPx: Float,
+    viewportPx: Float,
+    currentScrollPx: Float,
+    maxScrollPx: Int,
+    targetIndex: Int,
+): Int {
+    val currentInt = currentScrollPx.roundToInt().coerceIn(0, maxOf(0, maxScrollPx))
+    if (targetIndex !in tabWidthsPx.indices || viewportPx <= 0f || maxScrollPx <= 0) return currentInt
+    var startPx = 0f
+    for (index in 0 until targetIndex) {
+        startPx += tabWidthsPx[index] + tabGapPx
+    }
+    val endPx = startPx + tabWidthsPx[targetIndex]
+    val desiredPx = when {
+        startPx < currentScrollPx -> startPx
+        endPx > currentScrollPx + viewportPx -> endPx - viewportPx
+        else -> currentScrollPx
+    }
+    return desiredPx.roundToInt().coerceIn(0, maxScrollPx)
+}
+
+/**
+ * Compact/short window classification for the design unit. Short landscape handsets use the
+ * compact touch unit even when their width crosses 600 dp; tablets and foldables use the
+ * larger-touch formula.
+ */
+fun v6CompactTouchWindow(widthDp: Float, heightDp: Float): Boolean =
+    widthDp < 600f || (heightDp < 500f && widthDp < 1000f)
 
 @Immutable
 data class V6PaneRect(
@@ -702,7 +841,7 @@ val LocalV6AdaptiveMetrics = staticCompositionLocalOf {
 @Composable
 fun rememberV6AdaptiveMetrics(
     isTelevisionDevice: Boolean,
-    compactTouch: Boolean = true,
+    compactTouch: Boolean? = null,
 ): V6AdaptiveMetrics {
     val windowSize = LocalWindowInfo.current.containerDpSize
     val density = LocalDensity.current
@@ -720,7 +859,8 @@ fun rememberV6AdaptiveMetrics(
     val posture = rememberWindowPostureState()
     val usableW = (width - insets.leftDp - insets.rightDp).coerceAtLeast(1f)
     val usableH = (height - insets.topDp - insets.effectiveBottomDp).coerceAtLeast(1f)
-    val unit = v6DesignUnitDp(usableW, usableH, isTelevisionDevice, compactTouch)
+    val compact = compactTouch ?: v6CompactTouchWindow(usableW, usableH)
+    val unit = v6DesignUnitDp(usableW, usableH, isTelevisionDevice, compact)
     return V6AdaptiveMetrics(
         widthDp = width,
         heightDp = height,

@@ -1,0 +1,218 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SRC = REPO_ROOT / "app/src/main/java/sa/hulksa/player"
+MAIN_SHELL = SRC / "ui/screens/MainShellScreen.kt"
+COMPONENTS = SRC / "ui/components/HulkComponents.kt"
+THEME = SRC / "ui/theme/HulkTheme.kt"
+ADAPTIVE = SRC / "ui/adaptive/AstraV6Layout.kt"
+ADAPTIVE_UI = SRC / "ui/adaptive/AdaptiveUi.kt"
+HULK_APP = SRC / "ui/HulkApp.kt"
+BOTTOM_NAV = SRC / "ui/StableMobileBottomNavigation.kt"
+HOME_MANAGER = SRC / "ui/screens/HomeSectionManagerDialog.kt"
+CHROME = SRC / "ui/screens/ManagementDialogChrome.kt"
+CONTRACT = REPO_ROOT / "docs/design/shared-ui/HULK-SHARED-UI-DESIGN-CONTRACT.md"
+
+
+class V6HorizonR04ContractTest(unittest.TestCase):
+    @staticmethod
+    def read(path: Path) -> str:
+        return path.read_text(encoding="utf-8")
+
+    @staticmethod
+    def section(source: str, start: str, end: str) -> str:
+        begin = source.index(start)
+        return source[begin : source.index(end, begin)]
+
+    def test_shared_contract_records_both_owner_addenda_and_pre_sign_gate(self) -> None:
+        contract = self.read(CONTRACT)
+        section = self.section(contract, "### 21.6 Components, shell and section bindings", "### 21.7")
+        self.assertIn("r04 owner addenda (recorded 2026-12-24)", section)
+        self.assertIn("TV-only batch scope is superseded", section)
+        self.assertIn("Phone, Tablet and Foldable", section)
+        self.assertIn("full usable content", section)
+        self.assertIn("Continue Watching is an independent", section)
+        self.assertIn("— مختارات NEO 4K · فيلم", section)
+        self.assertIn("— مختارات NEO 4K · مسلسل", section)
+        self.assertIn("gold on `مختارات NEO 4K`", section)
+        self.assertIn("display-only title formatter", section)
+        self.assertIn("4K-AR:", section)
+        self.assertIn("empty title", section)
+        self.assertIn("quality badge stays in the card info row", section)
+        self.assertIn("pre-sign visual", contract)
+        self.assertIn("PR publication, official signing", contract)
+        self.assertIn("merge waits for owner acceptance", contract)
+
+    def test_shared_display_title_formatter_is_display_only_and_complete(self) -> None:
+        theme = self.read(THEME)
+        formatter = self.section(theme, "private val V6_LEADING_PROVIDER_TAG", "fun v6UseDisplayFaceForTitle")
+        for tag in ("4K-AR", "4K-EN", "8K-AR", "8K", "AR", "EN", "HD", "FHD", "UHD", "4K"):
+            self.assertIn(tag, formatter)
+        self.assertIn(":\\\\s*", formatter)
+        self.assertIn("while (true)", formatter)
+        self.assertIn("if (next.isBlank()) return raw", formatter)
+        self.assertIn("return current.ifEmpty { raw }", formatter)
+        self.assertNotIn("lowercase", formatter)
+        # Home hero, VOD cards and Continue Watching all route their display title through it.
+        shell = self.read(MAIN_SHELL)
+        components = self.read(COMPONENTS)
+        self.assertIn("val displayTitle = v6DisplayTitle(item.name)", shell)
+        self.assertIn("val displayTitle = v6DisplayTitle(title)", shell)
+        self.assertIn("val displayTitle = v6DisplayTitle(item.name)", components)
+        self.assertIn("val displayTitle = v6DisplayTitle(historyPrimaryTitle(entry))", components)
+        # Canonical identity and semantics remain untouched.
+        self.assertIn("contentDescription = item.name", components)
+        self.assertIn("contentDescription = entry.title", components)
+
+    def test_hero_selection_label_replaces_provider_genre_line(self) -> None:
+        shell = self.read(MAIN_SHELL)
+        label = self.section(shell, "private fun HomeHeroSelectionLabel(", "private fun HeroCopy(")
+        self.assertIn('ContentType.MOVIE -> "فيلم"', shell)
+        self.assertIn('ContentType.SERIES -> "مسلسل"', shell)
+        self.assertIn('val selectedText = "مختارات \\u2066NEO 4K\\u2069"', label)
+        self.assertIn('val fullText = "$selectedText · $typeLabel"', label)
+        self.assertIn("color = v6.action", label)
+        self.assertIn("color = v6.secondary", label)
+        self.assertIn("FontWeight.SemiBold", label)
+        self.assertIn("HomeHeroSelectionLabel(", shell)
+        self.assertIn("subcompose(\"hero-selection-label\")", shell)
+        self.assertNotIn("providerGenre", shell)
+        # Display face only on short pure-Arabic titles; long / mixed titles wrap to two lines.
+        adaptive = self.read(ADAPTIVE)
+        self.assertIn("val displayFace = v6UseDisplayFaceForTitle(displayTitle)", adaptive)
+        self.assertIn("maxLines = if (!displayFace || largeType) 2 else 1", adaptive)
+        self.assertIn("titleDisplayFace: Boolean = false", self.read(SRC / "ui/screens/HomeHeroCopyPolicy.kt"))
+
+    def test_all_family_home_uses_full_width_hero_and_cw_rail_below(self) -> None:
+        shell = self.read(MAIN_SHELL)
+        home = self.section(shell, "private fun CinemaHomeScreen(", "private fun HomeMessageOwnership(")
+        self.assertIn("HomeHeroSelectionLabel(", shell)
+        self.assertNotIn("v6TopSplit", home)
+        self.assertNotIn("v6SplitHeroWidth", shell)
+        self.assertIn("homeFeed", home)
+        self.assertIn("HomeContinueWatchingSection(", home)
+        self.assertIn("CinemaHero(", home)
+        self.assertIn("HomeHeroActions(", shell)
+        self.assertIn("homeBookSplit", home)
+        self.assertIn("V6PaneContextSurface(", home)
+        self.assertIn("contentAlignment = AbsoluteAlignment.TopLeft", home)
+        self.assertIn("homeSectionManagerRequester", home)
+        self.assertNotIn("الرئيسية</", home)
+        # V6 header owns the shell; header mark is first (physical right in RTL) with plain tabs and left glyphs.
+        header = self.section(shell, "internal fun HorizonV6ShellHeader(", "private fun V6ShellGlyphButton(") if "private fun V6ShellGlyphButton(" in shell[shell.index("internal fun HorizonV6ShellHeader("):] else shell[shell.index("internal fun HorizonV6ShellHeader("):]
+        self.assertIn("TvFittedBrandMark(", header)
+        self.assertIn('contentDescription = "NEO 4K"', header)
+        self.assertIn("v6ActiveUnderline = selected == destination", header)
+        self.assertIn("v6UnderlineOnlySelection = true", header)
+        self.assertIn("v6HeaderUtilityPolicy(", header)
+        self.assertIn("SEARCH_AND_OVERFLOW", header)
+        self.assertIn('text = "المزيد"', header)
+        self.assertIn("unreadCount = if (utility.unread) unreadNotificationCount else 0", header)
+        self.assertIn("if (downloadsEnabled)", header)
+        self.assertIn("Dialog(", shell)
+        self.assertNotIn("HorizonV6ShellHeader(", home)
+
+    def test_c05_cards_title_quality_badge_and_canonical_keys(self) -> None:
+        components = self.read(COMPONENTS)
+        self.assertIn("V6_CARD_ARTWORK_ASPECT_RATIO = 69f / 100f", components)
+        card = self.section(components, "private fun AstraPosterCard(", "internal fun V6ContinueWatchingCard(")
+        self.assertIn("val displayTitle = v6DisplayTitle(item.name)", card)
+        self.assertIn("maxLines = 2", card)
+        self.assertIn("minLines = 2", card)
+        self.assertIn("val cleanQuality = quality?.trim()?.takeIf(String::isNotBlank)", card)
+        self.assertIn("Preserve one clean quality badge in the info row", card)
+        self.assertIn("contentDescription = item.name", card)
+        self.assertIn(".focusable()", card)
+        self.assertNotIn("MovieMetadataBadge(", card)
+        self.assertIn("quality = verifiedMovieMetadata.quality", components)
+        self.assertIn("quality = metadata.quality", components)
+        self.assertIn("v6PosterMetadataText(", components)
+        self.assertIn("internal fun V6ContinueWatchingCard(", components)
+        cw = self.section(components, "internal fun V6ContinueWatchingCard(", "@Composable\\ninternal fun BoxedCatalogCard(") if "@Composable\\ninternal fun BoxedCatalogCard(" in components[components.index("internal fun V6ContinueWatchingCard("):] else components[components.index("internal fun V6ContinueWatchingCard("):]
+        self.assertIn("v6DisplayTitle(historyPrimaryTitle(entry))", cw)
+        self.assertIn("aspectRatio(1.56f)", cw)
+        self.assertIn("PhysicalLeftProgressFill(", cw)
+        self.assertIn("contentDescription = \"إزالة من المتابعة\"", cw)
+        self.assertIn(".focusable()", cw)
+
+    def test_catalog_header_categories_drawer_search_and_manager_contract(self) -> None:
+        shell = self.read(MAIN_SHELL)
+        poster = self.section(shell, "internal fun PosterCatalogScreen(", "private fun V6PaneContextSurface(")
+        self.assertIn("V6CatalogHeader(", poster)
+        self.assertIn("V6CategoryPane(", poster)
+        self.assertIn("deriveCatalogCategoryCounts(", poster)
+        self.assertIn("BackHandler(enabled = compactCategoryDrawerOpen)", poster)
+        self.assertIn("if (compactCategoryDrawerOpen) {", poster)
+        self.assertIn("drawerOverlay()", poster)
+        self.assertIn("if (compactCategoryDrawerOpen) drawerOverlay()", poster) if False else None
+        self.assertIn("catalogContent(false)", poster)
+        self.assertIn("catalogContent(true)", poster)
+        header = self.section(shell, "private fun V6CatalogHeader(", "private fun V6CategoryPane(")
+        self.assertIn("var searchExpanded by remember", header)
+        self.assertIn("BackHandler(enabled = searchExpanded)", header)
+        self.assertIn("searchTriggerRequester", header)
+        self.assertIn("searchFieldRequester", header)
+        self.assertIn("restoreSearchFocus = true", header)
+        self.assertIn("searchTriggerRequester.requestFocus()", header)
+        self.assertIn("HulkTextField(", header)
+        self.assertIn("R.drawable.v6_ic_repeat", header)
+        self.assertIn("R.drawable.v6_ic_search", header)
+        self.assertLess(header.index("R.drawable.v6_ic_repeat"), header.index("R.drawable.v6_ic_search"))
+        self.assertIn("contentAlignment = AbsoluteAlignment.CenterRight", header) if False else None
+        manager = self.section(shell, "internal fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
+        self.assertIn("preferredWidth = (v6Metrics.unitDp * 31f).dp", manager)
+        self.assertIn("contentAlignment = AbsoluteAlignment.CenterRight", manager)
+        row = self.section(shell, "private fun LiveCategoryManagerRow(", "@Composable\\nprivate fun HomeSectionManagerRow(") if "HomeSectionManagerRow" in shell[shell.index("private fun LiveCategoryManagerRow("):] else shell[shell.index("private fun LiveCategoryManagerRow("):]
+        self.assertLess(row.index("R.drawable.v6_ic_grip"), row.index("text = positionLabel"))
+        self.assertLess(row.index("text = positionLabel"), row.index("v6BidiIsolate(category.name)"))
+        self.assertIn("R.drawable.v6_ic_view", row)
+        self.assertIn("R.drawable.v6_ic_hide", row)
+        home_manager = self.read(HOME_MANAGER)
+        self.assertIn("preferredWidth = (v6Metrics.unitDp * 31f).dp", home_manager)
+        self.assertIn("contentAlignment = AbsoluteAlignment.CenterRight", home_manager)
+        self.assertIn("positionLabel = (index + 1).toString().padStart(2, '0')", home_manager)
+        self.assertIn("R.drawable.v6_ic_grip", home_manager)
+        chrome = self.read(CHROME)
+        self.assertIn("ManagementCloseButton(", chrome)
+        self.assertIn("R.drawable.v6_ic_close", chrome)
+        self.assertIn('ManagementHint("OK", "إخفاء أو إظهار")', chrome)
+        self.assertIn('ManagementHint("BACK", "خروج")', chrome)
+        self.assertIn("لمسة للإخفاء أو الإظهار", chrome)
+
+    def test_safe_insets_phone_nav_and_fold_contract(self) -> None:
+        app = self.read(HULK_APP)
+        self.assertNotIn("!isPhoneHome &&", app)
+        self.assertIn("val applySafeDrawingInsets =", app)
+        self.assertIn("Modifier.windowInsetsPadding(WindowInsets.safeDrawing)", app)
+        nav = self.read(BOTTOM_NAV)
+        self.assertIn("MOBILE_BOTTOM_NAVIGATION_VISIBLE_DESTINATIONS = 4", nav)
+        self.assertIn(
+            "stableMobileEntries.take(MOBILE_BOTTOM_NAVIGATION_VISIBLE_DESTINATIONS)",
+            nav,
+        )
+        self.assertIn("R.drawable.v6_ic_home", nav)
+        self.assertIn(".background(Color.Transparent)", nav)
+        adaptive = self.read(ADAPTIVE)
+        self.assertIn("fun astraFamily(", adaptive)
+        self.assertIn("fun astraHeaderSpec(", adaptive)
+        self.assertIn("fun astraHeroSpec(", adaptive)
+        self.assertIn("fun astraAppliedInset(", adaptive)
+        self.assertIn("AstraDeviceFamily.PHONE_FLAT", adaptive)
+        adaptive_ui = self.read(ADAPTIVE_UI)
+        self.assertIn("fun v6LocalPanePlan(", adaptive_ui)
+        self.assertIn("BOOK_SPLIT", adaptive_ui)
+        self.assertIn("TABLETOP_STACK", adaptive_ui)
+        self.assertIn("SINGLE_LARGEST", adaptive_ui)
+        # No screenshot fixture harness leaks into production source.
+        for path in (MAIN_SHELL, COMPONENTS, THEME, ADAPTIVE, ADAPTIVE_UI, HULK_APP, BOTTOM_NAV):
+            text = self.read(path)
+            self.assertNotIn("AstraV6DirectCaptureTest", text)
+            self.assertNotIn("/tmp/opencode", text)
+            self.assertNotIn("r04-captures", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

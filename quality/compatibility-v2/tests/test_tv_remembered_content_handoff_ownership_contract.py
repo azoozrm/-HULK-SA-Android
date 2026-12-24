@@ -34,7 +34,7 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
     def handoff_effect(self) -> str:
         return self.section(
             "LaunchedEffect(\n        useNavigationRail,",
-            "Box(Modifier.fillMaxSize().background(colors.background))",
+            "Box(Modifier.fillMaxSize().background(LocalHulkV6Colors.current.canvas))",
         )
 
     def test_remembered_poster_restore_and_all_handoff_have_one_exclusive_owner(self) -> None:
@@ -193,7 +193,7 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
         self.assertIn("onSelect = selectTvDestination", shell)
         self.assertIn("useNavigationRail", shell)
         mobile = self.section(
-            "} else {\n            Column(Modifier.fillMaxSize()) {",
+            "} else {\n            Column(Modifier.fillMaxSize().background(LocalHulkV6Colors.current.canvas)) {",
             "private fun CinematicNavigationRail(",
         )
         self.assertIn("onSelectDestination", mobile)

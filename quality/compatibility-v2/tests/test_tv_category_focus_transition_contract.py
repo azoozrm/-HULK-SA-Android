@@ -178,7 +178,7 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertNotIn("onMoveLeft", live_items)
         self.assertNotIn("onMoveRight", live_items)
         self.assertNotIn("moving =", live_items)
-        manager = self.section("private fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
+        manager = self.section("internal fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
         self.assertIn("LiveCategoryOrderDraft", manager)
         self.assertIn("onCommitOrder", manager)
         target = self.section("internal fun Modifier.categoryFocusTarget(", "@Composable\nprivate fun Modifier.categoryChipFocus(")
@@ -212,7 +212,7 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
     def test_main_pages_show_no_strip_guidance_and_manager_owns_reorder_guidance(self) -> None:
         poster = self.section("internal fun PosterCatalogScreen(", "internal fun resolveLivePreview(")
         live = self.section("private fun LiveCatalogScreen(", "private fun LivePreviewStage(")
-        manager = self.section("private fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
+        manager = self.section("internal fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
 
         # Movies, Series and Live have no instruction text below the strip; ordering guidance
         # lives only inside the shared Category Management surface.
@@ -228,13 +228,13 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertNotIn("لترتيب الفئات", manager)
         self.assertNotIn('"تم"', manager)
         chrome = MANAGEMENT_CHROME.read_text(encoding="utf-8")
-        self.assertIn('ManagementHint("OK", "اظهار / اخفاء")', chrome)
+        self.assertIn('ManagementHint("OK", "إخفاء أو إظهار")', chrome)
         self.assertIn('ManagementHint("OK", "ترتيب", qualifier = "مطولا")', chrome)
-        self.assertIn('ManagementHint("BACK", "حفظ وخروج")', chrome)
+        self.assertIn('ManagementHint("BACK", "خروج")', chrome)
         self.assertIn('ManagementHint("OK", "حفظ")', chrome)
         self.assertIn('ManagementHint("↑ ↓", "تحريك")', chrome)
         self.assertIn('ManagementHint("BACK", "الغاء")', chrome)
-        self.assertIn("AbsoluteAlignment.CenterLeft", chrome)
+        self.assertIn("ManagementCloseButton(", chrome)
 
     def test_source_owned_handoffs_cover_search_live_and_catalog_content(self) -> None:
         header = self.section("private fun CatalogHeader(", "@Composable\nprivate fun CategoryBar(")

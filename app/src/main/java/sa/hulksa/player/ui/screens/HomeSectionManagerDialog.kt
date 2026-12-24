@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,7 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import sa.hulksa.player.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -254,13 +257,23 @@ internal fun HomeSectionManagerDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center,
+                .padding(
+                    horizontal = (v6Metrics.unitDp * 0.65f).coerceIn(8f, 18f).dp,
+                    vertical = (v6Metrics.unitDp * 0.65f).coerceIn(8f, 18f).dp,
+                ),
+            contentAlignment = AbsoluteAlignment.CenterRight,
         ) {
-            val preferredWidth = (v6Metrics.unitDp * 27f).coerceIn(280f, 520f).dp
-            val dialogWidth = if (maxWidth - 24.dp < preferredWidth) maxWidth - 24.dp else preferredWidth
-            val dialogHeight = (maxHeight * 0.9f).coerceAtLeast(200.dp)
-            val shape = RoundedCornerShape((v6Metrics.unitDp * 1.85f).coerceIn(18f, 28f).dp)
+            val family = sa.hulksa.player.ui.adaptive.astraFamily(
+                v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, adaptiveUi.isTelevision, v6Metrics.hasFeatureData,
+            )
+            val preferredWidth = (v6Metrics.unitDp * 31f).dp
+            val dialogWidth = if (family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE) {
+                maxWidth
+            } else {
+                minOf(maxWidth, preferredWidth)
+            }
+            val dialogHeight = maxHeight.coerceAtLeast(200.dp)
+            val shape = RoundedCornerShape((v6Metrics.unitDp * 1.85f).coerceIn(18f, 30f).dp)
             Column(
                 modifier = Modifier
                     .width(dialogWidth)
@@ -269,7 +282,10 @@ internal fun HomeSectionManagerDialog(
                     // V6 sheet surface supersedes the legacy NeoNeutralSurfaces.modal paint.
                     .background(v6.sheet)
                     .border(1.dp, v6.rule, shape)
-                    .padding(horizontal = (v6Metrics.unitDp * 1.0f).dp, vertical = (v6Metrics.unitDp * 0.9f).dp)
+                    .padding(
+                        horizontal = (v6Metrics.unitDp * (if (adaptiveUi.isTelevision) 1.0f else 0.95f)).coerceIn(12f, 22f).dp,
+                        vertical = (v6Metrics.unitDp * 0.9f).coerceIn(10f, 20f).dp,
+                    )
                     .onPreviewKeyEvent { event ->
                         // While moving, consume the complete BACK sequence: the first press cancels
                         // the draft, keeps the manager open and its release can never close it.
@@ -324,13 +340,13 @@ internal fun HomeSectionManagerDialog(
                             .weight(1f)
                             .fillMaxWidth()
                             .onGloballyPositioned { listWindowBounds = it.boundsInWindow() },
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy((v6Metrics.unitDp * 0.55f).coerceIn(5f, 10f).dp),
                     ) {
-                        items(displayRows, key = HomeSectionRow::key) { row ->
+                        itemsIndexed(displayRows, key = { _, row -> row.key }) { index, row ->
                             HomeSectionManagerRow(
                                 sectionKey = row.key,
+                                positionLabel = (index + 1).toString().padStart(2, '0'),
                                 label = row.label,
-                                icon = homeSectionIcon(row.key),
                                 hidden = row.hidden,
                                 moving = movingKey == row.key,
                                 canMoveUp = movingKey == row.key && movingIndex > 0,
@@ -387,8 +403,8 @@ internal fun HomeSectionManagerDialog(
 @Composable
 private fun HomeSectionManagerRow(
     sectionKey: String,
+    positionLabel: String,
     label: String,
-    icon: ImageVector,
     hidden: Boolean,
     moving: Boolean,
     canMoveUp: Boolean,
@@ -421,12 +437,12 @@ private fun HomeSectionManagerRow(
     val currentOnDrop by rememberUpdatedState(onDrop)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
     val showFocused = focused && adaptiveUi.showFocusHighlights
-    val shape = RoundedCornerShape((v6Metrics.unitDp * 1.1f).coerceIn(10f, 18f).dp)
+    val shape = RoundedCornerShape((v6Metrics.unitDp * 0.8f).coerceIn(10f, 16f).dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (moving) v6.raised else v6.sheet)
+            .background(if (moving) v6.selectedFocusFill else v6.raised)
             .v6FocusEdge(
                 shape = shape,
                 visible = showFocused,
@@ -434,8 +450,12 @@ private fun HomeSectionManagerRow(
                 isTelevision = adaptiveUi.isTelevision,
             )
             .border(
-                width = if (showFocused) 0.dp else 1.dp,
-                color = if (showFocused) Color.Transparent else if (moving) v6.action.copy(alpha = .62f) else v6.rule,
+                width = if (showFocused) 0.dp else if (moving) 1.dp else 0.dp,
+                color = when {
+                    showFocused -> Color.Transparent
+                    moving -> v6.action.copy(alpha = .62f)
+                    else -> Color.Transparent
+                },
                 shape = shape,
             )
             .drawWithContent {
@@ -588,38 +608,48 @@ private fun HomeSectionManagerRow(
                     }
                 }
             }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(
+                horizontal = (v6Metrics.unitDp * 0.9f).coerceIn(12f, 20f).dp,
+                vertical = (v6Metrics.unitDp * 0.62f).coerceIn(8f, 14f).dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(
+            (v6Metrics.unitDp * 0.68f).coerceIn(8f, 14f).dp,
+        ),
     ) {
+        // V6 row anatomy: drag grip physical RIGHT, position number, flexible full label, eye LEFT.
         Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (hidden) v6.hint else v6.secondary,
-            modifier = Modifier.size(18.dp),
+            painter = painterResource(R.drawable.v6_ic_grip),
+            contentDescription = "اسحب للترتيب",
+            tint = if (moving) v6.action else v6.hint,
+            modifier = Modifier.size((v6Metrics.unitDp * 1.25f).coerceIn(16f, 22f).dp),
+        )
+        Text(
+            text = positionLabel,
+            color = v6.hint,
+            fontFamily = fonts?.manrope,
+            fontSize = (v6Metrics.unitDp * 0.85f).coerceIn(11f, 16f).sp,
+            lineHeight = (v6Metrics.unitDp * 1.3f).coerceIn(15f, 22f).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
         )
         Text(
             text = v6BidiIsolate(label),
-            color = if (hidden) v6.hint else v6.label,
+            color = if (hidden) v6.hint else v6.text,
             fontFamily = fonts?.alexandria,
-            fontSize = (v6Metrics.unitDp * 1.04f).sp,
-            lineHeight = (v6Metrics.unitDp * 1.55f).sp,
+            fontSize = (v6Metrics.unitDp * 1.02f).coerceIn(14f, 22f).sp,
+            lineHeight = (v6Metrics.unitDp * 1.55f).coerceIn(21f, 34f).sp,
             fontWeight = FontWeight.Bold,
             maxLines = Int.MAX_VALUE,
             overflow = TextOverflow.Clip,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Right,
             modifier = Modifier.weight(1f),
         )
         Icon(
-            imageVector = if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+            painter = painterResource(if (hidden) R.drawable.v6_ic_hide else R.drawable.v6_ic_view),
             contentDescription = if (hidden) "مخفية" else "ظاهرة",
             tint = if (hidden) v6.hint else v6.action,
-            modifier = Modifier.size(18.dp),
-        )
-        Icon(
-            imageVector = Icons.Rounded.DragHandle,
-            contentDescription = "اسحب للترتيب",
-            tint = if (moving) v6.action else v6.hint,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size((v6Metrics.unitDp * 1.35f).coerceIn(18f, 26f).dp),
         )
     }
 }

@@ -22,7 +22,9 @@ class UnifiedManagementDialogsContractTest(unittest.TestCase):
         self.assertNotIn("scopeText", home)
         self.assertIn("ManagementDialogHeader(", home)
         self.assertIn("ManagementHintBar(", home)
-        self.assertIn("homeSectionIcon(row.key)", home)
+        self.assertIn("positionLabel = (index + 1).toString().padStart(2, '0')", home)
+        self.assertIn("R.drawable.v6_ic_grip", home)
+        self.assertIn("R.drawable.v6_ic_view", home)
         self.assertIn("if (movingKey != null) cancelMove() else onDismiss()", home)
         self.assertNotIn('"تم"', home)
         self.assertNotIn("لترتيب الاقسام", home)
@@ -32,7 +34,7 @@ class UnifiedManagementDialogsContractTest(unittest.TestCase):
 
     def test_category_manager_uses_the_unified_chrome_for_all_callers(self) -> None:
         shell = MAIN_SHELL.read_text(encoding="utf-8")
-        start = shell.index("private fun CategoryManagerDialog(")
+        start = shell.index("internal fun CategoryManagerDialog(")
         manager = shell[start : shell.index("private fun LiveCategoryManagerRow(", start)]
         self.assertIn("ManagementDialogHeader(", manager)
         self.assertIn("ManagementHintBar(", manager)
@@ -104,25 +106,25 @@ class UnifiedManagementDialogsContractTest(unittest.TestCase):
 
     def test_header_close_is_physical_left_and_hints_cover_both_modes(self) -> None:
         chrome = CHROME.read_text(encoding="utf-8")
-        self.assertIn("AbsoluteAlignment.CenterLeft", chrome)
-        self.assertIn('ManagementHint("OK", "اظهار / اخفاء")', chrome)
+        home_manager = HOME_MANAGER.read_text(encoding="utf-8")
+        # Astra V6: title on the physical right, circular close on the physical left.
+        self.assertIn("ManagementCloseButton(", chrome)
+        self.assertIn("R.drawable.v6_ic_close", chrome)
+        self.assertIn("textAlign = androidx.compose.ui.text.style.TextAlign.Right", chrome)
+        self.assertIn("ManagementHint(\"OK\", \"إخفاء أو إظهار\")", chrome)
         self.assertIn('ManagementHint("OK", "ترتيب", qualifier = "مطولا")', chrome)
-        self.assertIn('ManagementHint("BACK", "حفظ وخروج")', chrome)
+        self.assertIn('ManagementHint("BACK", "خروج")', chrome)
         self.assertIn('ManagementHint("OK", "حفظ")', chrome)
         self.assertIn('ManagementHint("↑ ↓", "تحريك")', chrome)
         self.assertIn('ManagementHint("BACK", "الغاء")', chrome)
-        self.assertIn("NeoNeutralSurfaces.modal", HOME_MANAGER.read_text(encoding="utf-8"))
-        self.assertIn("NeoNeutralSurfaces.control", chrome)
-        # R02 physical order and readable adaptive hint typography.
-        self.assertIn(
-            "CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr)",
-            chrome,
-        )
-        self.assertIn('testTag("management-header-icon")', chrome)
-        # R03: one cohesive pill per hint and no scope/subtitle line in any window.
+        self.assertIn(".background(v6.sheet)", home_manager)
+        self.assertIn(".background(v6.raised)", chrome)
+        self.assertIn('testTag("management-dialog-header")', chrome)
+        # R03/Astra: no scope/subtitle line in any window; measured V6 header padding.
         self.assertNotIn("scope: String?", chrome)
         self.assertNotIn("scope =", chrome)
-        self.assertIn("padding(bottom = 14.dp)", chrome)
+        self.assertIn("(unit * 0.85f).coerceIn(8f, 18f).dp", chrome)
+        self.assertIn("لمسة للإخفاء أو الإظهار", chrome)
         strip = STRIP.read_text(encoding="utf-8")
         self.assertIn('groupTestTag: String = "management-hint-group"', strip)
         self.assertIn('barTestTag: String = "management-hint-bar"', strip)
