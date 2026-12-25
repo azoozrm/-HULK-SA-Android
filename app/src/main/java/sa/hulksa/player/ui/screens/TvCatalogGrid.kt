@@ -759,7 +759,6 @@ internal fun TvCatalogGrid(
                             with(density) { heightPx.toDp() }
                         },
                         onFooterHeightMeasured = { boxedFooterHeightPx = it },
-                        v6Style = destination == MainDestination.SERIES,
                     )
                 } else {
                     MoviesCatalogBoxedCard(
@@ -773,7 +772,6 @@ internal fun TvCatalogGrid(
                             with(density) { heightPx.toDp() }
                         },
                         onFooterHeightMeasured = { boxedFooterHeightPx = it },
-                        v6Style = destination == MainDestination.MOVIES,
                     )
                 }
             }

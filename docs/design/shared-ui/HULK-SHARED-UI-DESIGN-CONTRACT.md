@@ -2237,8 +2237,56 @@ kept fully visible while preserving focus ownership, RTL order and every callbac
 Evidence is recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04e/`; owner visual
 acceptance awaits the official owner-test candidate.
 
-Status: design direction owner-approved; repository V6 r04d implementation candidate with r04e
-pre-sign correction under owner review — **PENDING**. The r04 addenda supersede the earlier TV-only
+### 21.8 Permanent owner exceptions — original content cards and typography (recorded 2026-12-25)
+
+Owner decision following physical testing of r04e (versionCode 73 / 1.0.4 on MIBOX4): continue
+implementing the complete Horizon Gold V6 design with two permanent visual exceptions that apply
+to B01 and every remaining Horizon Gold V6 batch, including future Live work. Future
+implementations must reuse the original content card designs and original application typography
+without silently replacing them with V6 alternatives. These exceptions supersede conflicting V6
+typography and content-card provisions in §§21.3 and 21.6; all other approved V6 architecture,
+layouts, ordering, colours, focus treatment, navigation, icons and components remain intact.
+
+1. Original Movies, Series and Channels card designs — permanent exception. The exact pre-V6
+   visual implementations pinned at `phase-3-v0.9.3.0-adaptive-foundation`
+   `148fc98f988817968b0ca35d8e16b2ce32bcb782` are restored for these three content card families
+   only: movie poster cards, series poster cards and live channel cards. The original components
+   and expressions are reused wherever these same content card families appear — Home shelves,
+   Movies/Series catalogs, Favorites, Search, Recent and every other existing surface — restoring
+   their original dimensions, artwork aspect ratios and presentation, adaptive sizing,
+   backgrounds, borders, corner radii, padding, badges, metadata, typography, focus appearance and
+   card animations. Data bindings, callbacks, display-only server-prefix title cleaning, canonical
+   titles/IDs, favorites behavior and navigation are preserved. The V6 69:100 C05 poster variant
+   (`AstraPosterCard`) is not used for these families. Unrelated card families are not reverted;
+   the V6 designs for the hero, Continue Watching resume cards, episode cards, category
+   selectors/management, settings/account cards and dialogs remain protected and unchanged.
+
+2. Original application typography and text sizes — permanent rule. The original IBM Plex Sans
+   Arabic font family and original pre-V6 sizes, weights, line heights and typography metrics from
+   `148fc98f988817968b0ca35d8e16b2ce32bcb782` are restored wherever V6 changed them across every
+   affected screen and component, including the hero, header, cards, titles, categories, buttons,
+   metadata, dialogs and navigation. V6 Manrope/Alexandria/Aref Ruqaa display fonts are not
+   applied in production UI, and no new fonts or arbitrary type resizing are introduced.
+   Genuinely new elements without direct predecessors reuse original semantic typography roles
+   (for example the hero selection eyebrow uses the original 12sp/18sp regular genre role; touch
+   bottom-navigation labels use the original 8sp/8sp semibold/medium role; TV header labels use
+   the original rail-label size role; category rows use the original 13sp/16sp bold selector
+   role; Continue Watching uses the original recent-card title/metadata roles; new position/count
+   metadata uses the original 10sp metadata/count role). Platform font scaling remains applied
+   once, and RTL, Arabic marks, bidi isolates and text readability remain preserved.
+
+r04f owner correction (recorded 2026-12-25): the visible × control beside Continue Watching cards
+and its reserved spacing/focus target are removed while existing history, resume data and
+long-press removal logic are preserved and the new V6 Continue Watching card design and
+independent row beneath the full-width hero remain. The full-width horizontal separator below the
+top navigation header is removed while the gold active-tab underline, focus indicators, header
+dimensions, logo, icons and positioning remain. Original cards and typography are inventoried and
+verified with side-by-side evidence against the pinned pre-V6 source, published r04e and corrected
+r04f in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04f/`.
+
+Status: design direction owner-approved; repository V6 r04f owner-amendment correction candidate
+(original content cards and original application typography restored as §21.8 permanent
+exceptions) under owner review — **PENDING**. The r04 addenda supersede the earlier TV-only
 batch scope: the same Astra V6 direction applies to TV, Phone, Tablet and Foldable across Home,
 Movies, Series and the affected shared components/overlays, with actual Android Compose UI
 snapshots captured locally from the frozen candidate source (test fixtures confined to test code;
@@ -2247,8 +2295,9 @@ PASS). The r04b visual correction records the fixed hero label → title → fac
 the TV C05 footer clearance; `r04` visual evidence is recorded in
 `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04/`, `r04b` in
 `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04b/`, and the r04d/r04e pre-sign corrections in
-`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04d/` and
-`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04e/`. Batches 1–5 remain at the **pre-sign visual
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04d/`,
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04e/` and the r04f owner-amendment correction in
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04f/`. Batches 1–5 remain at the **pre-sign visual
 gate**: PR publication, official signing and `MIBOX4` installation wait for the recorded owner
 visual gate, and merge waits for owner acceptance. Android runtime/device qualification remains
 separate and release-blocking; no signing, publication or release authority is implied by this

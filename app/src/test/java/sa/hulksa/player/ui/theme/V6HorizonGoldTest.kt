@@ -1,10 +1,6 @@
 package sa.hulksa.player.ui.theme
 
 import androidx.compose.ui.graphics.Color
-import sa.hulksa.player.ui.components.V6_CARD_ARTWORK_ASPECT_RATIO
-import sa.hulksa.player.ui.components.V6_CARD_METADATA_MIN_EM
-import sa.hulksa.player.ui.components.V6_CARD_TITLE_LINE_HEIGHT_RATIO
-import sa.hulksa.player.ui.components.V6_CARD_TITLE_MIN_BLOCK_EM
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -72,14 +68,6 @@ class V6HorizonGoldTest {
         assertFalse(v6UseDisplayFaceForTitle("فيلم 4K"))
         assertFalse(v6UseDisplayFaceForTitle("Movie"))
         assertFalse(v6UseDisplayFaceForTitle("عنوان عربي طويل جدا يتجاوز حد العرض المخصص للخط"))
-    }
-
-    @Test
-    fun r02C05PosterArtworkSlotIs69By100() {
-        assertEquals(0.69f, V6_CARD_ARTWORK_ASPECT_RATIO, 0.0001f)
-        assertEquals(1.62f, V6_CARD_TITLE_LINE_HEIGHT_RATIO, 0.0001f)
-        assertEquals(3.24f, V6_CARD_TITLE_MIN_BLOCK_EM, 0.0001f)
-        assertEquals(1.59f, V6_CARD_METADATA_MIN_EM, 0.0001f)
     }
 
 }

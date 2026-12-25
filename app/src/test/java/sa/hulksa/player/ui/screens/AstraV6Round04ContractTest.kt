@@ -34,7 +34,6 @@ import sa.hulksa.player.ui.adaptive.v6TvPosterColumnCount
 import sa.hulksa.player.ui.components.V6_FOCUS_INNER_KEYLINE
 import sa.hulksa.player.ui.components.v6CardTvFooterFocusInsetDp
 import sa.hulksa.player.ui.components.v6FocusEdgeWidthPx
-import sa.hulksa.player.ui.components.v6PosterMetadataText
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 import sa.hulksa.player.ui.theme.v6UseDisplayFaceForTitle
@@ -92,25 +91,6 @@ class AstraV6Round04ContractTest {
         assertEquals("فيلم", v6HeroSelectionTypeLabel(ContentType.MOVIE))
         assertEquals("مسلسل", v6HeroSelectionTypeLabel(ContentType.SERIES))
         assertEquals("بث مباشر", v6HeroSelectionTypeLabel(ContentType.LIVE))
-    }
-
-    @Test
-    fun metadataRowUsesItemMetadataFirstThenTruthfulFallbacks() {
-        val item = ContentItem(
-            id = 1,
-            name = "4K-AR: آخر ضوء",
-            categoryId = "m0",
-            type = ContentType.MOVIE,
-            posterUrl = null,
-            rating = "8.4",
-            year = "2026",
-            containerExtension = "mp4",
-            genre = "دراما",
-        )
-        assertEquals("دراما · 2026", v6PosterMetadataText(item, fallbackSecondary = "1:30:00", seasonCount = 2))
-        val sparse = item.copy(genre = null, year = null)
-        assertEquals("2 موسم · 1:30:00", v6PosterMetadataText(sparse, fallbackSecondary = "1:30:00", seasonCount = 2))
-        assertEquals("", v6PosterMetadataText(item.copy(genre = null, year = null)))
     }
 
     @Test
@@ -579,16 +559,15 @@ class AstraV6Round04ContractTest {
                 val innerRadius = maxOf(0f, cardCornerRadiusDp - focusBandDp)
                 val cornerClearance = cardCornerRadiusDp - innerRadius / sqrt(2f)
                 assertEquals(maxOf(focusBandDp, cornerClearance), inset, 0.001f)
-                // The same inset pads the card in normal and focused states; the remaining
-                // text column still carries the full 150% eta label inside both physical edges.
-                val removalSizeDp = (unit * 2.42f).coerceIn(34f, 48f)
-                val cardWidthDp = unit * 24f - removalSizeDp
+                // The same inset pads the card in normal and focused states; removing the old
+                // separate removal target gives the full 24 U row width to the resume content.
+                val cardWidthDp = unit * 24f
                 val innerWidthDp = cardWidthDp - inset * 2
                 val thumbWidthDp = innerWidthDp * 0.45f
                 val spacerDp = (unit * 1.0f).coerceIn(8f, 22f)
                 val endPaddingDp = unit * 0.2f
                 val textColumnWidthDp = innerWidthDp - thumbWidthDp - spacerDp - endPaddingDp
-                val etaApproxWidthDp = unit * 0.83f * 1.5f * 4.5f
+                val etaApproxWidthDp = 10f * 1.5f * 4.5f
                 assertTrue("text column positive at ${width}x$height@$density", textColumnWidthDp > 0f)
                 assertTrue(
                     "eta fits inside inset at ${width}x$height@$density",

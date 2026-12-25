@@ -58,10 +58,10 @@ class V6HorizonR04cContractTest(unittest.TestCase):
         self.assertIn("rememberStableMobileNavigationItemHeight(slotWidthDp)", nav)
         self.assertIn("maxLines = 2", nav)
         self.assertIn(".height(itemHeightDp)", nav)
-        # Typography tokens stay the accepted V6 phone dock roles.
+        # Owner r04f amendment: original pre-V6 phone dock typography (8sp/8sp, Plex).
         self.assertIn("val fontSizeSp = stableMobileNavigationFontSizeSp(unitDp)", nav)
-        self.assertIn("(unitDp * 0.77f).coerceIn(9f, 13f).sp", nav)
-        self.assertIn("(unitDp * 0.95f).coerceIn(11f, 16f).sp", nav)
+        self.assertIn("private fun stableMobileNavigationFontSizeSp(unitDp: Float): TextUnit = 8.sp", nav)
+        self.assertIn("private fun stableMobileNavigationLineHeightSp(unitDp: Float): TextUnit = 8.sp", nav)
         self.assertIn("(unitDp * 1.6f).coerceIn(20f, 28f).dp", nav)
 
         nav_test = self.read(NAV_TEST)
@@ -80,7 +80,8 @@ class V6HorizonR04cContractTest(unittest.TestCase):
         self.assertIn(".aspectRatio(1.56f)", card)
         self.assertIn("PhysicalLeftProgressFill(", card)
         self.assertIn('.combinedClickable(', card)
-        self.assertIn('contentDescription = "إزالة من المتابعة"', card)
+        self.assertNotIn('contentDescription = "إزالة من المتابعة"', card)
+        self.assertNotIn("removeFocused", card)
         self.assertIn("val displayTitle = v6DisplayTitle(historyPrimaryTitle(entry))", card)
         inset_block = card[card.index("val tvFocusInsetDp ="):card.index("val displayTitle =")]
         self.assertNotIn("showFocused", inset_block)

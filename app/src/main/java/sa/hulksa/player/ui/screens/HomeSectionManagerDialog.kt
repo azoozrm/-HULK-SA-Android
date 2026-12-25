@@ -81,7 +81,6 @@ import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.components.v6FocusEdge
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
-import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.HorizonGoldV6Surfaces
@@ -423,7 +422,6 @@ private fun HomeSectionManagerRow(
     val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
-    val fonts = LocalHulkV6Fonts.current
     val adaptiveUi = LocalAdaptiveUi.current
     var focused by remember { mutableStateOf(false) }
     var longPressConsumed by remember(sectionKey) { mutableStateOf(false) }
@@ -627,18 +625,15 @@ private fun HomeSectionManagerRow(
         Text(
             text = positionLabel,
             color = v6.hint,
-            fontFamily = fonts?.manrope,
-            fontSize = (v6Metrics.unitDp * 0.85f).coerceIn(11f, 16f).sp,
-            lineHeight = (v6Metrics.unitDp * 1.3f).coerceIn(15f, 22f).sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
         Text(
             text = v6BidiIsolate(label),
             color = if (hidden) v6.hint else v6.text,
-            fontFamily = fonts?.alexandria,
-            fontSize = (v6Metrics.unitDp * 1.02f).coerceIn(14f, 22f).sp,
-            lineHeight = (v6Metrics.unitDp * 1.55f).coerceIn(21f, 34f).sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             maxLines = Int.MAX_VALUE,
             overflow = TextOverflow.Clip,

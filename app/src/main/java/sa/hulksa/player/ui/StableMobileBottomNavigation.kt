@@ -49,9 +49,7 @@ import androidx.compose.ui.unit.sp
 import sa.hulksa.player.MainDestination
 import sa.hulksa.player.R
 import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
-import sa.hulksa.player.ui.theme.HulkV6FontFamilies
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
-import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
 
 private data class StableMobileEntry(
     val destination: MainDestination,
@@ -109,11 +107,12 @@ internal fun stableMobileNavigationRows(windowWidthDp: Int, downloadsEnabled: Bo
 private fun stableMobileNavigationIconSizeDp(unitDp: Float): Dp =
     (unitDp * 1.6f).coerceIn(20f, 28f).dp
 
-private fun stableMobileNavigationFontSizeSp(unitDp: Float): TextUnit =
-    (unitDp * 0.77f).coerceIn(9f, 13f).sp
+// Restored pre-V6 bottom-navigation label typography (8sp/8sp, inherited IBM Plex).
+@Suppress("UNUSED_PARAMETER")
+private fun stableMobileNavigationFontSizeSp(unitDp: Float): TextUnit = 8.sp
 
-private fun stableMobileNavigationLineHeightSp(unitDp: Float): TextUnit =
-    (unitDp * 0.95f).coerceIn(11f, 16f).sp
+@Suppress("UNUSED_PARAMETER")
+private fun stableMobileNavigationLineHeightSp(unitDp: Float): TextUnit = 8.sp
 
 /** Pure measured-item height: icon + gap + measured wrapped label + item padding, min 56dp. */
 internal fun stableMobileNavigationItemHeightDp(
@@ -137,7 +136,6 @@ private fun measureStableMobileNavigationItemHeightDp(
     density: Density,
     textMeasurer: TextMeasurer,
     baseTextStyle: TextStyle,
-    fonts: HulkV6FontFamilies?,
     unitDp: Float,
 ): Dp {
     val slotTextWidthPx = with(density) {
@@ -149,10 +147,9 @@ private fun measureStableMobileNavigationItemHeightDp(
     val fontSizeSp = stableMobileNavigationFontSizeSp(unitDp)
     val lineHeightSp = stableMobileNavigationLineHeightSp(unitDp)
     val boldStyle = baseTextStyle.copy(
-        fontFamily = fonts?.alexandria,
         fontSize = fontSizeSp,
         lineHeight = lineHeightSp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center,
     )
     val mediumStyle = boldStyle.copy(fontWeight = FontWeight.Medium)
@@ -181,16 +178,14 @@ private fun measureStableMobileNavigationItemHeightDp(
 private fun rememberStableMobileNavigationItemHeight(slotWidthDp: Float): Dp {
     val density = LocalDensity.current
     val metrics = LocalV6AdaptiveMetrics.current
-    val fonts = LocalHulkV6Fonts.current
     val textMeasurer = rememberTextMeasurer()
     val baseTextStyle = LocalTextStyle.current
-    return remember(slotWidthDp, density, metrics.unitDp, fonts, textMeasurer, baseTextStyle) {
+    return remember(slotWidthDp, density, metrics.unitDp, textMeasurer, baseTextStyle) {
         measureStableMobileNavigationItemHeightDp(
             slotWidthDp = slotWidthDp,
             density = density,
             textMeasurer = textMeasurer,
             baseTextStyle = baseTextStyle,
-            fonts = fonts,
             unitDp = metrics.unitDp,
         )
     }
@@ -317,7 +312,6 @@ private fun StableMobileNavItem(
     modifier: Modifier = Modifier,
 ) {
     val v6 = LocalHulkV6Colors.current
-    val fonts = LocalHulkV6Fonts.current
     val metrics = LocalV6AdaptiveMetrics.current
     val shape = RoundedCornerShape(0.dp)
 
@@ -354,9 +348,8 @@ private fun StableMobileNavItem(
             Text(
                 text = label,
                 color = if (active) v6.action else v6.secondary,
-                fontFamily = fonts?.alexandria,
                 fontSize = stableMobileNavigationFontSizeSp(metrics.unitDp),
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 2,
                 lineHeight = stableMobileNavigationLineHeightSp(metrics.unitDp),
                 textAlign = TextAlign.Center,

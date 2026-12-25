@@ -36,7 +36,6 @@ import sa.hulksa.player.ui.screens.NotificationBellButton
 import sa.hulksa.player.ui.screens.RoundAction
 import sa.hulksa.player.ui.screens.homeHeaderActionTouchSizeDp
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
-import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
 
 /**
  * Natural width of the compact phone Home header group: five unchanged 48dp touch containers with
@@ -81,7 +80,6 @@ internal fun MobileInlineTopActions(
     downloadsEnabled: Boolean = false,
 ) {
     val v6 = LocalHulkV6Colors.current
-    val fonts = LocalHulkV6Fonts.current
     var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = modifier,
@@ -157,8 +155,7 @@ internal fun MobileInlineTopActions(
                     Text(
                         text = "المزيد",
                         color = v6.label,
-                        fontFamily = fonts?.alexandria,
-                        fontSize = 16.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     if (downloadsEnabled && onOpenDownloads != null) {

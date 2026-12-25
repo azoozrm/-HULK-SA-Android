@@ -58,7 +58,6 @@ import sa.hulksa.player.ui.components.v6FocusEdge
 import sa.hulksa.player.ui.theme.HorizonGoldV6Surfaces
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
-import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
 // V6 chrome supersedes NeoNeutralSurfaces.control for migrated management close buttons.
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 
@@ -95,7 +94,6 @@ internal fun ManagementDialogHeader(
     closeFocusRequester: FocusRequester? = null,
 ) {
     val v6 = LocalHulkV6Colors.current
-    val fonts = LocalHulkV6Fonts.current
     val metrics = LocalV6AdaptiveMetrics.current
     val unit = metrics.unitDp
     Row(
@@ -109,9 +107,7 @@ internal fun ManagementDialogHeader(
         Text(
             text = title,
             color = v6.text,
-            fontFamily = fonts?.alexandria,
-            fontSize = (unit * 1.48f).coerceIn(18f, 30f).sp,
-            lineHeight = (unit * 2.0f).coerceIn(24f, 42f).sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 2,
             modifier = Modifier.weight(1f),
@@ -179,7 +175,6 @@ internal fun ManagementHintBar(
 ) {
     val v6 = LocalHulkV6Colors.current
     val metrics = LocalV6AdaptiveMetrics.current
-    val fonts = LocalHulkV6Fonts.current
     val unit = metrics.unitDp
     val hints = when {
         isTv && moving -> listOf(
@@ -224,9 +219,8 @@ internal fun ManagementHintBar(
             Text(
                 text = touchText,
                 color = v6.label,
-                fontFamily = fonts?.alexandria,
-                fontSize = (unit * 0.9f).coerceIn(12f, 17f).sp,
-                lineHeight = (unit * 1.55f).coerceIn(19f, 28f).sp,
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = (unit * 0.4f).dp),

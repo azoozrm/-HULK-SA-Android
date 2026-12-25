@@ -63,16 +63,8 @@ data class HulkV6Colors(
     val categoryFocus: Color = Color(0xFF252525),
 )
 
-@Immutable
-data class HulkV6FontFamilies(
-    val manrope: FontFamily,
-    val alexandria: FontFamily,
-    val arefRuqaa: FontFamily,
-)
-
 val LocalHulkColors = staticCompositionLocalOf { HulkColors() }
 val LocalHulkV6Colors = staticCompositionLocalOf { HulkV6Colors() }
-val LocalHulkV6Fonts = staticCompositionLocalOf<HulkV6FontFamilies?> { null }
 
 @Composable
 fun HulkTheme(content: @Composable () -> Unit) {
@@ -84,21 +76,6 @@ fun HulkTheme(content: @Composable () -> Unit) {
         Font(R.font.ibm_plex_sans_arabic_semibold, FontWeight.SemiBold),
         Font(R.font.ibm_plex_sans_arabic_bold, FontWeight.Bold),
     )
-    val manrope = FontFamily(
-        Font(R.font.manrope_400, FontWeight.Normal),
-        Font(R.font.manrope_500, FontWeight.Medium),
-        Font(R.font.manrope_600, FontWeight.SemiBold),
-        Font(R.font.manrope_700, FontWeight.Bold),
-        Font(R.font.manrope_800, FontWeight.ExtraBold),
-    )
-    val alexandria = FontFamily(
-        Font(R.font.alexandria_400, FontWeight.Normal),
-        Font(R.font.alexandria_500, FontWeight.Medium),
-        Font(R.font.alexandria_600, FontWeight.SemiBold),
-        Font(R.font.alexandria_700, FontWeight.Bold),
-        Font(R.font.alexandria_800, FontWeight.ExtraBold),
-    )
-    val arefRuqaa = FontFamily(Font(R.font.aref_ruqaa_700, FontWeight.Bold))
     val baseTypography = Typography()
     val typography = Typography(
         displayLarge = baseTypography.displayLarge.withFamily(plex),
@@ -120,7 +97,6 @@ fun HulkTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalHulkColors provides colors,
         LocalHulkV6Colors provides v6Colors,
-        LocalHulkV6Fonts provides HulkV6FontFamilies(manrope, alexandria, arefRuqaa),
         LocalLayoutDirection provides LayoutDirection.Rtl,
     ) {
         MaterialTheme(

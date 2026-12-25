@@ -311,10 +311,8 @@ import sa.hulksa.player.ui.components.LiveChannelHomeCard
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
-import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayTitle
-import sa.hulksa.player.ui.theme.v6UseDisplayFaceForTitle
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -2861,7 +2859,6 @@ private fun CinemaHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy((homeV6Metrics.unitDp * 0.65f).dp),
                 ) {
-                    val fonts = LocalHulkV6Fonts.current
                     FocusButton(
                         text = "تخصيص الرئيسية",
                         onClick = openHomeSectionManager,
@@ -2873,7 +2870,6 @@ private fun CinemaHomeScreen(
                         scaleOnFocus = false,
                         onFocused = { homeRestoreOwner.onContentFocused(null) },
                         v6Style = true,
-                        fontFamily = fonts?.alexandria,
                     )
                     FocusButton(
                         text = "تحديث المحتويات",
@@ -2888,7 +2884,6 @@ private fun CinemaHomeScreen(
                         scaleOnFocus = false,
                         onFocused = { homeRestoreOwner.onHeaderFocused() },
                         v6Style = true,
-                        fontFamily = fonts?.alexandria,
                     )
                 }
             }
@@ -3211,7 +3206,6 @@ private fun HomeMessageCard(
     val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
-    val fonts = LocalHulkV6Fonts.current
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape((v6Metrics.unitDp * 1.25f).coerceIn(12f, 20f).dp)
     Row(
@@ -3253,7 +3247,6 @@ private fun HomeMessageCard(
                 Text(
                     text = v6BidiIsolate(data.title),
                     color = v6.label,
-                    fontFamily = fonts?.alexandria,
                     fontSize = if (isTv) 18.sp else 16.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
@@ -3271,7 +3264,6 @@ private fun HomeMessageCard(
             Text(
                 text = v6BidiIsolate(data.body),
                 color = v6.secondary,
-                fontFamily = fonts?.alexandria,
                 fontSize = if (isTv) 13.sp else 12.sp,
                 lineHeight = if (isTv) 18.sp else 17.sp,
                 maxLines = 2,
@@ -3281,9 +3273,7 @@ private fun HomeMessageCard(
         Text(
             text = v6BidiIsolate(data.cta),
             color = v6.action,
-            fontFamily = fonts?.alexandria,
             fontSize = if (isTv) 12.sp else 11.sp,
-            lineHeight = 16.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             modifier = Modifier
@@ -3589,12 +3579,8 @@ private fun HomeRailHeader(
     showArrows: Boolean = true,
 ) {
     val v6 = LocalHulkV6Colors.current
-    val fonts = LocalHulkV6Fonts.current
     val metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
-    val family = astraFamily(
-        metrics.usableWidthDp, metrics.usableHeightDp, isTv, metrics.hasFeatureData,
-    )
     val scope = rememberCoroutineScope()
     val unit = metrics.unitDp
     Row(
@@ -3616,11 +3602,7 @@ private fun HomeRailHeader(
             Text(
                 text = v6BidiIsolate(title),
                 color = v6.text,
-                fontFamily = fonts?.alexandria,
-                fontSize = (unit * (if (family == AstraDeviceFamily.PHONE) 1.18f else 1.32f))
-                    .coerceIn(15f, 30f).sp,
-                lineHeight = (unit * (if (family == AstraDeviceFamily.PHONE) 1.78f else 1.95f))
-                    .coerceIn(21f, 44f).sp,
+                fontSize = if (isTv) 20.sp else 17.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
             )
@@ -3720,17 +3702,10 @@ private fun HomeSectionHeadingText(
     modifier: Modifier = Modifier,
 ) {
     val v6 = LocalHulkV6Colors.current
-    val fonts = LocalHulkV6Fonts.current
-    val metrics = LocalV6AdaptiveMetrics.current
-    val unit = metrics.unitDp
-    val family = astraFamily(metrics.usableWidthDp, metrics.usableHeightDp, isTv, metrics.hasFeatureData)
-    val phone = family == AstraDeviceFamily.PHONE || family == AstraDeviceFamily.PHONE_FLAT
     Text(
         text = v6BidiIsolate(text),
         color = v6.text,
-        fontFamily = fonts?.alexandria,
-        fontSize = (unit * (if (phone) 1.18f else 1.32f)).coerceIn(15f, 30f).sp,
-        lineHeight = (unit * (if (phone) 1.78f else 1.95f)).coerceIn(21f, 44f).sp,
+        fontSize = if (isTv) 20.sp else 17.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         modifier = modifier.absolutePadding(right = homeSectionHeadingRightInsetDp(isTv)),
@@ -3765,12 +3740,10 @@ internal fun homeSectionRowIndices(
 /** Original Home hero title/subtitle block, shared by every header variant. */
 @Composable
 private fun CinemaHeroTitle(modifier: Modifier = Modifier) {
-    val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
-    val fonts = LocalHulkV6Fonts.current
     Column(modifier) {
-        Text("الرئيسية", color = v6.text, fontFamily = fonts?.alexandria, fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
-        Text("توصيات ومحتوى جديد", color = v6.secondary, fontFamily = fonts?.alexandria, fontSize = 11.sp, lineHeight = 15.sp)
+        Text("الرئيسية", color = v6.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("توصيات ومحتوى جديد", color = v6.secondary, fontSize = 11.sp)
     }
 }
 
@@ -3864,10 +3837,10 @@ private fun CinemaHero(
         val heroCopyMetrics = homeHeroCopyMetrics(
             isTv = family == AstraDeviceFamily.TV,
             fontScale = density.fontScale,
-            titleFontSizeSp = heroSpec.titleFontSizeU * v6Metrics.unitDp,
-            titleLineHeightSp = heroSpec.titleFontSizeU * v6Metrics.unitDp * heroSpec.titleLineHeightRatio,
-            titleMaxLines = heroSpec.titleMaxLines,
-            titleDisplayFace = heroSpec.displayFace,
+            titleFontSizeSp = 28f,
+            titleLineHeightSp = 34f,
+            titleMaxLines = HOME_HERO_TITLE_MAX_LINES,
+            titleDisplayFace = false,
             titleCenter = heroSpec.centerCopy,
             genreSlotLines = 2,
         )
@@ -4228,19 +4201,16 @@ private fun HomeHeroSelectionLabel(
     modifier: Modifier = Modifier,
 ) {
     val v6 = LocalHulkV6Colors.current
-    val fonts = LocalHulkV6Fonts.current
-    val density = LocalDensity.current
     val unit = LocalV6AdaptiveMetrics.current.unitDp
     val typeLabel = v6HeroSelectionTypeLabel(type)
     val selectedText = "مختارات \u2066NEO 4K\u2069"
     val fullText = "$selectedText · $typeLabel"
-    val fontSizeSp = (unit * 0.98f).coerceIn(12f, 24f)
-    val lineHeightSp = fontSizeSp * 1.65f
+    // Original pre-V6 genre-line typography role (12sp/18sp regular, inherited IBM Plex).
     val annotated = androidx.compose.ui.text.buildAnnotatedString {
         pushStyle(
             androidx.compose.ui.text.SpanStyle(
                 color = v6.action,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Normal,
             ),
         )
         append(selectedText)
@@ -4249,7 +4219,7 @@ private fun HomeHeroSelectionLabel(
         pushStyle(
             androidx.compose.ui.text.SpanStyle(
                 color = v6.secondary,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Normal,
             ),
         )
         append(typeLabel)
@@ -4270,10 +4240,9 @@ private fun HomeHeroSelectionLabel(
         Text(
             text = annotated,
             color = v6.secondary,
-            fontFamily = fonts?.alexandria,
-            fontSize = fontSizeSp.sp,
-            lineHeight = lineHeightSp.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = metrics.genreFontSize,
+            lineHeight = metrics.genreLineHeight,
+            fontWeight = FontWeight.Normal,
             textAlign = if (metrics.titleCenter) TextAlign.Center else TextAlign.Right,
             maxLines = 2,
             softWrap = true,
@@ -4302,7 +4271,6 @@ private fun HeroCopy(
 ) {
     val heroActionsPlacedLogged = remember(heroIdentity) { booleanArrayOf(false) }
     val density = LocalDensity.current
-    val fonts = LocalHulkV6Fonts.current
     val displayTitle = v6DisplayTitle(title)
     val titleSlotPx = with(density) { metrics.titleSlotDp.roundToPx() }
     val titleGenreGapPx = with(density) { metrics.titleGenreGapDp.roundToPx() }
@@ -4332,15 +4300,9 @@ private fun HeroCopy(
         bottomPaddingPx = 0,
     )
     val baseTitleStyle = homeHeroTitleTextStyle(LocalTextStyle.current, metrics, displayTitle)
-    val titleStyle = if (fonts != null) {
-        baseTitleStyle.copy(
-            fontFamily = if (metrics.titleDisplayFace) fonts.arefRuqaa else fonts.alexandria,
-            fontWeight = FontWeight.Bold,
-            textAlign = if (metrics.titleCenter) TextAlign.Center else TextAlign.Right,
-        )
-    } else {
-        baseTitleStyle
-    }
+    val titleStyle = baseTitleStyle.copy(
+        textAlign = if (metrics.titleCenter) TextAlign.Center else TextAlign.Right,
+    )
     val center = metrics.titleCenter
 
     SubcomposeLayout(modifier = modifier) { constraints ->
@@ -4834,7 +4796,6 @@ private fun HomeHeroPrimaryAction(
     onFocused: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val fonts = LocalHulkV6Fonts.current
     FocusButton(
         text = caption,
         onClick = onClick,
@@ -4845,7 +4806,6 @@ private fun HomeHeroPrimaryAction(
         textMaxLines = 1,
         onFocused = onFocused,
         v6Style = true,
-        fontFamily = fonts?.alexandria,
     )
 }
 
@@ -4860,7 +4820,6 @@ private fun HomeHeroFavoriteAction(
     trailingIconTint: Color,
     modifier: Modifier = Modifier,
 ) {
-    val fonts = LocalHulkV6Fonts.current
     FocusButton(
         text = caption,
         onClick = onClick,
@@ -4874,7 +4833,6 @@ private fun HomeHeroFavoriteAction(
         textMaxLines = 1,
         onFocused = onFocused,
         v6Style = true,
-        fontFamily = fonts?.alexandria,
     )
 }
 
@@ -5085,6 +5043,13 @@ private fun HomeBoxedSection(
     val family = astraFamily(
         v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, isTv, v6Metrics.hasFeatureData,
     )
+    // Restored pre-V6 original card sizing expressions for the three content card families.
+    val boxedCardWidth = remember(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
+        homeBoxedCardWidth(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp)
+    }
+    val liveCardWidth = remember(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
+        homeLiveCardWidth(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp)
+    }
     val remembered = navigationMemory.position(MainDestination.HOME)
     val currentRailFocusRevision by rememberUpdatedState(railFocusRevision)
     val itemKeys = remember(content) { content.map { "${it.type}:${it.id}" } }
@@ -5175,34 +5140,7 @@ private fun HomeBoxedSection(
             homeRestoreOwner.onRestored()
         }
     }
-    val gapDp = when (family) {
-        AstraDeviceFamily.PHONE, AstraDeviceFamily.PHONE_FLAT -> v6Metrics.unitDp * 0.85f
-        AstraDeviceFamily.FOLD -> v6Metrics.unitDp * 1.0f
-        AstraDeviceFamily.TABLET -> v6Metrics.unitDp * 1.3f
-        AstraDeviceFamily.TV -> v6Metrics.unitDp * 1.1f
-    }.dp
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val railAvailable = maxWidth.value
-        val boxedCardWidth = if (isTv) {
-            val columns = v6TvPosterColumnCount(
-                usableGridWidthDp = railAvailable,
-                fontScale = v6Metrics.fontScale,
-                spacingDp = gapDp.value,
-                minCellWidthDp = 105f,
-            )
-            ((railAvailable - gapDp.value * (columns - 1)) / columns).coerceAtLeast(1f).dp
-        } else {
-            val visible = when (family) {
-                AstraDeviceFamily.PHONE -> 2.46f
-                AstraDeviceFamily.PHONE_FLAT -> 4.3f
-                AstraDeviceFamily.TABLET -> 5.4f
-                AstraDeviceFamily.FOLD -> 4f
-                AstraDeviceFamily.TV -> 6f
-            }
-            ((railAvailable - gapDp.value * (visible - 1)) / visible).coerceAtLeast(1f).dp
-        }
-        val liveCardWidth = (boxedCardWidth.value * 1.35f).coerceIn(140f, 320f).dp
-        Column {
+    Column {
             HomeRailHeader(
                 title = title,
                 isTv = isTv,
@@ -5215,8 +5153,8 @@ private fun HomeBoxedSection(
                 modifier = Modifier
                     .testTag("home-row-$rowKey")
                     .saveFocusedChildOnExit(rowSaveFocusRequester),
-                contentPadding = PaddingValues(vertical = (v6Metrics.unitDp * 0.2f).dp),
-                horizontalArrangement = Arrangement.spacedBy(gapDp),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
             ) {
                 itemsIndexed(content, key = { _, item -> "${item.type}:${item.id}" }) { index, item ->
                     val itemKey = "${item.type}:${item.id}"
@@ -5241,7 +5179,6 @@ private fun HomeBoxedSection(
                             modifier = itemModifier.width(boxedCardWidth),
                             onLongClick = { onToggleFavorite(item) },
                             onFocused = saveFocus,
-                            v6Style = true,
                         )
 
                         ContentType.SERIES -> {
@@ -5257,7 +5194,6 @@ private fun HomeBoxedSection(
                                 onFocused = saveFocus,
                                 footerMetadata = metadata,
                                 artworkBadge = itemBadge?.invoke(item),
-                                v6Style = true,
                             )
                         }
 
@@ -5274,14 +5210,13 @@ private fun HomeBoxedSection(
                 }
             }
         }
-    }
 }
 
 /**
  * Continue Watching keeps the real HistoryEntry identity, saved time, played fraction, open
- * callback and long-press removal, presented with the accepted boxed Recent card. The Series
- * season/episode line uses the existing shared identity helper; the reserved slot keeps mixed
- * movie/series cards the same height.
+ * callback and long-press removal, presented with the V6 resume row. The Series season/episode
+ * line uses the existing shared identity helper; the reserved slot keeps mixed movie/series cards
+ * the same height.
  *
  * Remove/focus is one Home-owned transaction: the card only requests removal, the controller
  * survives row disposal, and focus is granted only after the updated model exposes the next
@@ -5808,7 +5743,6 @@ internal fun PosterCatalogScreen(
     val useV6Catalog = true
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
-    val v6Fonts = LocalHulkV6Fonts.current
     val density = LocalDensity.current
     val catalogFamily = astraFamily(
         v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, isTv, v6Metrics.hasFeatureData,
@@ -6074,10 +6008,7 @@ internal fun PosterCatalogScreen(
                     Text(
                         text = "اختيار الفئة",
                         color = v6.text,
-                        fontFamily = v6Fonts?.alexandria,
-                        fontSize = (unit * (if (catalogFamily == AstraDeviceFamily.PHONE) 1.35f else 1.48f))
-                            .coerceIn(18f, 28f).sp,
-                        lineHeight = (unit * 2.0f).coerceIn(24f, 40f).sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.weight(1f))
@@ -6270,7 +6201,6 @@ internal fun PosterCatalogScreen(
 @Composable
 private fun V6PaneContextSurface(title: String, isTv: Boolean) {
     val v6 = LocalHulkV6Colors.current
-    val fonts = LocalHulkV6Fonts.current
     val metrics = LocalV6AdaptiveMetrics.current
     Box(
         modifier = Modifier
@@ -6289,9 +6219,7 @@ private fun V6PaneContextSurface(title: String, isTv: Boolean) {
             Text(
                 text = v6BidiIsolate(title),
                 color = v6.label,
-                fontFamily = fonts?.alexandria,
-                fontSize = if (isTv) 16.sp else 15.sp,
-                lineHeight = 22.sp,
+                fontSize = if (isTv) 20.sp else 17.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
             )
@@ -6330,7 +6258,6 @@ private fun V6CatalogHeader(
     val v6 = LocalHulkV6Colors.current
     val metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
-    val fonts = LocalHulkV6Fonts.current
     val unit = metrics.unitDp
     val family = astraFamily(
         metrics.usableWidthDp, metrics.usableHeightDp, isTv, metrics.hasFeatureData,
@@ -6427,9 +6354,7 @@ private fun V6CatalogHeader(
                         Text(
                             text = v6BidiIsolate(resultsLabel),
                             color = v6.text,
-                            fontFamily = fonts?.alexandria,
-                            fontSize = (unit * (if (phone) 0.98f else 1.04f)).coerceIn(14f, 22f).sp,
-                            lineHeight = (unit * 1.55f).coerceIn(20f, 34f).sp,
+                            fontSize = if (isTv) 27.sp else MOBILE_SECTION_TITLE_SIZE,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
                         )
@@ -6437,10 +6362,7 @@ private fun V6CatalogHeader(
                     Text(
                         text = v6BidiIsolate("$resultCount $countUnit"),
                         color = v6.secondary,
-                        fontFamily = fonts?.alexandria,
-                        fontSize = (unit * (if (phone) 0.77f else 0.87f)).coerceIn(11f, 18f).sp,
-                        lineHeight = (unit * 1.4f).coerceIn(16f, 26f).sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = if (isTv) 10.sp else MOBILE_SECTION_COUNT_SIZE,
                         maxLines = 1,
                     )
                 }
@@ -6453,15 +6375,7 @@ private fun V6CatalogHeader(
                     Text(
                         text = v6BidiIsolate(resultsLabel),
                         color = v6.text,
-                        fontFamily = fonts?.alexandria,
-                        fontSize = when (family) {
-                            AstraDeviceFamily.PHONE -> (unit * 1.5f).coerceIn(20f, 30f)
-                            else -> (unit * 1.72f).coerceIn(22f, 42f)
-                        }.sp,
-                        lineHeight = when (family) {
-                            AstraDeviceFamily.PHONE -> (unit * 2.2f).coerceIn(28f, 42f)
-                            else -> (unit * 2.55f).coerceIn(32f, 62f)
-                        }.sp,
+                        fontSize = if (isTv) 27.sp else MOBILE_SECTION_TITLE_SIZE,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -6471,10 +6385,7 @@ private fun V6CatalogHeader(
                     Text(
                         text = v6BidiIsolate("$resultCount $countUnit"),
                         color = v6.secondary,
-                        fontFamily = fonts?.alexandria,
-                        fontSize = (unit * (if (phone) 0.77f else 0.87f)).coerceIn(11f, 18f).sp,
-                        lineHeight = (unit * 1.4f).coerceIn(16f, 26f).sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = if (isTv) 10.sp else MOBILE_SECTION_COUNT_SIZE,
                         maxLines = 1,
                     )
                 }
@@ -6551,7 +6462,6 @@ private fun V6CategoryPane(
 ) {
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
-    val fonts = LocalHulkV6Fonts.current
     val unit = v6Metrics.unitDp
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -6638,10 +6548,7 @@ private fun V6CategoryPane(
         Text(
             text = v6BidiIsolate(count.toString()),
             color = if (selected) v6.action else v6.secondary,
-            fontFamily = fonts?.manrope,
-            fontSize = (unit * 0.89f).coerceIn(11f, 18f).sp,
-            lineHeight = (unit * 1.3f).coerceIn(16f, 26f).sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = if (isTv) 10.sp else MOBILE_SECTION_COUNT_SIZE,
             maxLines = 1,
         )
     }
@@ -6663,9 +6570,7 @@ private fun V6CategoryPane(
                 Text(
                     text = "الفئات",
                     color = v6.text,
-                    fontFamily = fonts?.alexandria,
-                    fontSize = (unit * 1.29f).coerceIn(17f, 30f).sp,
-                    lineHeight = (unit * 1.9f).coerceIn(24f, 44f).sp,
+                    fontSize = if (isTv) 20.sp else 17.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.weight(1f))
@@ -9605,7 +9510,6 @@ private fun ContentGrid(
                     modifier = cardModifier,
                     onLongClick = { onToggleFavorite(item) },
                     onFocused = { navigationMemory.save(destination, key, index) },
-                    v6Style = destination == MainDestination.MOVIES,
                 )
             } else if (destination == MainDestination.SERIES) {
                 SeriesCatalogBoxedCard(
@@ -9615,7 +9519,6 @@ private fun ContentGrid(
                     modifier = cardModifier,
                     onLongClick = { onToggleFavorite(item) },
                     onFocused = { navigationMemory.save(destination, key, index) },
-                    v6Style = destination == MainDestination.SERIES,
                 )
             } else {
                 UniversalPosterCard(
@@ -11748,19 +11651,17 @@ private fun LiveCategoryManagerRow(
                 Text(
                     text = positionLabel,
                     color = v6.hint,
-                    fontFamily = LocalHulkV6Fonts.current?.manrope,
-                    fontSize = (v6Metrics.unitDp * 0.85f).coerceIn(11f, 16f).sp,
-                    lineHeight = (v6Metrics.unitDp * 1.3f).coerceIn(15f, 22f).sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                 )
             }
             Text(
                 text = v6BidiIsolate(category.name),
                 color = if (hidden) v6.hint else v6.text,
-                fontFamily = LocalHulkV6Fonts.current?.alexandria,
-                fontSize = (v6Metrics.unitDp * 1.02f).coerceIn(14f, 22f).sp,
-                lineHeight = (v6Metrics.unitDp * 1.55f).coerceIn(21f, 34f).sp,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = Int.MAX_VALUE,
                 overflow = TextOverflow.Clip,
@@ -12033,7 +11934,6 @@ private fun V6HeaderMenuRow(
 ) {
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
-    val fonts = LocalHulkV6Fonts.current
     val adaptiveUi = LocalAdaptiveUi.current
     var focused by remember { mutableStateOf(false) }
     val showFocused = focused && adaptiveUi.showFocusHighlights
@@ -12076,10 +11976,9 @@ private fun V6HeaderMenuRow(
         Text(
             text = v6BidiIsolate(label),
             color = if (selected) v6.action else v6.text,
-            fontFamily = fonts?.alexandria,
-            fontSize = (v6Metrics.unitDp * 1.04f).coerceIn(14f, 22f).sp,
-            lineHeight = (v6Metrics.unitDp * 1.6f).coerceIn(20f, 34f).sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Bold,
             maxLines = 2,
             modifier = Modifier.weight(1f),
         )
@@ -12116,7 +12015,6 @@ internal fun HorizonV6ShellHeader(
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
-    val fonts = LocalHulkV6Fonts.current
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val family = astraFamily(
@@ -12137,7 +12035,13 @@ internal fun HorizonV6ShellHeader(
         verticalDesign,
         if (tvSafe != null) tvSafe.verticalDp else 0f,
     ).dp
-    val tabFontSp = (spec.tabFontU * unit).coerceIn(11f, 30f)
+    // Restored pre-V6 navigation typography roles: TV/expanded rail label size, otherwise the
+    // original touch bottom-navigation 8sp label size.
+    val tabFontSp = if (adaptiveUi.navigationType == HulkNavigationType.RAIL) {
+        adaptiveUi.tvPremiumPolicy.railLabelSizeSp
+    } else {
+        8f
+    }
     val primary = listOf(
         MainDestination.HOME to "الرئيسية",
         MainDestination.LIVE to "البث المباشر",
@@ -12185,9 +12089,8 @@ internal fun HorizonV6ShellHeader(
         val textPx = textMeasurer.measure(
             text = AnnotatedString(v6BidiIsolate(label)),
             style = TextStyle(
-                fontSize = tabFontSp.roundToInt().sp,
+                fontSize = tabFontSp.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = fonts?.alexandria,
             ),
             maxLines = 1,
         ).size.width
@@ -12362,9 +12265,7 @@ internal fun HorizonV6ShellHeader(
                                 v6Selected = selected == destination,
                                 v6ActiveUnderline = selected == destination,
                                 v6UnderlineOnlySelection = true,
-                                textSizeSp = tabFontSp.roundToInt(),
-                                textLineHeightSp = (tabFontSp * 1.6f).roundToInt(),
-                                fontFamily = fonts?.alexandria,
+                                textSizeValueSp = tabFontSp.sp,
                                 horizontalPaddingDp = tabHorizontalPaddingDp,
                             )
                         }
@@ -12418,7 +12319,6 @@ internal fun HorizonV6ShellHeader(
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(v6.rule))
         }
         if (menuOpen) {
             Dialog(
@@ -12450,9 +12350,7 @@ internal fun HorizonV6ShellHeader(
                             Text(
                                 text = "المزيد",
                                 color = v6.label,
-                                fontFamily = fonts?.alexandria,
                                 fontSize = 17.sp,
-                                lineHeight = 22.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             Spacer(Modifier.weight(1f))
@@ -12465,7 +12363,6 @@ internal fun HorizonV6ShellHeader(
                                 compact = true,
                                 scaleOnFocus = false,
                                 v6Style = true,
-                                fontFamily = fonts?.alexandria,
                             )
                         }
                         Column(

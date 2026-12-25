@@ -58,18 +58,20 @@ class V6HorizonR02ContractTest(unittest.TestCase):
         self.assertIn("v6CategoryPaneMode(", poster)
         self.assertIn("V6CategoryPaneMode.DRAWER", poster)
 
-    def test_c05_69_100_slot_two_line_title_reserved_metadata_and_full_names(self) -> None:
+    def test_original_content_cards_restored_with_two_line_titles_and_full_names(self) -> None:
         components = self.read(COMPONENTS)
-        self.assertIn("V6_CARD_ARTWORK_ASPECT_RATIO = 69f / 100f", components)
-        self.assertIn("Modifier.aspectRatio(if (v6Style) V6_CARD_ARTWORK_ASPECT_RATIO else 1f)", components)
-        card = self.section(components, "internal fun BoxedCatalogCard(", "fun HistoryCard(")
+        self.assertNotIn("V6_CARD_ARTWORK_ASPECT_RATIO", components)
+        self.assertNotIn("AstraPosterCard", components)
+        self.assertNotIn("v6PosterMetadataText", components)
+        card = self.section(components, "internal fun BoxedCatalogCard(", "fun MoviesCatalogBoxedCard(")
+        self.assertIn("Modifier.aspectRatio(1f)", card)
         self.assertIn("minLines = 2", card)
         self.assertIn("maxLines = 2", card)
-        self.assertIn("V6_CARD_METADATA_MIN_EM", card)
-        self.assertIn("V6_CARD_TITLE_LINE_HEIGHT_RATIO", card)
-        self.assertIn("contentDescription = item.name", card)
-        self.assertIn("v6BidiIsolate(item.name)", card)
         self.assertIn("HulkFallbackArtwork(Modifier.fillMaxSize(), HulkArtworkSurface.POSTER)", card)
+        self.assertIn("val displayTitle = v6DisplayTitle(item.name)", card)
+        self.assertIn("text = displayTitle", card)
+        self.assertIn("contentDescription = item.name", card)
+        self.assertNotIn("v6Style", card)
         category_row = self.section(components, "internal fun V6CategoryRow(", "}\nEOF") if "}\nEOF" in components else components[components.index("internal fun V6CategoryRow("):]
         self.assertIn("maxLines = Int.MAX_VALUE", category_row)
         self.assertIn("softWrap = true", category_row)

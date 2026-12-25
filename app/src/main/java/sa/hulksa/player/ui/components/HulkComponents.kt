@@ -92,7 +92,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -119,17 +118,10 @@ import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.adaptive.astraFamily
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
-import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayTitle
-import sa.hulksa.player.ui.theme.v6UseDisplayFaceForTitle
 import java.util.Locale
 import kotlin.math.sqrt
-
-internal const val V6_CARD_ARTWORK_ASPECT_RATIO = 69f / 100f
-internal const val V6_CARD_TITLE_LINE_HEIGHT_RATIO = 1.62f
-internal const val V6_CARD_TITLE_MIN_BLOCK_EM = 3.24f
-internal const val V6_CARD_METADATA_MIN_EM = 1.59f
 
 /**
  * Measured clearance from the outer C05 card bounds to its footer content on Android TV.
@@ -408,7 +400,7 @@ fun FocusButton(
     v6Selected: Boolean = false,
     v6ActiveUnderline: Boolean = false,
     v6UnderlineOnlySelection: Boolean = false,
-    fontFamily: FontFamily? = null,
+    textSizeValueSp: TextUnit? = null,
     horizontalPaddingDp: Dp? = null,
 ) {
     val colors = LocalHulkColors.current
@@ -424,6 +416,14 @@ fun FocusButton(
     }
     var focused by remember { mutableStateOf(false) }
     val showFocused = focused && adaptiveUi.showFocusHighlights
+    // Original navigation label weight role: Medium while idle, Bold while selected/focused.
+    val resolvedFontWeight = if (
+        v6Style && v6UnderlineOnlySelection && !v6Selected && !focused
+    ) {
+        FontWeight.Medium
+    } else {
+        FontWeight.Bold
+    }
     val scale by animateFloatAsState(
         if (showFocused && scaleOnFocus && !v6Style) 1.035f else 1f,
         label = "buttonScale",
@@ -519,10 +519,9 @@ fun FocusButton(
             Text(
                 text = if (v6Style) v6BidiIsolate(text) else text,
                 color = textColor,
-                fontFamily = fontFamily,
-                fontSize = (textSizeSp ?: if (compact) 13 else 15).sp,
+                fontSize = textSizeValueSp ?: (textSizeSp ?: if (compact) 13 else 15).sp,
                 lineHeight = textLineHeightSp?.sp ?: TextUnit.Unspecified,
-                fontWeight = FontWeight.Bold,
+                fontWeight = resolvedFontWeight,
                 maxLines = textMaxLines,
             )
         } else {
@@ -542,10 +541,9 @@ fun FocusButton(
                 Text(
                     text = if (v6Style) v6BidiIsolate(text) else text,
                     color = textColor,
-                    fontFamily = fontFamily,
-                    fontSize = (textSizeSp ?: if (compact) 13 else 15).sp,
+                    fontSize = textSizeValueSp ?: (textSizeSp ?: if (compact) 13 else 15).sp,
                     lineHeight = textLineHeightSp?.sp ?: if (compact) 15.sp else 18.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = resolvedFontWeight,
                     maxLines = textMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -630,10 +628,9 @@ fun HulkTextField(
     val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
-    val fonts = LocalHulkV6Fonts.current
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(if (v6Style) (v6Metrics.unitDp * 1.0f).coerceIn(12f, 20f).dp else 12.dp)
-    val fieldFontSize = if (v6Style) v6Metrics.unitDp.coerceIn(13f, 18f).sp else 15.sp
+    val fieldFontSize = 15.sp
 
     BasicTextField(
         value = value,
@@ -664,7 +661,6 @@ fun HulkTextField(
         singleLine = true,
         textStyle = TextStyle(
             color = if (v6Style) v6.text else colors.text,
-            fontFamily = if (v6Style) fonts?.alexandria else null,
             fontSize = fieldFontSize,
             textAlign = TextAlign.Start,
         ),
@@ -683,8 +679,7 @@ fun HulkTextField(
                     if (value.isEmpty()) Text(
                         text = label,
                         color = if (v6Style) v6.secondary else colors.textMuted,
-                        fontFamily = if (v6Style) fonts?.alexandria else null,
-                        fontSize = if (v6Style) fieldFontSize else 14.sp,
+                                    fontSize = if (v6Style) fieldFontSize else 14.sp,
                     )
                     innerField()
                 }
@@ -1119,331 +1114,10 @@ data class BoxedCardArtworkBadge(
 )
 
 /**
- * Shared accepted boxed catalog card: square artwork plus a fixed two-line title and one metadata
- * footer slot. Movies and Series supply their own truthful footer metadata while geometry, focus,
- * long-press favorite, fallback artwork and reserved footer slots stay identical.
- *
- * [footerMetadata] replaces the accepted rating/season content inside that same single metadata
- * row (it never appends a row), and [artworkBadge] draws a passive numeric mark inside the square
- * artwork. Both default to null so every existing caller keeps its exact appearance.
- */
-
-/** Display-only metadata line for C05 cards; real fields only, blank stays blank. */
-internal fun v6PosterMetadataText(
-    item: ContentItem,
-    fallbackSecondary: String? = null,
-    seasonCount: Int? = null,
-): String {
-    val fields = listOfNotNull(
-        item.genre?.trim()?.takeIf(String::isNotBlank),
-        item.year?.trim()?.takeIf(String::isNotBlank),
-    )
-    if (fields.isNotEmpty()) return fields.joinToString(" · ")
-    val fallback = listOfNotNull(
-        seasonCount?.takeIf { it > 0 }?.let { "$it موسم" },
-        fallbackSecondary?.trim()?.takeIf(String::isNotBlank),
-    )
-    return fallback.joinToString(" · ")
-}
-
-/**
- * Horizon Gold V6 C05 poster card (TV, phone, tablet and foldable):
- * 69:100 artwork, rating on the physical top-left, favorite on the physical top-right,
- * two-line right-aligned title directly on the canvas and muted metadata below. No footer panel.
- * Canonical full name remains the merged accessibility label; state keys and callbacks are owned
- * by the caller and unchanged.
- */
-@Composable
-private fun AstraPosterCard(
-    item: ContentItem,
-    isFavorite: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier,
-    onLongClick: (() -> Unit)?,
-    onFocused: (() -> Unit)?,
-    artworkUrl: String?,
-    onArtworkError: () -> Unit,
-    artworkHeightDp: Dp?,
-    onFooterHeightMeasured: ((Int) -> Unit)?,
-    rating: String?,
-    metadataText: String,
-    footerMetadata: (@Composable () -> Unit)?,
-    artworkBadge: BoxedCardArtworkBadge?,
-    footerAction: (@Composable () -> Unit)?,
-    quality: String? = null,
-) {
-    val v6 = LocalHulkV6Colors.current
-    val metrics = LocalV6AdaptiveMetrics.current
-    val adaptiveUi = LocalAdaptiveUi.current
-    val fonts = LocalHulkV6Fonts.current
-    val density = LocalDensity.current
-    val unit = metrics.unitDp
-    val phone = astraFamily(metrics.usableWidthDp, metrics.usableHeightDp, metrics.isTelevision, metrics.hasFeatureData) ==
-        sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE ||
-        astraFamily(metrics.usableWidthDp, metrics.usableHeightDp, metrics.isTelevision, metrics.hasFeatureData) ==
-        sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE_FLAT
-    var focused by remember(item.type, item.id) { mutableStateOf(false) }
-    var remoteLongPressHandled by remember(item.type, item.id) { mutableStateOf(false) }
-    val showFocused = focused && adaptiveUi.showFocusHighlights
-    val shapeRadiusDp = (unit * 1.03f).coerceIn(10f, 24f)
-    val shape = RoundedCornerShape(shapeRadiusDp.dp)
-    val artShape = RoundedCornerShape(shapeRadiusDp.dp)
-    val tvFooterInsetDp = v6CardTvFooterFocusInsetDp(
-        unitDp = unit,
-        density = density.density,
-        isTelevision = adaptiveUi.isTelevision,
-        cornerRadiusDp = shapeRadiusDp,
-    ).dp
-    val footerBottomPadding = if (adaptiveUi.isTelevision) {
-        maxOf((unit * 0.09f).dp, tvFooterInsetDp)
-    } else {
-        (unit * 0.09f).dp
-    }
-    val titleSp = unit * (if (phone) 1.0f else 1.08f)
-    val titleLine = titleSp * V6_CARD_TITLE_LINE_HEIGHT_RATIO
-    val metaSp = unit * 0.87f
-    val metaLine = metaSp * 1.6f
-    val badgeSize = (unit * (if (phone) 2.35f else 2.1f)).coerceIn(22f, 42f).dp
-    val displayTitle = v6DisplayTitle(item.name)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .v6FocusEdge(
-                shape = shape,
-                visible = showFocused,
-                unitDp = unit,
-                isTelevision = adaptiveUi.isTelevision,
-            )
-            .semantics(mergeDescendants = true) { contentDescription = item.name }
-            .onFocusChanged {
-                focused = it.isFocused
-                if (it.isFocused) onFocused?.invoke()
-            }
-            .onPreviewKeyEvent { event ->
-                if (onLongClick == null || !event.nativeKeyEvent.isRemoteSelectKey()) {
-                    false
-                } else if (event.type == KeyEventType.KeyDown) {
-                    if (
-                        (event.nativeKeyEvent.repeatCount > 0 || event.nativeKeyEvent.isLongPress) &&
-                        !remoteLongPressHandled
-                    ) {
-                        remoteLongPressHandled = true
-                        onLongClick()
-                    }
-                    true
-                } else if (event.type == KeyEventType.KeyUp) {
-                    if (!remoteLongPressHandled) onClick()
-                    remoteLongPressHandled = false
-                    true
-                } else {
-                    false
-                }
-            }
-            .focusable()
-            .combinedClickable(
-                role = Role.Button,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            ),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    if (artworkHeightDp != null) {
-                        Modifier.height(artworkHeightDp)
-                    } else {
-                        Modifier.aspectRatio(V6_CARD_ARTWORK_ASPECT_RATIO)
-                    },
-                )
-                .clip(artShape)
-                .background(v6.raised),
-        ) {
-            if (artworkUrl != null) {
-                AsyncImage(
-                    model = artworkUrl,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    placeholder = rememberHulkPlaceholderPainter(),
-                    onError = { onArtworkError() },
-                )
-            } else {
-                HulkFallbackArtwork(Modifier.fillMaxSize(), HulkArtworkSurface.POSTER)
-            }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .border(1.dp, Color.White.copy(alpha = .09f), artShape),
-            )
-            Row(
-                modifier = Modifier
-                    .align(AbsoluteAlignment.TopLeft)
-                    .padding((unit * (if (phone) 0.4f else 0.62f)).coerceIn(4f, 12f).dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val trimmedRating = rating?.trim()?.takeIf(String::isNotBlank)
-                if (trimmedRating != null) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xD40A0A0A))
-                            .padding(
-                                horizontal = (unit * 0.52f).coerceIn(6f, 12f).dp,
-                                vertical = (unit * 0.24f).coerceIn(2f, 7f).dp,
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.v6_ic_star),
-                            contentDescription = null,
-                            tint = v6.action,
-                            modifier = Modifier.size((unit * 0.92f).coerceIn(11f, 18f).dp),
-                        )
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Text(
-                                text = v6BidiIsolate(trimmedRating),
-                                color = v6.text,
-                                fontFamily = fonts?.manrope,
-                                fontSize = (unit * (if (phone) 0.72f else 0.82f)).coerceIn(10f, 16f).sp,
-                                lineHeight = (unit * (if (phone) 1.0f else 1.1f)).coerceIn(13f, 20f).sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                artworkBadge?.let { badge ->
-                    Box(
-                        modifier = Modifier
-                            .size((unit * 1.55f).coerceIn(22f, 34f).dp)
-                            .clip(CircleShape)
-                            .background(v6.action)
-                            .border(1.dp, Color.Black.copy(alpha = .35f), CircleShape)
-                            .clearAndSetSemantics { contentDescription = badge.contentDescription },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = badge.text,
-                            color = Color.Black,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
-            if (isFavorite) {
-                Box(
-                    modifier = Modifier
-                        .align(AbsoluteAlignment.TopRight)
-                        .padding((unit * (if (phone) 0.42f else 0.55f)).coerceIn(4f, 12f).dp)
-                        .size(badgeSize)
-                        .clip(CircleShape)
-                        .background(Color(0xDB0E0E0E)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.v6_ic_heart),
-                        contentDescription = null,
-                        tint = v6.action,
-                        modifier = Modifier.size((badgeSize * 0.56f)),
-                    )
-                }
-            }
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .onSizeChanged { onFooterHeightMeasured?.invoke(it.height) }
-                .padding(
-                    start = tvFooterInsetDp,
-                    end = tvFooterInsetDp,
-                    top = (unit * 0.70f).dp,
-                    bottom = footerBottomPadding,
-                ),
-        ) {
-            Text(
-                text = v6BidiIsolate(displayTitle),
-                color = v6.text,
-                fontFamily = fonts?.alexandria,
-                fontWeight = FontWeight.Bold,
-                fontSize = titleSp.sp,
-                lineHeight = titleLine.sp,
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Right,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height((unit * 0.09f).dp))
-            val cleanQuality = quality?.trim()?.takeIf(String::isNotBlank)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = with(density) { (metaSp * V6_CARD_METADATA_MIN_EM).sp.toDp() }),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy((unit * 0.4f).coerceIn(4f, 8f).dp),
-            ) {
-                if (footerMetadata != null) {
-                    Box(Modifier.weight(1f)) { footerMetadata() }
-                } else {
-                    Text(
-                        text = v6BidiIsolate(metadataText),
-                        color = v6.secondary,
-                        fontFamily = fonts?.alexandria,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = metaSp.sp,
-                        lineHeight = metaLine.sp,
-                        maxLines = 1,
-                        minLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Right,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (cleanQuality != null) {
-                    // Preserve one clean quality badge in the info row when metadata supplies it;
-                    // never paint a second duplicate badge over the rating pill on the artwork.
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text(
-                            text = v6BidiIsolate(cleanQuality),
-                            color = v6.text,
-                            fontFamily = fonts?.manrope,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = (metaSp * 0.9f).coerceIn(9f, 15f).sp,
-                            lineHeight = metaLine.sp,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape((unit * 0.32f).coerceIn(4f, 8f).dp))
-                                .background(Color.White.copy(alpha = .08f))
-                                .border(
-                                    width = 1.dp,
-                                    color = Color.White.copy(alpha = .38f),
-                                    shape = RoundedCornerShape((unit * 0.32f).coerceIn(4f, 8f).dp),
-                                )
-                                .padding(horizontal = (unit * 0.42f).coerceIn(5f, 9f).dp),
-                        )
-                    }
-                }
-            }
-            if (footerAction != null) {
-                Spacer(Modifier.height(4.dp))
-                footerAction()
-            }
-        }
-    }
-}
-
-/**
  * Horizon Gold V6 Continue Watching resume row: 1.56:1 thumbnail at the physical right with the
- * saved-progress fill on its bottom edge, title/identity/remaining-time copy to its left and a
- * separate removal control at the physical left. The title is formatted display-only; the source
- * history identity is never rewritten. Long-press removal semantics remain on the row.
+ * saved-progress fill on its bottom edge and title/identity/remaining-time copy to its left. The
+ * title is formatted display-only; the source history identity is never rewritten. Removal stays
+ * on the row's existing long-press semantics without a separate visible control or focus target.
  */
 @Composable
 internal fun V6ContinueWatchingCard(
@@ -1458,7 +1132,6 @@ internal fun V6ContinueWatchingCard(
     val v6 = LocalHulkV6Colors.current
     val metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
-    val fonts = LocalHulkV6Fonts.current
     val density = LocalDensity.current
     val unit = metrics.unitDp
     val family = sa.hulksa.player.ui.adaptive.astraFamily(
@@ -1467,12 +1140,10 @@ internal fun V6ContinueWatchingCard(
     val phone = family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE ||
         family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE_FLAT
     var focused by remember(entry.key) { mutableStateOf(false) }
-    var removeFocused by remember(entry.key) { mutableStateOf(false) }
     var artworkFailed by remember(entry.key, entry.posterUrl) { mutableStateOf(false) }
     var remoteLongPressHandled by remember(entry.key) { mutableStateOf(false) }
     val canDismiss = !entry.isLive
     val showFocused = focused && adaptiveUi.showFocusHighlights
-    val showRemoveFocused = removeFocused && adaptiveUi.showFocusHighlights
     val cardCornerRadiusDp = (unit * 1.0f).coerceIn(10f, 20f)
     val shape = RoundedCornerShape(cardCornerRadiusDp.dp)
     val thumbShape = RoundedCornerShape((unit * 0.92f).coerceIn(10f, 18f).dp)
@@ -1485,8 +1156,12 @@ internal fun V6ContinueWatchingCard(
         cornerRadiusDp = cardCornerRadiusDp,
     ).dp
     val displayTitle = v6DisplayTitle(historyPrimaryTitle(entry))
-    val titleSp = unit * (if (phone) 1.04f else 1.09f)
-    val metaSp = unit * 0.83f
+    // Restored pre-V6 Continue Watching/Recent card typography roles (IBM Plex, platform sp).
+    val isTv = adaptiveUi.isTelevision
+    val titleFontSize = if (isTv) 12.sp else 11.sp
+    val titleLineHeight = if (isTv) 15.sp else 14.sp
+    val metaFontSize = if (isTv) 10.sp else 9.sp
+    val metaLineHeight = if (isTv) 12.sp else 11.sp
     val playedFraction = movieRecentPlayedFraction(entry.positionMs, entry.durationMs)
     val elapsed = movieRecentElapsedText(entry.positionMs)
     val total = movieRecentTotalText(entry.durationMs)
@@ -1605,9 +1280,8 @@ internal fun V6ContinueWatchingCard(
                     Text(
                         text = v6BidiIsolate(displayTitle),
                         color = v6.text,
-                        fontFamily = fonts?.alexandria,
-                        fontSize = titleSp.sp,
-                        lineHeight = (titleSp * 1.45f).sp,
+                        fontSize = titleFontSize,
+                        lineHeight = titleLineHeight,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -1619,26 +1293,24 @@ internal fun V6ContinueWatchingCard(
                         Text(
                             text = v6BidiIsolate(primaryMeta),
                             color = v6.label,
-                            fontFamily = fonts?.alexandria,
-                            fontSize = metaSp.sp,
-                            lineHeight = (metaSp * 1.55f).sp,
-                            fontWeight = FontWeight.Medium,
+                            fontSize = metaFontSize,
+                            lineHeight = metaLineHeight,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Right,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     } else if (reserveIdentitySlot) {
-                        Spacer(Modifier.height((unit * 1.28f).dp))
+                        Spacer(Modifier.height(if (isTv) 12.dp else 11.dp))
                     }
                     if (etaText != null) {
                         Text(
                             text = v6BidiIsolate(etaText),
                             color = v6.action,
-                            fontFamily = fonts?.alexandria,
-                            fontSize = metaSp.sp,
-                            lineHeight = (metaSp * 1.55f).sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = metaFontSize,
+                            lineHeight = metaLineHeight,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Right,
@@ -1648,28 +1320,18 @@ internal fun V6ContinueWatchingCard(
                 }
             }
         }
-        if (canDismiss && onRemoveRequested != null) {
-            Box(
-                modifier = Modifier
-                    .size((unit * 2.42f).coerceIn(34f, 48f).dp)
-                    .clip(CircleShape)
-                    .v6FocusEdge(CircleShape, showRemoveFocused, unit, adaptiveUi.isTelevision)
-                    .onFocusChanged { removeFocused = it.isFocused }
-                    .clickable(role = Role.Button) { requestRemoval(false) }
-                    .semantics { contentDescription = "إزالة من المتابعة" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.v6_ic_x),
-                    contentDescription = null,
-                    tint = v6.hint,
-                    modifier = Modifier.size((unit * 1.0f).coerceIn(13f, 20f).dp),
-                )
-            }
-        }
     }
 }
 
+/**
+ * Shared accepted boxed catalog card: square artwork plus a fixed two-line title and one metadata
+ * footer slot. Movies and Series supply their own truthful footer metadata while geometry, focus,
+ * long-press favorite, fallback artwork and reserved footer slots stay identical.
+ *
+ * [footerMetadata] replaces the accepted rating/season content inside that same single metadata
+ * row (it never appends a row), and [artworkBadge] draws a passive numeric mark inside the square
+ * artwork. Both default to null so every existing caller keeps its exact appearance.
+ */
 @Composable
 internal fun BoxedCatalogCard(
     item: ContentItem,
@@ -1688,14 +1350,9 @@ internal fun BoxedCatalogCard(
     footerMetadata: (@Composable () -> Unit)? = null,
     artworkBadge: BoxedCardArtworkBadge? = null,
     artworkFallbackUrl: String? = null,
-    quality: String? = null,
-    v6Style: Boolean = false,
 ) {
     val colors = LocalHulkColors.current
-    val v6 = LocalHulkV6Colors.current
-    val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
-    val density = LocalDensity.current
     var focused by remember { mutableStateOf(false) }
     val artworkCandidates = remember(item.posterUrl, artworkFallbackUrl) {
         boxedCardArtworkCandidates(item.posterUrl, artworkFallbackUrl)
@@ -1710,41 +1367,15 @@ internal fun BoxedCatalogCard(
         )
     }
     val activeArtworkUrl = activeBoxedCardArtwork(artworkCandidates, failedArtworkUrls)
-    if (v6Style) {
-        AstraPosterCard(
-            item = item,
-            isFavorite = isFavorite,
-            onClick = onClick,
-            modifier = modifier,
-            onLongClick = onLongClick,
-            onFocused = onFocused,
-            artworkUrl = activeArtworkUrl,
-            onArtworkError = {
-                activeArtworkUrl?.let { failedUrl -> failedArtworkUrls = failedArtworkUrls + failedUrl }
-            },
-            artworkHeightDp = artworkHeightDp,
-            onFooterHeightMeasured = onFooterHeightMeasured,
-            rating = footerPrimary,
-            metadataText = v6PosterMetadataText(
-                item = item,
-                fallbackSecondary = footerSecondary,
-                seasonCount = footerSeasonCount,
-            ),
-            footerMetadata = footerMetadata,
-            artworkBadge = artworkBadge,
-            footerAction = footerAction,
-            quality = quality,
-        )
-        return
-    }
+    val displayTitle = v6DisplayTitle(item.name)
     var remoteLongPressHandled by remember { mutableStateOf(false) }
     val showFocused = focused && adaptiveUi.showFocusHighlights
-    val scale = if (adaptiveUi.isTelevision || v6Style) {
+    val scale = if (adaptiveUi.isTelevision) {
         1f
     } else {
         animateFloatAsState(if (showFocused) 1.035f else 1f, label = "movieBoxedScale").value
     }
-    val focusTransform = if (adaptiveUi.isTelevision || v6Style) {
+    val focusTransform = if (adaptiveUi.isTelevision) {
         Modifier
     } else {
         Modifier.graphicsLayer {
@@ -1753,7 +1384,7 @@ internal fun BoxedCatalogCard(
             shadowElevation = if (showFocused) 14.dp.toPx() else 0f
         }
     }
-    val shape = RoundedCornerShape(if (v6Style) (if (adaptiveUi.isTelevision) 16.dp else 12.dp) else if (adaptiveUi.isTelevision) 12.dp else 10.dp)
+    val shape = RoundedCornerShape(if (adaptiveUi.isTelevision) 12.dp else 10.dp)
     val rating = footerPrimary
     val duration = footerSecondary
     val secondSecondaryPresent = footerSeasonCount != null || duration != null
@@ -1761,29 +1392,12 @@ internal fun BoxedCatalogCard(
         modifier = modifier
             .then(focusTransform)
             .clip(shape)
-            .background(if (v6Style) v6.sheet else Color(0xFF10110C))
-            .then(
-                if (v6Style) {
-                    Modifier.v6FocusEdge(
-                        shape = shape,
-                        visible = showFocused,
-                        unitDp = v6Metrics.unitDp,
-                        isTelevision = adaptiveUi.isTelevision,
-                    )
-                } else {
-                    Modifier.goldFocusEdge(shape = shape, visible = showFocused && adaptiveUi.isTelevision)
-                },
-            )
+            .background(Color(0xFF10110C))
+            .goldFocusEdge(shape = shape, visible = showFocused && adaptiveUi.isTelevision)
             .border(
-                width = if (showFocused && !v6Style) 2.dp else 1.dp,
-                color = if (v6Style) {
-                    if (showFocused) Color.Transparent else v6.rule
-                } else if (showFocused) colors.goldBright else Color.White.copy(alpha = .10f),
+                width = if (showFocused) 2.dp else 1.dp,
+                color = if (showFocused) colors.goldBright else Color.White.copy(alpha = .10f),
                 shape = shape,
-            )
-            .then(
-                if (v6Style) Modifier.semantics(mergeDescendants = true) { contentDescription = item.name }
-                else Modifier,
             )
             .onFocusChanged {
                 focused = it.isFocused
@@ -1813,7 +1427,8 @@ internal fun BoxedCatalogCard(
                 role = Role.Button,
                 onClick = onClick,
                 onLongClick = onLongClick,
-            ),
+            )
+            .semantics(mergeDescendants = true) { contentDescription = item.name },
     ) {
         Box(
             Modifier
@@ -1825,8 +1440,7 @@ internal fun BoxedCatalogCard(
                     if (artworkHeightDp != null) {
                         Modifier.height(artworkHeightDp)
                     } else {
-                        // C05 V6 poster slot is 69:100; unported callers retain the square slot.
-                        Modifier.aspectRatio(if (v6Style) V6_CARD_ARTWORK_ASPECT_RATIO else 1f)
+                        Modifier.aspectRatio(1f)
                     },
                 ),
         ) {
@@ -1906,7 +1520,7 @@ internal fun BoxedCatalogCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(if (v6Style) v6.underlay else Color(0xFF12130E))
+                .background(Color(0xFF12130E))
                 .onSizeChanged { onFooterHeightMeasured?.invoke(it.height) }
                 .padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1916,20 +1530,13 @@ internal fun BoxedCatalogCard(
                 // line boxes + 5dp + one metadata line), while the real one/two-line title and the
                 // caller's episode line sit as one tight group centered inside it. The card
                 // measurement therefore stays exactly the accepted series-card height.
-                val v6TitleSp = if (adaptiveUi.isTelevision) v6Metrics.unitDp * 1.08f else v6Metrics.unitDp
-                val titleFontSize = if (v6Style) v6TitleSp.sp else if (adaptiveUi.isTelevision) 12.sp else 11.sp
-                val titleLineHeight = if (v6Style) (v6TitleSp * V6_CARD_TITLE_LINE_HEIGHT_RATIO).sp else if (adaptiveUi.isTelevision) 15.sp else 14.sp
-                val v6Fonts = LocalHulkV6Fonts.current
+                val titleFontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp
+                val titleLineHeight = if (adaptiveUi.isTelevision) 15.sp else 14.sp
                 val titleStyle = LocalTextStyle.current.copy(
                     fontSize = titleFontSize,
                     lineHeight = titleLineHeight,
-                    fontWeight = if (v6Style) FontWeight.SemiBold else FontWeight.Bold,
+                    fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
-                    fontFamily = if (v6Style) {
-                        if (v6UseDisplayFaceForTitle(item.name)) v6Fonts?.arefRuqaa else v6Fonts?.alexandria
-                    } else {
-                        LocalTextStyle.current.fontFamily
-                    },
                 )
                 Box(Modifier.fillMaxWidth()) {
                     Column(Modifier.clearAndSetSemantics { }) {
@@ -1956,10 +1563,9 @@ internal fun BoxedCatalogCard(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = if (v6Style) v6BidiIsolate(item.name) else item.name,
-                            color = if (v6Style) v6.text else colors.text,
+                            text = displayTitle,
+                            color = colors.text,
                             style = titleStyle,
-                            minLines = 2,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
@@ -1969,34 +1575,21 @@ internal fun BoxedCatalogCard(
                     }
                 }
             } else {
-                val v6TitleSp = if (adaptiveUi.isTelevision) v6Metrics.unitDp * 1.08f else v6Metrics.unitDp
-                val v6Fonts = LocalHulkV6Fonts.current
                 Text(
-                    text = if (v6Style) v6BidiIsolate(item.name) else item.name,
-                    color = if (v6Style) v6.text else colors.text,
-                    fontFamily = if (v6Style) {
-                        if (v6UseDisplayFaceForTitle(item.name)) v6Fonts?.arefRuqaa else v6Fonts?.alexandria
-                    } else null,
-                    fontWeight = if (v6Style) FontWeight.SemiBold else FontWeight.Bold,
-                    fontSize = if (v6Style) v6TitleSp.sp else if (adaptiveUi.isTelevision) 12.sp else 11.sp,
-                    lineHeight = if (v6Style) (v6TitleSp * V6_CARD_TITLE_LINE_HEIGHT_RATIO).sp else if (adaptiveUi.isTelevision) 15.sp else 14.sp,
+                    text = displayTitle,
+                    color = colors.text,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
+                    lineHeight = if (adaptiveUi.isTelevision) 15.sp else 14.sp,
                     maxLines = 2,
                     minLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(if (v6Style) (v6Metrics.unitDp * 0.09f).dp else 5.dp))
+                Spacer(Modifier.height(5.dp))
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (v6Style) {
-                                    Modifier.heightIn(min = with(density) { (10f * V6_CARD_METADATA_MIN_EM).sp.toDp() })
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
@@ -2011,7 +1604,7 @@ internal fun BoxedCatalogCard(
                         }
                         Text(
                             text = rating.orEmpty(),
-                            color = if (rating != null) (if (v6Style) v6.text else colors.text) else Color.Transparent,
+                            color = if (rating != null) colors.text else Color.Transparent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -2047,8 +1640,8 @@ internal fun BoxedCatalogCard(
                                 Spacer(Modifier.width(3.dp))
                             }
                             Text(
-                                text = if (v6Style) v6BidiIsolate(duration.orEmpty()) else duration.orEmpty(),
-                                color = if (duration != null) (if (v6Style) v6.text else colors.text) else Color.Transparent,
+                                text = duration.orEmpty(),
+                                color = if (duration != null) colors.text else Color.Transparent,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -2086,7 +1679,6 @@ fun MoviesCatalogBoxedCard(
     artworkHeightDp: Dp? = null,
     onFooterHeightMeasured: ((Int) -> Unit)? = null,
     footerAction: (@Composable () -> Unit)? = null,
-    v6Style: Boolean = false,
 ) {
     val context = LocalContext.current
     val metadataStore = remember(context) { HomeHeroMetadataStore.get(context) }
@@ -2142,8 +1734,6 @@ fun MoviesCatalogBoxedCard(
         footerSecondary = compactMovieDuration(verifiedMovieMetadata.durationMs),
         footerSecondaryIcon = Icons.Rounded.Schedule,
         footerAction = footerAction,
-        quality = verifiedMovieMetadata.quality,
-        v6Style = v6Style,
     )
 }
 
@@ -2164,7 +1754,6 @@ fun SeriesCatalogBoxedCard(
     footerAction: (@Composable () -> Unit)? = null,
     footerMetadata: (@Composable () -> Unit)? = null,
     artworkBadge: BoxedCardArtworkBadge? = null,
-    v6Style: Boolean = false,
 ) {
     require(item.type == ContentType.SERIES)
     val context = LocalContext.current
@@ -2195,8 +1784,6 @@ fun SeriesCatalogBoxedCard(
         footerAction = footerAction,
         footerMetadata = footerMetadata,
         artworkBadge = artworkBadge,
-        quality = metadata.quality,
-        v6Style = v6Style,
     )
 }
 
@@ -2570,11 +2157,8 @@ fun BoxedHistoryCard(
     identityText: String? = null,
     reserveIdentitySlot: Boolean = false,
     onRemoveRequested: ((HistoryEntry, Boolean) -> Unit)? = null,
-    v6Style: Boolean = false,
 ) {
     val colors = LocalHulkColors.current
-    val v6 = LocalHulkV6Colors.current
-    val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -2587,12 +2171,12 @@ fun BoxedHistoryCard(
     var artworkFailed by remember(entry.posterUrl) { mutableStateOf(false) }
     var remoteLongPressHandled by remember(entry.key) { mutableStateOf(false) }
     val showFocused = focused && adaptiveUi.showFocusHighlights
-    val scale = if (adaptiveUi.isTelevision || v6Style) {
+    val scale = if (adaptiveUi.isTelevision) {
         1f
     } else {
         animateFloatAsState(if (showFocused) 1.035f else 1f, label = "movieHistoryScale").value
     }
-    val focusTransform = if (adaptiveUi.isTelevision || v6Style) {
+    val focusTransform = if (adaptiveUi.isTelevision) {
         Modifier
     } else {
         Modifier.graphicsLayer {
@@ -2625,24 +2209,11 @@ fun BoxedHistoryCard(
         modifier = modifier
             .then(focusTransform)
             .clip(shape)
-            .background(if (v6Style) v6.sheet else Color(0xFF10110C))
-            .then(
-                if (v6Style) {
-                    Modifier.v6FocusEdge(
-                        shape = shape,
-                        visible = showFocused,
-                        unitDp = v6Metrics.unitDp,
-                        isTelevision = adaptiveUi.isTelevision,
-                    )
-                } else {
-                    Modifier.goldFocusEdge(shape = shape, visible = showFocused && adaptiveUi.isTelevision)
-                },
-            )
+            .background(Color(0xFF10110C))
+            .goldFocusEdge(shape = shape, visible = showFocused && adaptiveUi.isTelevision)
             .border(
-                width = if (showFocused && !v6Style) 2.dp else 1.dp,
-                color = if (v6Style) {
-                    if (showFocused) Color.Transparent else v6.rule
-                } else if (showFocused) colors.goldBright else Color.White.copy(alpha = .10f),
+                width = if (showFocused) 2.dp else 1.dp,
+                color = if (showFocused) colors.goldBright else Color.White.copy(alpha = .10f),
                 shape = shape,
             )
             .onFocusChanged {
@@ -2726,18 +2297,17 @@ fun BoxedHistoryCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(if (v6Style) v6.underlay else Color(0xFF12130E))
+                .background(Color(0xFF12130E))
                 .onSizeChanged { onFooterHeightMeasured?.invoke(it.height) }
                 .padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val v6TitleSp = if (adaptiveUi.isTelevision) v6Metrics.unitDp * 1.08f else v6Metrics.unitDp
             Text(
-                text = if (v6Style) v6BidiIsolate(title) else title,
-                color = if (v6Style) v6.text else colors.text,
-                fontWeight = if (v6Style) FontWeight.SemiBold else FontWeight.Bold,
-                fontSize = if (v6Style) v6TitleSp.sp else if (adaptiveUi.isTelevision) 12.sp else 11.sp,
-                lineHeight = if (v6Style) (v6TitleSp * V6_CARD_TITLE_LINE_HEIGHT_RATIO).sp else if (adaptiveUi.isTelevision) 15.sp else 14.sp,
+                text = title,
+                color = colors.text,
+                fontWeight = FontWeight.Bold,
+                fontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
+                lineHeight = if (adaptiveUi.isTelevision) 15.sp else 14.sp,
                 maxLines = 2,
                 minLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -3329,7 +2899,6 @@ internal fun V6CategoryRow(
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
-    val fonts = LocalHulkV6Fonts.current
     var focused by remember { mutableStateOf(false) }
     val showFocused = focused && adaptiveUi.showFocusHighlights
     val shape = RoundedCornerShape((v6Metrics.unitDp * 0.8f).coerceIn(9f, 16f).dp)
@@ -3413,10 +2982,9 @@ internal fun V6CategoryRow(
                     selected -> v6.action
                     else -> v6.text
                 },
-                fontFamily = fonts?.alexandria,
-                fontSize = (unit * 1.0f).sp,
-                lineHeight = (unit * 1.55f).sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = Int.MAX_VALUE,
                 softWrap = true,
                 modifier = Modifier.weight(1f),

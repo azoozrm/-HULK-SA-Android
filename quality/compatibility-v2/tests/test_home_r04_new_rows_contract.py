@@ -75,10 +75,11 @@ class HomeR04NewRowsContractTest(unittest.TestCase):
         start = components.index("artworkBadge?.let { badge ->")
         block = components[start : components.index("Column(", start)]
 
-        # Astra V6 C05: one gold counter badge on the physical top-left, scaled by U and capped.
-        self.assertIn(".size((unit * 1.55f).coerceIn(22f, 34f).dp)", block)
-        self.assertIn(".background(v6.action)", block)
-        self.assertIn(".border(1.dp, Color.Black.copy(alpha = .35f), CircleShape)", block)
+        # Owner r04f amendment: original pre-V6 card badge geometry and notification-counter paint.
+        self.assertIn(".size(24.dp)", block)
+        self.assertIn(".padding(7.dp)", block)
+        self.assertIn(".background(colors.goldBright)", block)
+        self.assertIn(".border(1.dp, colors.background, CircleShape)", block)
         self.assertIn("color = Color.Black", block)
         self.assertIn("fontWeight = FontWeight.Black", block)
         self.assertIn("lineHeight = 14.sp", block)

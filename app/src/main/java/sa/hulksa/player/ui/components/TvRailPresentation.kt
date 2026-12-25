@@ -1,7 +1,6 @@
 package sa.hulksa.player.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import sa.hulksa.player.ui.theme.LocalHulkV6Fonts
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
 import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.MainDestination

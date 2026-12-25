@@ -67,14 +67,14 @@ class V6HorizonR04bContractTest(unittest.TestCase):
         self.assertIn('val fullText = "$selectedText · $typeLabel"', label)
         self.assertIn("color = v6.action", label)
         self.assertIn("color = v6.secondary", label)
-        self.assertIn("FontWeight.SemiBold", label)
+        self.assertIn("FontWeight.Normal", label)
         home = self.section(shell, "private fun CinemaHomeScreen(", "private fun HomeMessageOwnership(")
         self.assertIn("homeFeed", home)
         self.assertIn("HomeContinueWatchingSection(", home)
         self.assertIn("CinemaHero(", home)
         self.assertNotIn("v6SplitHeroWidth", shell)
 
-    def test_tv_c05_footer_insets_title_metadata_quality_badge_inside_focus_band(self) -> None:
+    def test_original_content_cards_restored_and_cw_focus_clearance_preserved(self) -> None:
         components = self.read(COMPONENTS)
         helper = self.section(
             components,
@@ -87,25 +87,17 @@ class V6HorizonR04bContractTest(unittest.TestCase):
         self.assertIn("cornerRadiusDp", helper)
         self.assertIn("sqrt(2f)", helper)
         self.assertIn("return maxOf(focusBandDp, cornerClearanceDp)", helper)
-        card = self.section(components, "private fun AstraPosterCard(", "internal fun V6ContinueWatchingCard(")
-        self.assertIn("val tvFooterInsetDp = v6CardTvFooterFocusInsetDp(", card)
-        self.assertIn("start = tvFooterInsetDp", card)
-        self.assertIn("end = tvFooterInsetDp", card)
-        self.assertIn("bottom = footerBottomPadding", card)
-        self.assertIn("maxOf((unit * 0.09f).dp, tvFooterInsetDp)", card)
-        # Focus state never changes footer padding/geometry.
-        footer = card[card.index("Column(\n            modifier = Modifier"):]
-        padding_block = footer[: footer.index(") {\n            Text(")]
-        self.assertNotIn("showFocused", padding_block)
-        self.assertNotIn("focused", padding_block)
-        # Preserve the 69:100 artwork, two-line title and single clean quality badge.
-        self.assertIn("Modifier.aspectRatio(V6_CARD_ARTWORK_ASPECT_RATIO)", card)
+        self.assertNotIn("AstraPosterCard", components)
+        self.assertNotIn("V6_CARD_ARTWORK_ASPECT_RATIO", components)
+        card = self.section(components, "internal fun BoxedCatalogCard(", "fun MoviesCatalogBoxedCard(")
+        self.assertIn("Modifier.aspectRatio(1f)", card)
         self.assertIn("maxLines = 2", card)
         self.assertIn("minLines = 2", card)
         self.assertIn("val displayTitle = v6DisplayTitle(item.name)", card)
-        self.assertIn("val cleanQuality = quality?.trim()?.takeIf(String::isNotBlank)", card)
-        self.assertIn("Preserve one clean quality badge in the info row", card)
-        self.assertIn("V6_CARD_ARTWORK_ASPECT_RATIO = 69f / 100f", components)
+        cw = self.section(components, "internal fun V6ContinueWatchingCard(", "@Composable\ninternal fun BoxedCatalogCard(") if "@Composable\ninternal fun BoxedCatalogCard(" in components[components.index("internal fun V6ContinueWatchingCard("):] else components[components.index("internal fun V6ContinueWatchingCard("):]
+        self.assertIn("val tvFocusInsetDp = v6CardTvFooterFocusInsetDp(", cw)
+        self.assertIn(".padding(tvFocusInsetDp)", cw)
+        self.assertNotIn("إزالة من المتابعة", cw)
 
     def test_focused_regression_checks_exist_for_hero_order_and_tv_footer(self) -> None:
         hero_test = self.read(

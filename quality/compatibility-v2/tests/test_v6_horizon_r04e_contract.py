@@ -63,7 +63,7 @@ class V6HorizonR04eContractTest(unittest.TestCase):
         self.assertIn("val measuredPx = actualTabWidthsPx[destination]", header)
         self.assertIn(".onSizeChanged { size ->", header)
         self.assertIn("actualTabWidthsPx[destination] = size.width", header)
-        self.assertIn("fontSize = tabFontSp.roundToInt().sp", header)
+        self.assertIn("fontSize = tabFontSp.sp", header)
         self.assertIn("AnnotatedString(v6BidiIsolate(label))", header)
         # Collapsed overflow keeps the existing Search + menu trigger and full overflow menu.
         self.assertIn("overflow -> listOf(allUtilities.first { it.destination == MainDestination.SEARCH })", header)
@@ -73,7 +73,8 @@ class V6HorizonR04eContractTest(unittest.TestCase):
         self.assertIn("onSwitchProfile", header)
         self.assertIn("onOpenNotifications", header)
         # No label reduction/ellipsis or clipping was introduced for complete tabs.
-        self.assertIn("val tabFontSp = (spec.tabFontU * unit).coerceIn(11f, 30f)", header)
+        self.assertIn("val tabFontSp = if (adaptiveUi.navigationType == HulkNavigationType.RAIL)", header)
+        self.assertIn("adaptiveUi.tvPremiumPolicy.railLabelSizeSp", header)
         self.assertIn("horizontalPaddingDp = tabHorizontalPaddingDp", header)
         # Enlarged overflow sheet stays fully reachable by scrolling its action list.
         self.assertIn(".verticalScroll(rememberScrollState())", header)
