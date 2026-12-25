@@ -2187,6 +2187,7 @@ fun BoxedHistoryCard(
     }
     val shape = RoundedCornerShape(if (adaptiveUi.isTelevision) 12.dp else 10.dp)
     val title = historyPrimaryTitle(entry)
+    val displayTitle = v6DisplayTitle(title)
     val playedFraction = movieRecentPlayedFraction(entry.positionMs, entry.durationMs)
     val requestRemoval: (Boolean) -> Unit = { remote ->
         if (canDismiss) {
@@ -2303,7 +2304,7 @@ fun BoxedHistoryCard(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = title,
+                text = displayTitle,
                 color = colors.text,
                 fontWeight = FontWeight.Bold,
                 fontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp,

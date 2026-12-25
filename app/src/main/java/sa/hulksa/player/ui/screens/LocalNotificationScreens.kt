@@ -410,6 +410,47 @@ internal fun notificationBadgeMetrics(unreadCount: Int): NotificationBadgeMetric
 }
 
 /**
+ * Horizon Gold V6 shell-header numeric badge geometry. It starts from the shared unread badge
+ * labels (0 hidden, actual positive count, 999+ compact fallback), then adapts the pill height,
+ * width and base type size to the actual design unit and platform font scale so TV and touch
+ * headers keep every digit readable and inside the unconstrained outer button box.
+ */
+internal data class V6HeaderBadgeMetrics(
+    val label: String,
+    val widthDp: Float,
+    val heightDp: Float,
+    val fontSizeSp: Float,
+)
+
+internal fun v6HeaderBadgeMetrics(
+    unreadCount: Int,
+    unitDp: Float,
+    fontScale: Float,
+    maxContainerDp: Float = 48f,
+): V6HeaderBadgeMetrics? {
+    val base = notificationBadgeMetrics(unreadCount) ?: return null
+    val safeUnit = unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f
+    val safeContainer = maxContainerDp.takeIf { it.isFinite() && it > 0f } ?: 48f
+    val safeScale = fontScale.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.8f, 2f) ?: 1f
+    val baseFontSp = base.fontSizeSp + if (safeUnit >= 18f) 1 else 0
+    val minHeight = (safeUnit * 1.08f).coerceIn(17f, 24f)
+    val textHeight = baseFontSp * safeScale * 1.25f + 4f
+    val maxWidth = kotlin.math.floor(safeContainer).coerceAtLeast(16f)
+    val maxHeight = kotlin.math.floor(safeContainer).coerceAtLeast(16f)
+    val height = maxOf(minHeight, textHeight).coerceAtMost(minOf(30f, maxHeight))
+    val textWidth = base.label.fold(0f) { total, character ->
+        total + if (character.isDigit()) 0.56f else 0.64f
+    } * baseFontSp * safeScale
+    val width = maxOf(height, textWidth + 10f).coerceAtMost(minOf(44f, maxWidth))
+    return V6HeaderBadgeMetrics(
+        label = base.label,
+        widthDp = kotlin.math.ceil(width).coerceAtMost(maxWidth),
+        heightDp = kotlin.math.ceil(height).coerceAtMost(maxHeight),
+        fontSizeSp = baseFontSp.toFloat(),
+    )
+}
+
+/**
  * Shared circular header action atom. `selected` marks a persistent navigation destination
  * (committed gold backing with a goldBright glyph) separately from keyboard focus (solid gold
  * circle), matching the accepted stable mobile navigation selection treatment. `compact` selects

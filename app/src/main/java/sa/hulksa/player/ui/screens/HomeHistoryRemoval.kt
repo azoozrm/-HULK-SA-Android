@@ -183,6 +183,38 @@ internal fun resolveHomeRowRestoreIndex(
 }
 
 /**
+ * True when the Home vertical feed is not at its absolute top position (item 0, offset 0).
+ * A feed with no items is left untouched, so an absent hero/placeholder can never be scrolled
+ * into an invalid state.
+ */
+internal fun homeFeedNeedsTopReset(
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffset: Int,
+): Boolean = firstVisibleItemIndex != 0 || firstVisibleItemScrollOffset != 0
+
+/**
+ * Coordinated upper-focus reveal for the Home LazyColumn. When D-pad focus returns from lower
+ * Home content into the hero or the persistent Home header, the actual Home LazyListState is
+ * snapped to item 0 / offset 0 without animation. The ownership check before and after the call
+ * lets a deliberate move back into lower content cancel the handoff, and the caller keys the
+ * effect by focus generation so repeated hero-action focus changes at the top are no-ops.
+ */
+internal suspend fun restoreHomeFeedTopOnUpperFocus(
+    listState: LazyListState,
+    isStillOwned: () -> Boolean,
+): Boolean {
+    if (!isStillOwned()) return false
+    if (listState.layoutInfo.totalItemsCount <= 0) return false
+    if (!homeFeedNeedsTopReset(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)) {
+        return false
+    }
+    listState.scrollToItem(0, 0)
+    return isStillOwned() &&
+        listState.firstVisibleItemIndex == 0 &&
+        listState.firstVisibleItemScrollOffset == 0
+}
+
+/**
  * Reveals the Home hero at the top of the vertical list, waits until the item is actually placed,
  * verifies ownership was not taken over by a deliberate user move, then requests focus. This is
  * the deterministic fallback for a vanished remembered row, including when the hero starts offscreen.
@@ -278,6 +310,7 @@ internal class HomeFocusRestoreOwner(
     remembered: NavigationPosition,
     initialEntryIntent: Boolean = remembered.rowKey.isNotBlank(),
     private val onFocusEvent: (() -> Unit)? = null,
+    private val onContentRegionFocused: ((Boolean) -> Unit)? = null,
 ) {
     private val expected = remembered
     private var entryIntent = initialEntryIntent
@@ -308,6 +341,7 @@ internal class HomeFocusRestoreOwner(
         // even when the position equals the remembered target: primary and Favorite share the
         // same hero position, so position equality alone cannot distinguish the sibling control.
         entryIntent = false
+        onContentRegionFocused?.invoke(position?.rowKey == "hero")
     }
 
     /** Entry/return restoration: hero fallback and the first row handoff. */

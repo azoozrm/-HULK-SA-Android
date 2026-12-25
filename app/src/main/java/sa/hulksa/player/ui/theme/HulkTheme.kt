@@ -205,13 +205,20 @@ fun v6BidiIsolate(text: String): String {
 /**
  * Display-only provider-prefix formatter for Home hero and VOD/Continue Watching titles.
  *
- * Only complete known leading provider tags with their delimiter are stripped. Internal
- * punctuation, unknown prefixes, case-only differences and canonical/source strings stay intact.
- * If stripping would leave an empty title, the original string is returned unchanged.
+ * Only complete known leading provider tags with their delimiter are stripped. The explicit
+ * allowlist covers the previously supported technical tags plus the r04g provider tags and their
+ * composite forms. Optional surrounding horizontal whitespace is tolerated before/after the
+ * colon, and repeated recognized prefixes are removed in sequence. Internal punctuation, unknown
+ * prefixes, case-only differences and canonical/source strings stay intact. If stripping would
+ * leave an empty title, the original string is returned unchanged.
  */
-private val V6_LEADING_PROVIDER_TAG = Regex(
-    "^(?:4K-AR|4K-EN|4K-FR|4K-TR|4K-ES|8K-AR|8K-EN|8K|AR|EN|FR|TR|HD|FHD|UHD|4K):\\s*",
-)
+private const val V6_LEADING_PROVIDER_TAG_PATTERN =
+    "^[ \\t]*(?:" +
+        "AR-TR-S|4K-AR|4K-EN|4K-FR|4K-TR|4K-ES|" +
+        "AR-KH|AR-DUB|AR-EG|IN-PI|8K-AR|8K-EN|" +
+        "FHD|UHD|8K|AR|EN|FR|TR|HD|4K|SH" +
+        ")[ \\t]*:[ \\t]*"
+private val V6_LEADING_PROVIDER_TAG = Regex(V6_LEADING_PROVIDER_TAG_PATTERN)
 
 fun v6DisplayTitle(raw: String): String {
     var current = raw

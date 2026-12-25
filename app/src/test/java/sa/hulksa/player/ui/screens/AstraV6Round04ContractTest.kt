@@ -61,6 +61,38 @@ class AstraV6Round04ContractTest {
         assertEquals("4K: ", v6DisplayTitle("4K: "))
         assertEquals("AR:   ", v6DisplayTitle("AR:   "))
         assertEquals("", v6DisplayTitle(""))
+
+        // r04g provider allowlist: required composite/provider tags and repeated/whitespace forms.
+        assertEquals("آخر ضوء", v6DisplayTitle("AR-KH: آخر ضوء"))
+        assertEquals("المدار", v6DisplayTitle("IN-PI: المدار"))
+        assertEquals("خط فاصل", v6DisplayTitle("AR-TR-S: خط فاصل"))
+        assertEquals("مسلسل: الجزء الثاني", v6DisplayTitle("AR-DUB: مسلسل: الجزء الثاني"))
+        assertEquals("بيت بابا", v6DisplayTitle("AR-EG: بيت بابا"))
+        assertEquals("سيدو", v6DisplayTitle("SH: سيدو"))
+        assertEquals("الفيلم", v6DisplayTitle("4K-AR: الفيلم"))
+        assertEquals("عنوان", v6DisplayTitle("  AR-KH :   IN-PI:  4K-AR: عنوان"))
+        assertEquals("Mission: Impossible", v6DisplayTitle("AR-KH: Mission: Impossible"))
+        assertEquals("Dune: Part Two 4K", v6DisplayTitle("HD: Dune: Part Two 4K"))
+
+        // r04g negative matrix: natural titles, unknown prefixes, case changes and punctuation stay.
+        for (unchanged in listOf(
+            "نبض: الجزء الأول",
+            "مسلسل: الجزء الثاني",
+            "Mission: Impossible",
+            "IT: Chapter Two",
+            "UP: The Story",
+            "Flat: 4K",
+            "Dune: Part Two",
+            "SHOW: The Story",
+            "IN: The Story",
+            "ARAB: The Story",
+            "ar-kh: آخر ضوء",
+            "4K-AR آخر ضوء",
+        )) {
+            assertEquals(unchanged, v6DisplayTitle(unchanged))
+        }
+        assertEquals("HD: 4K: ", v6DisplayTitle("HD: 4K: "))
+        assertEquals("AR-KH:   ", v6DisplayTitle("AR-KH:   "))
     }
 
     @Test

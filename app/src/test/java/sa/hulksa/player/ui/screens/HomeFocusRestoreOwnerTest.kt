@@ -348,6 +348,28 @@ class HomeFocusRestoreOwnerTest {
     }
 
     @Test
+    fun `content region callback distinguishes hero actions from lower home content`() {
+        val regions = mutableListOf<Boolean>()
+        val hero = NavigationPosition(
+            rowKey = "hero",
+            rowIndex = 0,
+            itemKey = "MOVIE:7",
+            itemIndex = 0,
+        )
+        val owner = HomeFocusRestoreOwner(
+            remembered = rememberedMovie,
+            onContentRegionFocused = regions::add,
+        )
+
+        owner.onContentFocused(rememberedMovie)
+        owner.onContentFocused(hero)
+        owner.onContentFocused(null)
+        owner.onHeaderFocused()
+
+        assertEquals(listOf(false, true, false), regions)
+    }
+
+    @Test
     fun `entry ownership also rejects a changed rail revision or position`() {
         val owner = owner()
         val other = rememberedMovie.copy(itemKey = "MOVIE:8", itemIndex = 3)

@@ -6,6 +6,11 @@ import android.net.Uri
 import android.os.StatFs
 import android.util.Log
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.absoluteOffset
@@ -297,7 +302,6 @@ import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
 import sa.hulksa.player.ui.components.SeriesCatalogBoxedCard
 import sa.hulksa.player.ui.components.BoxedCardArtworkBadge
 import sa.hulksa.player.ui.components.BoxedHistoryCard
-import sa.hulksa.player.ui.components.V6ContinueWatchingCard
 import sa.hulksa.player.ui.components.seriesHistoryIdentityText
 import sa.hulksa.player.ui.components.historyPrimaryTitle
 import sa.hulksa.player.ui.components.FocusButton
@@ -1293,6 +1297,16 @@ internal fun MainShellScreen(
     val homeNotificationBellModifier = Modifier
         .focusRequester(homeNotificationBellRequester)
         .onPlaced { homeNotificationBellPlacementRevision += 1 }
+    // Home customization now lives in the persistent shell header utility group. The requester is
+    // shared between the header trigger and the Home dialog owner so closing the dialog restores
+    // focus to the real header control.
+    val homeSectionManagerRequester = remember { FocusRequester() }
+    var homeSectionManagerRequestId by remember { mutableLongStateOf(0L) }
+    val requestOpenHomeSectionManager: () -> Unit = {
+        if (state.destination == MainDestination.HOME) {
+            homeSectionManagerRequestId += 1L
+        }
+    }
     val homeNotificationReturnPending = homeNotificationReturnOwner.isPending()
     LaunchedEffect(
         state.destination,
@@ -1503,6 +1517,8 @@ internal fun MainShellScreen(
                         onSwitchProfile = requestProfileSwitch,
                         onOpenNotifications = onOpenNotifications,
                         onRefresh = onRefresh,
+                        onManageHomeSections = requestOpenHomeSectionManager,
+                        homeManageSectionsRequester = homeSectionManagerRequester,
                         destinationFocusRequesters = tvRailFocusRequesters,
                         onHeaderFocused = { tvRailFocusRevision += 1L },
                         notificationBellModifier = homeNotificationBellModifier,
@@ -1556,6 +1572,8 @@ internal fun MainShellScreen(
                         onActionNotice = onActionNotice,
                         homeEntryFocusRequester = tvRailFocusRequesters[MainDestination.HOME],
                         homeRemovalInputGuard = homeRemovalInputGuard,
+                        homeSectionManagerRequester = homeSectionManagerRequester,
+                        homeSectionManagerRequestId = homeSectionManagerRequestId,
                         initialAllFocusRequester = tvCatalogAllFocusRequesters[state.destination],
                         initialAllFocusPending = currentTvCatalogInitialFocusPending,
                         downloadsExitFocusRequester = tvRailFocusRequesters[MainDestination.DOWNLOADS],
@@ -1574,8 +1592,12 @@ internal fun MainShellScreen(
                     onSwitchProfile = requestProfileSwitch,
                     onOpenNotifications = onOpenNotifications,
                     onRefresh = onRefresh,
+                    onManageHomeSections = requestOpenHomeSectionManager,
+                    homeManageSectionsRequester = homeSectionManagerRequester,
                     destinationFocusRequesters = emptyMap(),
-                    onHeaderFocused = { },
+                    onHeaderFocused = {
+                        if (state.destination == MainDestination.HOME) tvRailFocusRevision += 1L
+                    },
                     notificationBellModifier = homeNotificationBellModifier,
                 )
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1622,6 +1644,8 @@ internal fun MainShellScreen(
                         onActionNotice = onActionNotice,
                         homeEntryFocusRequester = mobileHomeFocusRequester,
                         homeRemovalInputGuard = homeRemovalInputGuard,
+                        homeSectionManagerRequester = homeSectionManagerRequester,
+                        homeSectionManagerRequestId = homeSectionManagerRequestId,
                     )
                 }
                 if (
@@ -1886,6 +1910,8 @@ private fun DestinationContent(
     onActionNotice: (String, ImageVector) -> Unit,
     homeEntryFocusRequester: FocusRequester? = null,
     homeRemovalInputGuard: HomeRemovalInputGuard? = null,
+    homeSectionManagerRequester: FocusRequester? = null,
+    homeSectionManagerRequestId: Long = 0L,
     initialAllFocusRequester: FocusRequester? = null,
     initialAllFocusPending: Boolean = false,
     downloadsExitFocusRequester: FocusRequester? = null,
@@ -1921,6 +1947,8 @@ private fun DestinationContent(
             onActionNotice = onActionNotice,
             homeEntryFocusRequester = homeEntryFocusRequester,
             homeRemovalInputGuard = homeRemovalInputGuard,
+            homeSectionManagerRequesterOverride = homeSectionManagerRequester,
+            homeSectionManagerRequestId = homeSectionManagerRequestId,
         )
         MainDestination.LIVE -> LiveCatalogScreen(
             state = state,
@@ -2057,6 +2085,8 @@ private fun CinemaHomeScreen(
     onActionNotice: (String, ImageVector) -> Unit,
     homeEntryFocusRequester: FocusRequester?,
     homeRemovalInputGuard: HomeRemovalInputGuard?,
+    homeSectionManagerRequesterOverride: FocusRequester? = null,
+    homeSectionManagerRequestId: Long = 0L,
 ) {
     val movies = homeContent.movies
     val series = homeContent.series
@@ -2111,7 +2141,9 @@ private fun CinemaHomeScreen(
     var showHomeSectionManager by remember { mutableStateOf(false) }
     var homeSectionManagerScope by remember { mutableStateOf<AccountProfileStateScope?>(null) }
     var restoreHomeSectionManagerFocus by remember { mutableStateOf(false) }
-    val homeSectionManagerRequester = remember { FocusRequester() }
+    val ownedHomeSectionManagerRequester = remember { FocusRequester() }
+    val homeSectionManagerRequester =
+        homeSectionManagerRequesterOverride ?: ownedHomeSectionManagerRequester
     val homeSectionManagerSessionActive = remember { mutableStateOf(true) }
     DisposableEffect(Unit) {
         onDispose { homeSectionManagerSessionActive.value = false }
@@ -2130,6 +2162,17 @@ private fun CinemaHomeScreen(
             homeSectionManagerScope = scope
             restoreHomeSectionManagerFocus = true
             showHomeSectionManager = true
+        }
+    }
+    // The persistent shell header owns the visible customization trigger; consume each explicit
+    // open request once so returning to Home later never reopens the dialog.
+    var handledHomeSectionManagerRequestId by remember {
+        mutableLongStateOf(homeSectionManagerRequestId)
+    }
+    LaunchedEffect(homeSectionManagerRequestId) {
+        if (homeSectionManagerRequestId > handledHomeSectionManagerRequestId) {
+            handledHomeSectionManagerRequestId = homeSectionManagerRequestId
+            openHomeSectionManager()
         }
     }
     var pendingContinueRowFocus by remember { mutableStateOf<HomeEmptyRowFocusRequest?>(null) }
@@ -2343,12 +2386,29 @@ private fun CinemaHomeScreen(
     // One Home entry/return intent for this composition. It is armed only from the remembered
     // position, never from catalog/model publication or hero rotation.
     val remembered = navigationMemory.position(MainDestination.HOME)
+    // Upper-focus transaction for the Home vertical feed: focus returning from lower Home content
+    // into a hero action or the persistent Home header snaps the actual LazyListState to 0/0.
+    // Lower-content focus immediately revokes ownership so a later effect cannot pull the feed.
+    var homeFeedUpperFocusOwned by remember { mutableStateOf(false) }
+    var homeFeedUpperFocusRevision by remember { mutableLongStateOf(0L) }
+    val markHomeFeedUpperFocused: () -> Unit = {
+        homeFeedUpperFocusOwned = true
+        homeFeedUpperFocusRevision += 1L
+    }
     val homeRestoreOwner = remember(navigationMemory) {
         HomeFocusRestoreOwner(
             remembered = remembered,
             initialEntryIntent = remembered.rowKey.isNotBlank() &&
                 !homeNotificationReturnOwner.isPending(),
             onFocusEvent = homeNotificationReturnOwner::cancel,
+            onContentRegionFocused = { isUpperContent ->
+                if (isUpperContent) {
+                    homeFeedUpperFocusOwned = true
+                    homeFeedUpperFocusRevision += 1L
+                } else {
+                    homeFeedUpperFocusOwned = false
+                }
+            },
         )
     }
     // Truthful Home error classification reuses the accepted Movies connectivity owner: only a
@@ -2402,6 +2462,16 @@ private fun CinemaHomeScreen(
     val messageRow = rowIndexByKey["home-messages"] ?: -1
     val initialRow = rowIndexByKey[remembered.rowKey] ?: 0
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialRow)
+    LaunchedEffect(homeFeedUpperFocusRevision, homeFeedUpperFocusOwned) {
+        val revision = homeFeedUpperFocusRevision
+        if (!homeFeedUpperFocusOwned || revision == 0L) return@LaunchedEffect
+        restoreHomeFeedTopOnUpperFocus(
+            listState = listState,
+            isStillOwned = {
+                homeFeedUpperFocusOwned && homeFeedUpperFocusRevision == revision
+            },
+        )
+    }
     val availableHomeContentRows = remember(visibleHomeSectionRows) {
         visibleHomeSectionRows.mapTo(linkedSetOf()) { it.key }
     }
@@ -2462,6 +2532,7 @@ private fun CinemaHomeScreen(
     LaunchedEffect(railFocusRevision) {
         if (railFocusRevision != homeReturnRailBaseline) {
             homeRestoreOwner.onRailFocused()
+            markHomeFeedUpperFocused()
         }
     }
     LaunchedEffect(homeModelIsCurrent, homeModelSettled, remembered.rowKey, remembered.itemKey, homeContent) {
@@ -2574,8 +2645,6 @@ private fun CinemaHomeScreen(
                         isLoading = loading,
                         unreadNotificationCount = state.unreadNotificationCount,
                         onOpenNotifications = onOpenNotifications,
-                        onManageHomeSections = openHomeSectionManager,
-                        manageSectionsRequester = homeSectionManagerRequester,
                         topActions = {},
                         notificationBellModifier = Modifier,
                         watchModifier = Modifier.focusRequester(homeHeroFocusRequester),
@@ -2603,8 +2672,6 @@ private fun CinemaHomeScreen(
                         isTv = isTv,
                         unreadNotificationCount = state.unreadNotificationCount,
                         onOpenNotifications = onOpenNotifications,
-                        onManageHomeSections = openHomeSectionManager,
-                        manageSectionsRequester = homeSectionManagerRequester,
                         onHeaderFocused = homeRestoreOwner::onHeaderFocused,
                         errorTitle = homeErrorCopy?.title,
                         errorBody = homeErrorCopy?.body,
@@ -2639,7 +2706,6 @@ private fun CinemaHomeScreen(
             homeRestoreOwner = homeRestoreOwner,
             removalController = removalController,
             onRemoteRemovalStarted = { homeRemovalInputGuard?.begin() },
-            onManageHomeSections = openHomeSectionManager,
         )
     }
     val homeFamily = astraFamily(
@@ -2731,17 +2797,17 @@ private fun CinemaHomeScreen(
                 }
             }
         }
+        // If compact management ever becomes active again, it must use the same header-owned
+        // requester instead of introducing a second customization trigger. The published V6
+        // layout keeps this disabled (showContentManageAction = false).
         if (showContentManageAction) {
-            // Compact phone: the management action follows the hero, eligible service messages and
-            // error/retry notices, then precedes the first customizable content row. It remains
-            // present even when every content row is hidden or unavailable.
             item(key = "home-section-manage") {
                 HomeSectionPadding(isTv) {
                     Box(Modifier.fillMaxWidth()) {
                         Box(Modifier.align(Alignment.CenterStart)) {
                             RoundAction(
                                 icon = Icons.Rounded.Tune,
-                                description = "ادارة الرئيسية",
+                                description = "تخصيص الرئيسية",
                                 onClick = openHomeSectionManager,
                                 compact = true,
                                 requester = homeSectionManagerRequester,
@@ -2771,7 +2837,6 @@ private fun CinemaHomeScreen(
                             homeRestoreOwner = homeRestoreOwner,
                             removalController = removalController,
                             onRemoteRemovalStarted = { homeRemovalInputGuard?.begin() },
-                            onManageHomeSections = openHomeSectionManager,
                         )
                         "favorite-live" -> HomeBoxedSection(
                             row.label, row.key, index, favoriteLive, isTv, navigationMemory,
@@ -2849,42 +2914,6 @@ private fun CinemaHomeScreen(
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                         )
                     }
-                }
-            }
-        }
-        item(key = "home-toolbar") {
-            HomeSectionPadding(isTv) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((homeV6Metrics.unitDp * 0.65f).dp),
-                ) {
-                    FocusButton(
-                        text = "تخصيص الرئيسية",
-                        onClick = openHomeSectionManager,
-                        modifier = Modifier.focusRequester(homeSectionManagerRequester),
-                        primary = false,
-                        compact = true,
-                        outlined = true,
-                        leadingIcon = Icons.Rounded.Tune,
-                        scaleOnFocus = false,
-                        onFocused = { homeRestoreOwner.onContentFocused(null) },
-                        v6Style = true,
-                    )
-                    FocusButton(
-                        text = "تحديث المحتويات",
-                        onClick = {
-                            homeRestoreOwner.onHeaderFocused()
-                            onRefresh()
-                        },
-                        primary = false,
-                        compact = true,
-                        outlined = true,
-                        leadingIcon = Icons.Rounded.Refresh,
-                        scaleOnFocus = false,
-                        onFocused = { homeRestoreOwner.onHeaderFocused() },
-                        v6Style = true,
-                    )
                 }
             }
         }
@@ -3573,125 +3602,30 @@ private fun HomeRailHeader(
     title: String,
     isTv: Boolean,
     showClock: Boolean = false,
-    showManage: Boolean = false,
-    onManage: (() -> Unit)? = null,
-    rowState: androidx.compose.foundation.lazy.LazyListState? = null,
-    showArrows: Boolean = true,
 ) {
     val v6 = LocalHulkV6Colors.current
     val metrics = LocalV6AdaptiveMetrics.current
-    val adaptiveUi = LocalAdaptiveUi.current
-    val scope = rememberCoroutineScope()
     val unit = metrics.unitDp
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((unit * 0.35f).dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy((unit * 0.35f).dp),
-        ) {
-            if (showClock) {
-                Icon(
-                    painter = painterResource(R.drawable.v6_ic_clock),
-                    contentDescription = null,
-                    tint = v6.action,
-                    modifier = Modifier.size((unit * 1.35f).coerceIn(18f, 28f).dp),
-                )
-            }
-            Text(
-                text = v6BidiIsolate(title),
-                color = v6.text,
-                fontSize = if (isTv) 20.sp else 17.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
+        if (showClock) {
+            Icon(
+                painter = painterResource(R.drawable.v6_ic_clock),
+                contentDescription = null,
+                tint = v6.action,
+                modifier = Modifier.size((unit * 1.35f).coerceIn(18f, 28f).dp),
             )
         }
-        Spacer(Modifier.weight(1f))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy((unit * 0.42f).dp),
-        ) {
-            if (showManage && onManage != null) {
-                val manageSize = (unit * 2.85f).coerceIn(40f, 56f)
-                Box(
-                    modifier = Modifier
-                        .size(manageSize.dp)
-                        .clip(CircleShape)
-                        .background(v6.utility)
-                        .border(1.dp, v6.rule, CircleShape)
-                        .clickable(role = Role.Button, onClick = onManage)
-                        .semantics { contentDescription = "ادارة الرئيسية" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.v6_ic_arrange),
-                        contentDescription = null,
-                        tint = v6.label,
-                        modifier = Modifier.size((manageSize * 0.52f).dp),
-                    )
-                }
-            }
-            if (showArrows) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((unit * 0.42f).dp),
-                    ) {
-                        val arrowSize = (unit * 2.42f).coerceIn(36f, 52f)
-                        val arrowShape = CircleShape
-                        Box(
-                            modifier = Modifier
-                                .size(arrowSize.dp)
-                                .clip(arrowShape)
-                                .background(v6.utility)
-                                .border(1.dp, v6.rule, arrowShape)
-                                .clickable(role = Role.Button) {
-                                    rowState?.let { state ->
-                                        scope.launch {
-                                            val page = state.layoutInfo.viewportSize.width
-                                            if (page > 0) state.animateScrollBy(-page * 0.82f)
-                                        }
-                                    }
-                                }
-                                .semantics { contentDescription = "السابق" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.v6_ic_left),
-                                contentDescription = null,
-                                tint = v6.label,
-                                modifier = Modifier.size((arrowSize * 0.42f).dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(arrowSize.dp)
-                                .clip(arrowShape)
-                                .background(v6.utility)
-                                .border(1.dp, v6.rule, arrowShape)
-                                .clickable(role = Role.Button) {
-                                    rowState?.let { state ->
-                                        scope.launch {
-                                            val page = state.layoutInfo.viewportSize.width
-                                            if (page > 0) state.animateScrollBy(page * 0.82f)
-                                        }
-                                    }
-                                }
-                                .semantics { contentDescription = "التالي" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.v6_ic_right),
-                                contentDescription = null,
-                                tint = v6.label,
-                                modifier = Modifier.size((arrowSize * 0.42f).dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        Text(
+            text = v6BidiIsolate(title),
+            color = v6.text,
+            fontSize = if (isTv) 20.sp else 17.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
     }
 }
 
@@ -3747,19 +3681,151 @@ private fun CinemaHeroTitle(modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-private fun HomeHeaderManageAction(
-    onClick: () -> Unit,
-    requester: FocusRequester?,
-    onFocused: () -> Unit,
-) {
-    RoundAction(
-        icon = Icons.Rounded.Tune,
-        description = "ادارة الرئيسية",
-        onClick = onClick,
-        requester = requester,
-        onFocused = onFocused,
+/** Measured geometry and safe insets for the Hero pagination indicator. */
+internal data class HeroPaginationMetrics(
+    val dotSizeDp: Float,
+    val pillWidthDp: Float,
+    val pillHeightDp: Float,
+    val gapDp: Float,
+    val startInsetDp: Float,
+    val endInsetDp: Float,
+    val bottomInsetDp: Float,
+    val backingHorizontalPaddingDp: Float,
+    val backingVerticalPaddingDp: Float,
+    val animationDurationMs: Int,
+)
+
+/**
+ * Derives the indicator geometry once from the measured hero corner radius and design unit.
+ * Non-phone layouts stay physically bottom-left and clear the rounded corner on both axes by the
+ * full corner radius plus a visible gap. The phone-portrait layout keeps its accepted bottom-center
+ * placement, clears the rounded corners horizontally, and stays inside the 24 dp action footer
+ * band without overlapping the action row.
+ */
+internal fun heroPaginationMetrics(
+    cornerRadiusDp: Float,
+    isPhonePortrait: Boolean,
+    unitDp: Float,
+): HeroPaginationMetrics {
+    val dotSize = (unitDp * 0.46f).coerceIn(5f, 8f)
+    val pillHeight = (unitDp * 0.58f).coerceIn(6f, 9f)
+    val pillWidth = (unitDp * 2.1f).coerceIn(18f, 32f)
+    val gap = (unitDp * 0.34f).coerceIn(5f, 9f)
+    val backingHorizontal = (unitDp * 0.28f).coerceIn(3f, 6f)
+    val backingVertical = 2f
+    val cornerClearance = cornerRadiusDp.coerceAtLeast(0f) +
+        maxOf(4f, unitDp * 0.35f)
+    val bottomInset = if (isPhonePortrait) {
+        val totalHeight = pillHeight + backingVertical * 2f
+        (24f - 2f - totalHeight).coerceIn(6f, 12f)
+    } else {
+        cornerClearance
+    }
+    return HeroPaginationMetrics(
+        dotSizeDp = dotSize,
+        pillWidthDp = pillWidth,
+        pillHeightDp = pillHeight,
+        gapDp = gap,
+        startInsetDp = cornerClearance,
+        endInsetDp = cornerClearance,
+        bottomInsetDp = bottomInset,
+        backingHorizontalPaddingDp = backingHorizontal,
+        backingVerticalPaddingDp = backingVertical,
+        animationDurationMs = 220,
     )
+}
+
+/**
+ * Horizon Gold hero pagination: calm translucent inactive circles and one short animated gold
+ * pill. The whole group is inset beyond the hero corner-clipping region, uses a fixed-height row
+ * and complementary width/height/colour/alpha tweens so the group never jitters or changes its
+ * total width during a single-slide transition. No continuous animation is present.
+ */
+@Composable
+internal fun HomeHeroPaginationIndicator(
+    heroCount: Int,
+    heroIndex: Int,
+    cornerRadiusDp: Float,
+    isPhonePortrait: Boolean,
+    unitDp: Float,
+    modifier: Modifier = Modifier,
+) {
+    val count = heroCount.coerceIn(1, 10)
+    if (count <= 1) return
+    val v6 = LocalHulkV6Colors.current
+    val metrics = remember(cornerRadiusDp, isPhonePortrait, unitDp) {
+        heroPaginationMetrics(cornerRadiusDp, isPhonePortrait, unitDp)
+    }
+    val activeIndex = heroIndex.coerceIn(0, count - 1)
+    val spec = tween<Dp>(
+        durationMillis = metrics.animationDurationMs,
+        easing = FastOutSlowInEasing,
+    )
+    val colorSpec = tween<Color>(
+        durationMillis = metrics.animationDurationMs,
+        easing = FastOutSlowInEasing,
+    )
+    val alphaSpec = tween<Float>(
+        durationMillis = metrics.animationDurationMs,
+        easing = FastOutSlowInEasing,
+    )
+    Box(
+        modifier = modifier.padding(
+            start = metrics.startInsetDp.dp,
+            end = metrics.endInsetDp.dp,
+            bottom = metrics.bottomInsetDp.dp,
+        ),
+        contentAlignment = if (isPhonePortrait) Alignment.BottomCenter else AbsoluteAlignment.BottomLeft,
+    ) {
+        Box(
+            modifier = Modifier
+                .testTag("home-hero-pagination")
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x520B0B0B))
+                .padding(
+                    horizontal = metrics.backingHorizontalPaddingDp.dp,
+                    vertical = metrics.backingVerticalPaddingDp.dp,
+                ),
+        ) {
+            Row(
+                modifier = Modifier.height(metrics.pillHeightDp.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(metrics.gapDp.dp),
+            ) {
+                repeat(count) { index ->
+                    val active = index == activeIndex
+                    val width by animateDpAsState(
+                        targetValue = (if (active) metrics.pillWidthDp else metrics.dotSizeDp).dp,
+                        animationSpec = spec,
+                        label = "heroPaginationWidth$index",
+                    )
+                    val height by animateDpAsState(
+                        targetValue = (if (active) metrics.pillHeightDp else metrics.dotSizeDp).dp,
+                        animationSpec = spec,
+                        label = "heroPaginationHeight$index",
+                    )
+                    val color by animateColorAsState(
+                        targetValue = if (active) v6.action else v6.secondary,
+                        animationSpec = colorSpec,
+                        label = "heroPaginationColor$index",
+                    )
+                    val alpha by animateFloatAsState(
+                        targetValue = if (active) 1f else 0.55f,
+                        animationSpec = alphaSpec,
+                        label = "heroPaginationAlpha$index",
+                    )
+                    Box(
+                        Modifier
+                            .testTag("home-hero-pagination-item-$index")
+                            .width(width)
+                            .height(height)
+                            .clip(CircleShape)
+                            .background(color.copy(alpha = alpha)),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -3773,8 +3839,6 @@ private fun CinemaHero(
     isLoading: Boolean,
     unreadNotificationCount: Int,
     onOpenNotifications: () -> Unit,
-    onManageHomeSections: () -> Unit,
-    manageSectionsRequester: FocusRequester? = null,
     topActions: @Composable () -> Unit,
     notificationBellModifier: Modifier = Modifier,
     watchModifier: Modifier = Modifier,
@@ -3855,7 +3919,8 @@ private fun CinemaHero(
                 metrics = heroCopyMetrics,
             ),
         )
-        val heroShape = RoundedCornerShape((v6Metrics.unitDp * heroSpec.radiusU).coerceIn(14f, 34f).dp)
+        val heroCornerRadiusDp = (v6Metrics.unitDp * heroSpec.radiusU).coerceIn(14f, 34f)
+        val heroShape = RoundedCornerShape(heroCornerRadiusDp.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3944,40 +4009,14 @@ private fun CinemaHero(
                     .padding(horizontal = homeHeroCopyHorizontalPaddingDp(isTv))
                     .testTag("home-hero-copy"),
             )
-            val dots = heroCount.coerceIn(1, 10)
-            if (dots > 1) {
-                Row(
-                    modifier = Modifier
-                        .testTag("home-hero-pagination")
-                        .align(
-                            if (family == AstraDeviceFamily.PHONE) Alignment.BottomCenter
-                            else AbsoluteAlignment.BottomLeft,
-                        )
-                        .padding(
-                            start = if (family == AstraDeviceFamily.PHONE) 0.dp else (v6Metrics.unitDp * 1.35f).dp,
-                            end = if (family == AstraDeviceFamily.PHONE) 0.dp else 0.dp,
-                            bottom = (v6Metrics.unitDp * 0.8f).dp,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((v6Metrics.unitDp * 0.28f).dp),
-                ) {
-                    repeat(dots) { index ->
-                        val active = index == heroIndex.coerceIn(0, dots - 1)
-                        Box(
-                            Modifier
-                                .height((v6Metrics.unitDp * 0.49f).coerceIn(5f, 9f).dp)
-                                .width(
-                                    if (active) (v6Metrics.unitDp * 2.15f).coerceIn(18f, 36f).dp
-                                    else (v6Metrics.unitDp * 0.49f).coerceIn(5f, 9f).dp,
-                                )
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (active) v6.action else Color(0x90FFF8DD),
-                                ),
-                        )
-                    }
-                }
-            }
+            HomeHeroPaginationIndicator(
+                heroCount = heroCount,
+                heroIndex = heroIndex,
+                cornerRadiusDp = heroCornerRadiusDp,
+                isPhonePortrait = family == AstraDeviceFamily.PHONE,
+                unitDp = v6Metrics.unitDp,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
@@ -4938,8 +4977,6 @@ private fun HomePlaceholder(
     isTv: Boolean,
     unreadNotificationCount: Int,
     onOpenNotifications: () -> Unit,
-    onManageHomeSections: () -> Unit,
-    manageSectionsRequester: FocusRequester? = null,
     onHeaderFocused: () -> Unit = {},
     errorTitle: String? = null,
     errorBody: String? = null,
@@ -5144,8 +5181,6 @@ private fun HomeBoxedSection(
             HomeRailHeader(
                 title = title,
                 isTv = isTv,
-                rowState = rowState,
-                showArrows = true,
             )
             Spacer(Modifier.height((v6Metrics.unitDp * astraRailHeadingGapU(family)).dp))
             LazyRow(
@@ -5237,14 +5272,11 @@ private fun HomeContinueWatchingSection(
     homeRestoreOwner: HomeFocusRestoreOwner,
     removalController: HomeHistoryRemovalController,
     onRemoteRemovalStarted: () -> Unit,
-    onManageHomeSections: () -> Unit = {},
 ) {
-    val colors = LocalHulkColors.current
     val adaptiveUi = LocalAdaptiveUi.current
-    val v6Metrics = LocalV6AdaptiveMetrics.current
-    val family = astraFamily(
-        v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, isTv, v6Metrics.hasFeatureData,
-    )
+    val cardWidth = remember(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
+        homeBoxedCardWidth(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp)
+    }
     val remembered = navigationMemory.position(MainDestination.HOME)
     val currentRailFocusRevision by rememberUpdatedState(railFocusRevision)
     val itemKeys = remember(entries) { entries.map { it.key } }
@@ -5345,63 +5377,47 @@ private fun HomeContinueWatchingSection(
         navigationMemory.save(MainDestination.HOME, targetKey, targetIndex, rowKey, rowIndex)
         removalController.finish()
     }
-    val gapDp = when (family) {
-        AstraDeviceFamily.PHONE, AstraDeviceFamily.PHONE_FLAT -> v6Metrics.unitDp * 0.7f
-        AstraDeviceFamily.TABLET, AstraDeviceFamily.FOLD -> v6Metrics.unitDp * 1.0f
-        AstraDeviceFamily.TV -> v6Metrics.unitDp * 1.0f
-    }.dp
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val available = maxWidth.value
-        // V6 resume rows are 24rem wide (93% cap on portrait phones): the next card peeks in.
-        val desiredCardWidth = v6Metrics.unitDp * 24f
-        val cardWidth = minOf(desiredCardWidth, available * if (family == AstraDeviceFamily.PHONE) 0.93f else 1f)
-            .coerceAtLeast(120f).dp
-        Column {
-            HomeRailHeader(
-                title = title,
-                isTv = isTv,
-                showClock = true,
-                showManage = true,
-                onManage = onManageHomeSections,
-                rowState = rowState,
-                showArrows = false,
-            )
-            Spacer(Modifier.height((v6Metrics.unitDp * astraRailHeadingGapU(family)).dp))
-            LazyRow(
-                state = rowState,
-                modifier = Modifier
-                    .testTag("home-row-$rowKey")
-                    .saveFocusedChildOnExit(rowSaveFocusRequester),
-                contentPadding = PaddingValues(vertical = (v6Metrics.unitDp * 0.2f).dp),
-                horizontalArrangement = Arrangement.spacedBy(gapDp),
-            ) {
-                itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
-                    V6ContinueWatchingCard(
-                        entry = entry,
-                        onClick = { onOpen(entry) },
-                        modifier = Modifier
-                            .width(cardWidth)
-                            .focusRequester(focusRequesters.getValue(entry.key)),
-                        identityText = seriesHistoryIdentityText(entry),
-                        reserveIdentitySlot = true,
-                        onFocused = {
-                            navigationMemory.save(MainDestination.HOME, entry.key, index, rowKey, rowIndex)
-                            homeRestoreOwner.onContentFocused(
-                                navigationMemory.position(MainDestination.HOME),
+    Column {
+        HomeRailHeader(
+            title = title,
+            isTv = isTv,
+            showClock = true,
+        )
+        Spacer(Modifier.height(10.dp))
+        LazyRow(
+            state = rowState,
+            modifier = Modifier
+                .testTag("home-row-$rowKey")
+                .saveFocusedChildOnExit(rowSaveFocusRequester),
+            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
+        ) {
+            itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
+                BoxedHistoryCard(
+                    entry = entry,
+                    onClick = { onOpen(entry) },
+                    modifier = Modifier
+                        .width(cardWidth)
+                        .focusRequester(focusRequesters.getValue(entry.key)),
+                    identityText = seriesHistoryIdentityText(entry),
+                    reserveIdentitySlot = true,
+                    onFocused = {
+                        navigationMemory.save(MainDestination.HOME, entry.key, index, rowKey, rowIndex)
+                        homeRestoreOwner.onContentFocused(
+                            navigationMemory.position(MainDestination.HOME),
+                        )
+                    },
+                    onRemoveRequested = { _, remote ->
+                        if (removalController.pendingKey == null) {
+                            if (remote) onRemoteRemovalStarted()
+                            removalController.begin(
+                                entry.key,
+                                entries.map { it.key },
+                                historyPrimaryTitle(entry),
                             )
-                        },
-                        onRemoveRequested = { _, remote ->
-                            if (removalController.pendingKey == null) {
-                                if (remote) onRemoteRemovalStarted()
-                                removalController.begin(
-                                    entry.key,
-                                    entries.map { it.key },
-                                    historyPrimaryTitle(entry),
-                                )
-                            }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
             }
         }
     }
@@ -11842,7 +11858,47 @@ private data class V6ShellUtility(
     val label: String,
     val unread: Boolean = false,
     val account: Boolean = false,
+    val action: (() -> Unit)? = null,
+    val requester: FocusRequester? = null,
 )
+
+@Composable
+private fun V6UnreadBadge(
+    unreadCount: Int,
+    modifier: Modifier = Modifier,
+    maxContainerDp: Float = 48f,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val density = LocalDensity.current
+    val badge = v6HeaderBadgeMetrics(
+        unreadCount = unreadCount,
+        unitDp = v6Metrics.unitDp,
+        fontScale = density.fontScale,
+        maxContainerDp = maxContainerDp,
+    ) ?: return
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .width(badge.widthDp.dp)
+            .height(badge.heightDp.dp)
+            .clip(shape)
+            .background(Color(0xFFFF676E))
+            .border(1.dp, v6.underlay, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = badge.label,
+            color = Color(0xFF1B0A0B),
+            fontSize = badge.fontSizeSp.sp,
+            lineHeight = badge.fontSizeSp.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
 
 @Composable
 private fun V6ShellGlyphButton(
@@ -11906,18 +11962,17 @@ private fun V6ShellGlyphButton(
                 tint = if (selected) v6.action else v6.text,
                 modifier = Modifier.size((visualSizeDp * 0.55f).coerceIn(16.dp, 34.dp)),
             )
-            if (unreadCount > 0) {
-                val dot = (v6Metrics.unitDp * 0.62f).coerceIn(7f, 12f).dp
-                Box(
-                    modifier = Modifier
-                        .align(AbsoluteAlignment.TopRight)
-                        .offset(x = 1.dp, y = (-1).dp)
-                        .size(dot)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFF676E))
-                        .border(2.dp, v6.underlay, CircleShape),
-                )
-            }
+        }
+        if (unreadCount > 0) {
+            // Drawn as a sibling of the independently clipped circular surface, inside the
+            // unclipped outer button bounds, so multi-digit badges never inherit circle clipping.
+            V6UnreadBadge(
+                unreadCount = unreadCount,
+                maxContainerDp = touchSize.value,
+                modifier = Modifier
+                    .align(AbsoluteAlignment.TopRight)
+                    .testTag("v6-unread-badge"),
+            )
         }
     }
 }
@@ -11983,11 +12038,9 @@ private fun V6HeaderMenuRow(
             modifier = Modifier.weight(1f),
         )
         if (unreadCount > 0) {
-            Box(
-                Modifier
-                    .size((v6Metrics.unitDp * 0.55f).coerceIn(7f, 11f).dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFFF676E)),
+            V6UnreadBadge(
+                unreadCount = unreadCount,
+                maxContainerDp = (v6Metrics.unitDp * 3.45f).coerceIn(48f, 64f),
             )
         }
         Icon(
@@ -12011,6 +12064,8 @@ internal fun HorizonV6ShellHeader(
     destinationFocusRequesters: Map<MainDestination, FocusRequester>,
     onHeaderFocused: () -> Unit,
     notificationBellModifier: Modifier = Modifier,
+    onManageHomeSections: (() -> Unit)? = null,
+    homeManageSectionsRequester: FocusRequester? = null,
 ) {
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
@@ -12057,6 +12112,39 @@ internal fun HorizonV6ShellHeader(
         add(V6ShellUtility(null, R.drawable.v6_ic_notes, "تنبيهات", unread = true))
         add(V6ShellUtility(MainDestination.SETTINGS, R.drawable.v6_ic_settings, "الاعدادات"))
         add(V6ShellUtility(null, R.drawable.v6_ic_profiles, "حساب", account = true))
+        // Home-specific actions replace the removed bottom Home buttons. They live only in the
+        // Home header context, use the shared circular header-button styling, participate in the
+        // same measured inline/overflow decision, and supply the single refresh command (the
+        // old unconditional overflow refresh entry is removed below).
+        if (selected == MainDestination.HOME) {
+            if (onManageHomeSections != null) {
+                add(
+                    V6ShellUtility(
+                        destination = null,
+                        painterRes = R.drawable.v6_ic_arrange,
+                        label = "تخصيص الرئيسية",
+                        action = onManageHomeSections,
+                        requester = homeManageSectionsRequester,
+                    ),
+                )
+            }
+            add(
+                V6ShellUtility(
+                    destination = null,
+                    painterRes = R.drawable.v6_ic_repeat,
+                    label = "تحديث المحتويات",
+                    action = onRefresh,
+                ),
+            )
+        }
+    }
+    fun utilityClick(utility: V6ShellUtility): () -> Unit = {
+        when {
+            utility.action != null -> utility.action.invoke()
+            utility.destination != null -> onSelect(utility.destination)
+            utility.unread -> onOpenNotifications()
+            utility.account -> onSwitchProfile()
+        }
     }
     val menuTriggerRequester = remember { FocusRequester() }
     val firstMenuRequester = remember { FocusRequester() }
@@ -12280,7 +12368,8 @@ internal fun HorizonV6ShellHeader(
                     horizontalArrangement = Arrangement.spacedBy(glyphGap),
                 ) {
                     inlineUtilities.forEach { utility ->
-                        val requester = utility.destination?.let { destinationFocusRequesters[it] }
+                        val requester = utility.requester
+                            ?: utility.destination?.let { destinationFocusRequesters[it] }
                         var modifier: Modifier = Modifier
                         if (requester != null) modifier = modifier.focusRequester(requester)
                         if (utility.unread) modifier = modifier.then(notificationBellModifier)
@@ -12288,13 +12377,7 @@ internal fun HorizonV6ShellHeader(
                             painterRes = utility.painterRes,
                             label = utility.label,
                             selected = utility.destination != null && selected == utility.destination,
-                            onClick = {
-                                when {
-                                    utility.destination != null -> onSelect(utility.destination)
-                                    utility.unread -> onOpenNotifications()
-                                    utility.account -> onSwitchProfile()
-                                }
-                            },
+                            onClick = utilityClick(utility),
                             modifier = modifier,
                             visualSizeDp = visualCircleDp,
                             touchMinimum = spec.touchMinimumPx,
@@ -12303,6 +12386,14 @@ internal fun HorizonV6ShellHeader(
                         )
                     }
                     if (isPhonePortrait || overflow) {
+                        val homeManageInline = inlineUtilities.any { it.label == "تخصيص الرئيسية" }
+                        var menuTriggerModifier = Modifier.focusRequester(menuTriggerRequester)
+                        // When Home customization lives in the overflow sheet, the persistent
+                        // More trigger is its header focus-return fallback after the dialog closes.
+                        if (!homeManageInline && homeManageSectionsRequester != null) {
+                            menuTriggerModifier = menuTriggerModifier
+                                .focusRequester(homeManageSectionsRequester)
+                        }
                         V6ShellGlyphButton(
                             painterRes = R.drawable.v6_ic_menu,
                             label = "المزيد",
@@ -12311,7 +12402,7 @@ internal fun HorizonV6ShellHeader(
                                 restoreTriggerOnMenuClose = false
                                 menuOpen = true
                             },
-                            modifier = Modifier.focusRequester(menuTriggerRequester),
+                            modifier = menuTriggerModifier,
                             visualSizeDp = visualCircleDp,
                             touchMinimum = spec.touchMinimumPx,
                             isTelevision = adaptiveUi.isTelevision,
@@ -12413,27 +12504,11 @@ internal fun HorizonV6ShellHeader(
                                                 painterRes = utility.painterRes,
                                                 icon = null,
                                                 unreadCount = if (utility.unread) unreadNotificationCount else 0,
-                                                action = {
-                                                    when {
-                                                        utility.destination != null -> onSelect(utility.destination)
-                                                        utility.unread -> onOpenNotifications()
-                                                        utility.account -> onSwitchProfile()
-                                                    }
-                                                },
+                                                action = utilityClick(utility),
                                             ),
                                         )
                                     }
                                 }
-                                add(
-                                    OverflowHeaderItem(
-                                        label = "تحديث المحتويات",
-                                        selected = false,
-                                        painterRes = R.drawable.v6_ic_repeat,
-                                        icon = null,
-                                        unreadCount = 0,
-                                        action = onRefresh,
-                                    ),
-                                )
                             }
                             overflowItems.forEachIndexed { index, item ->
                                 V6HeaderMenuRow(

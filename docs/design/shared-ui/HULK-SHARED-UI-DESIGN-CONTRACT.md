@@ -2180,6 +2180,68 @@ else 4+3, `<224 dp` vertical 3+2 / 3+2+2 fallback, Movie 224–259 dp remains D-
 Preserve R25–R28, physical LTR timeline, modal ownership and player policies. P01 delivers only shared
 edge/layout primitives; P11 behavior is unchanged in Batch 1.
 
+r04g owner physical-review corrections (recorded 2026-12-25; LOCAL_ROUND owner stage 2, PR #393
+MERGE HOLD, signed owner-test 74 / 1.0.4 installation PASS on MIBOX4, owner visual/behavior
+acceptance PENDING): exactly eight owner decisions are recorded and supersede only conflicting
+earlier provisions:
+
+1. TV hero scroll-back clipping: on D-pad focus returning from lower Home content into the hero
+   or the persistent Home header, the actual Home LazyColumn state is restored to absolute top
+   (`firstVisibleItemIndex = 0`, offset `0`) via a coordinated non-animated `scrollToItem(0, 0)`
+   with ownership checks, no scroll/focus loops, preserved focused hero action, preserved
+   horizontal row positions and details/playback restoration, no effect on other screens or
+   ordinary touch scroll, and safe handling of an absent hero.
+2. Hero pagination indicator: the production `home-hero-pagination` component keeps its
+   established per-family placement (bottom-left on TV/Tablet/Fold/phone-landscape, bottom-center
+   on phone portrait), clears the rounded hero corner-clipping region with measured horizontal and
+   vertical safe insets, replaces harsh dots/outlines with evenly spaced calm translucent neutral
+   circular dots and one short rounded gold active pill, animates width, colour and alpha
+   smoothly with a fixed-height, constant-total-width group, and adds no continuous animation.
+3. Numeric notification badge: the production shell-header bell replaces its small dot with the
+   actual `unreadNotificationCount` numeric badge rendered in the unclipped outer button layer at
+   the physical upper-right of the bell while the circular surface stays independently clipped;
+   zero hides the badge, positive counts show readable digits (`999+` compact fallback above 999),
+   sizing adapts to the design unit and platform font scale and stays inside the outer button/header
+   bounds; accessibility state and the single coherent bell focus/click target remain intact.
+4. Home actions in the shell header: the two bottom Home buttons (`تخصيص الرئيسية`,
+   `تحديث المحتويات`) are removed and their existing actions move into the Home-context header
+   utility group as circular icon-only controls using the existing arrange/tune and repeat/refresh
+   header resources and styling; wide layouts keep both inline beside existing utility icons,
+   compact layouts use the measured adaptive overflow, and the old unconditional overflow
+   `تحديث المحتويات` duplicate is removed so refresh has one command/callback. Existing
+   `openHomeSectionManager`, `onRefresh`, loading/availability/duplicate guards, dialog ownership,
+   focus restoration to the new header trigger and accessibility labels are preserved.
+5. Continue Watching original cards: the permanent original-card exception is extended to
+   Continue Watching. Home Continue Watching reuses the exact pre-V6 `BoxedHistoryCard`
+   implementation, adaptive width, square artwork/crop, background/borders/radii, spacing,
+   original typography/metadata and progress/time presentation from the pinned reference, with
+   display-only title cleaning, no visible `×` control, no invisible removal focus target,
+   preserved remote long-OK/touch long-press removal, confirmation/focus handoff, history/resume
+   behaviour and the independent horizontal row beneath the full-width hero. This supersedes
+   conflicting earlier V6 Continue Watching card statements; Movie, Series and Live channel cards
+   stay as already restored.
+6. Home row navigation arrows: the visible circular previous/next arrow controls are removed from
+   all Home section heading rows (Favorites, Continue Watching, recommended channels and every
+   other Home shelf), together with their reserved spacing, focus targets and obsolete navigation
+   references; native horizontal D-pad navigation, touch scrolling, focus restoration and row
+   state remain.
+7. Continue Watching tune icon: the circular sliders/tune action beside `متابعة المشاهدة` is
+   removed with its reserved spacing and focus target; the section title and its decorative clock
+   icon remain, and customization stays available only through the new header action in item 4.
+8. Display-only title cleaning expansion: the centralized presentation formatter uses an explicit
+   provider-token grammar/controlled allowlist containing `AR-KH`, `IN-PI`, `AR-TR-S`, `AR-DUB`,
+   `AR-EG`, `SH`, `4K-AR`, `AR`, `8K`, `HD`, `4K` and all previously supported valid technical
+   tags (`4K-EN`, `4K-FR`, `4K-TR`, `4K-ES`, `8K-AR`, `8K-EN`, `EN`, `FR`, `TR`, `FHD`, `UHD`),
+   tolerating reasonable surrounding horizontal whitespace and repeated recognized leading tags.
+   It never strips unknown uppercase words/arbitrary text before a colon, preserves internal
+   punctuation/colons and natural titles, retains the original display fallback when cleaning
+   leaves an empty title, preserves separate quality badges, and applies consistently to hero, VOD
+   cards, Recent and Continue Watching without mutating raw provider data, stored titles, IDs,
+   search, sorting, database records, category names, stream URLs or playback identity.
+
+r04g implementation and behavioral/visual evidence is recorded in
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04g/`; owner visual acceptance remains PENDING.
+
 ### 21.7 Preservation, assets and licensing
 
 Preserve protected product fields and behavior: application ID/namespace `sa.hulksa.player`, version
@@ -2284,7 +2346,26 @@ dimensions, logo, icons and positioning remain. Original cards and typography ar
 verified with side-by-side evidence against the pinned pre-V6 source, published r04e and corrected
 r04f in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04f/`.
 
-Status: design direction owner-approved; repository V6 r04f owner-amendment correction candidate
+r04g owner correction (recorded 2026-12-25): the permanent original-card exception now includes
+four content card families: (1) movie poster cards, (2) series poster cards, (3) live channel
+cards and (4) Continue Watching cards. Continue Watching is restored to the exact original
+pre-V6 `BoxedHistoryCard` design and baseline `HomeContinueWatchingSection` dimensions/call-site
+geometry from pinned reference `148fc98f988817968b0ca35d8e16b2ce32bcb782`, while retaining
+display-only title cleaning, keeping no visible × control and no invisible removal focus target,
+preserving remote long-OK and touch long-press removal, confirmation/focus handoff, history,
+playback position/resume behaviour and the independent horizontal row beneath the full-width
+hero. This supersedes the r04f sentence stating that the new V6 Continue Watching card design
+remains, and supersedes only conflicting earlier V6 Continue Watching card/row binding text;
+Articles 1–3 and the original application typography and text-size rule remain unchanged.
+All eight r04g owner decisions (TV hero scroll-back top restoration, refined animated Hero
+pagination indicator, numeric notification badge, Home customization/refresh actions moved into
+the Home-context shell header utility group with duplicate overflow refresh removed, original
+Continue Watching cards, removal of all Home row navigation arrows, removal of the Continue
+Watching tune icon, and explicit expanded display-only provider-prefix cleaning) are recorded in
+§21.6 above with implementation/behavioral/visual evidence in
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04g/`. Owner acceptance remains PENDING.
+
+Status: design direction owner-approved; repository V6 r04g owner physical-review correction candidate
 (original content cards and original application typography restored as §21.8 permanent
 exceptions) under owner review — **PENDING**. The r04 addenda supersede the earlier TV-only
 batch scope: the same Astra V6 direction applies to TV, Phone, Tablet and Foldable across Home,
@@ -2297,7 +2378,8 @@ the TV C05 footer clearance; `r04` visual evidence is recorded in
 `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04b/`, and the r04d/r04e pre-sign corrections in
 `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04d/`,
 `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04e/` and the r04f owner-amendment correction in
-`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04f/`. Batches 1–5 remain at the **pre-sign visual
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04f/`, and the r04g owner physical-review
+correction in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04g/`. Batches 1–5 remain at the **pre-sign visual
 gate**: PR publication, official signing and `MIBOX4` installation wait for the recorded owner
 visual gate, and merge waits for owner acceptance. Android runtime/device qualification remains
 separate and release-blocking; no signing, publication or release authority is implied by this

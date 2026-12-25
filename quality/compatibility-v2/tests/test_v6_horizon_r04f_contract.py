@@ -61,7 +61,14 @@ class V6HorizonR04fContractTest(unittest.TestCase):
         shell = self.read(MAIN_SHELL)
         home = self.section(shell, "private fun CinemaHomeScreen(", "private fun HomeMessageOwnership(")
         self.assertIn("HomeContinueWatchingSection(", home)
-        self.assertIn("V6ContinueWatchingCard(", shell)
+        cw_section = self.section(
+            shell,
+            "private fun HomeContinueWatchingSection(",
+            "private const val HOME_FAVORITE_LIVE_LIMIT",
+        )
+        # r04g supersedes the V6 Continue Watching card with the original pre-V6 BoxedHistoryCard.
+        self.assertIn("BoxedHistoryCard(", cw_section)
+        self.assertNotIn("V6ContinueWatchingCard(", shell)
         self.assertIn("removalController.begin(", shell)
         self.assertIn("HomeContinueWatchingSection(\n            title = \"متابعة المشاهدة\"", shell)
 

@@ -48,10 +48,14 @@ class V6HorizonR04ContractTest(unittest.TestCase):
 
     def test_shared_display_title_formatter_is_display_only_and_complete(self) -> None:
         theme = self.read(THEME)
-        formatter = self.section(theme, "private val V6_LEADING_PROVIDER_TAG", "fun v6UseDisplayFaceForTitle")
-        for tag in ("4K-AR", "4K-EN", "8K-AR", "8K", "AR", "EN", "HD", "FHD", "UHD", "4K"):
+        formatter = self.section(theme, "private const val V6_LEADING_PROVIDER_TAG_PATTERN", "fun v6UseDisplayFaceForTitle")
+        for tag in (
+            "4K-AR", "4K-EN", "4K-FR", "4K-TR", "4K-ES", "8K-AR", "8K-EN", "8K",
+            "AR-KH", "AR-TR-S", "AR-DUB", "AR-EG", "IN-PI", "SH",
+            "AR", "EN", "FR", "TR", "HD", "FHD", "UHD", "4K",
+        ):
             self.assertIn(tag, formatter)
-        self.assertIn(":\\\\s*", formatter)
+        self.assertIn(r"[ \\t]*:[ \\t]*", formatter)
         self.assertIn("while (true)", formatter)
         self.assertIn("if (next.isBlank()) return raw", formatter)
         self.assertIn("return current.ifEmpty { raw }", formatter)
