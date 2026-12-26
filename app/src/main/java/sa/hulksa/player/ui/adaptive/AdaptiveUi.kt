@@ -23,6 +23,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class HulkDeviceClass {
@@ -457,6 +458,36 @@ fun v6CatalogGridColumnCount(
  * cell fit is clamped against the measured grid constraints. Fold/Book/Tabletop panes keep
  * their measured actual-pane behavior.
  */
+/**
+ * Adaptive TV Movies/Series catalog column count derived from the accepted Home poster-card
+ * width and the *measured* catalog grid width after the category pane, gaps and focus safety.
+ * The natural column count and its immediate neighbors are compared by resulting cell width so
+ * catalog cards stay closest to the accepted Home sizing instead of forcing six small columns.
+ * Narrow/residual widths decrement safely and never go below the supplied minimum cell width.
+ */
+fun v6TvCatalogColumnCountForPreferredCardWidth(
+    usableGridWidthDp: Float,
+    spacingDp: Float,
+    preferredCardWidthDp: Float,
+    minCellWidthDp: Float = 100f,
+): Int {
+    val width = usableGridWidthDp.coerceAtLeast(1f)
+    val spacing = spacingDp.coerceAtLeast(0f)
+    val minimum = minCellWidthDp.coerceAtLeast(1f)
+    val preferred = preferredCardWidthDp
+        .takeIf { it.isFinite() && it > 0f }
+        ?.coerceAtLeast(minimum)
+        ?: minimum
+    val maxFit = (((width + spacing) / (minimum + spacing)).toInt()).coerceAtLeast(1)
+    val base = (((width + spacing) / (preferred + spacing)).toInt()).coerceIn(1, maxFit)
+    fun cellWidth(columns: Int): Float =
+        ((width - spacing * (columns - 1)) / columns).coerceAtLeast(0f)
+    val candidates = ((base - 1)..(base + 1)).filter { it in 1..maxFit }
+    return candidates.minWithOrNull(
+        compareBy<Int> { abs(cellWidth(it) - preferred) }.thenBy { it },
+    ) ?: base
+}
+
 fun v6ContentGridColumns(
     viewportWidthDp: Float,
     viewportHeightDp: Float,
@@ -468,6 +499,7 @@ fun v6ContentGridColumns(
     horizontalPaddingDp: Float = 5f,
     horizontalSpacingDp: Float = 9f,
     minCellWidthDp: Float = 105f,
+    preferredCardWidthDp: Float? = null,
 ): Int {
     if (paneConstrained) {
         return v6CatalogGridColumnCount(
@@ -482,8 +514,17 @@ fun v6ContentGridColumns(
     val safeHeight = viewportHeightDp.coerceAtLeast(1f)
     val gridWidth = gridWidthDp.coerceAtLeast(1f)
     if (isTelevision) {
+        val usableGridWidth = (gridWidth - horizontalPaddingDp * 2f).coerceAtLeast(1f)
+        if (preferredCardWidthDp != null) {
+            return v6TvCatalogColumnCountForPreferredCardWidth(
+                usableGridWidthDp = usableGridWidth,
+                spacingDp = horizontalSpacingDp,
+                preferredCardWidthDp = preferredCardWidthDp,
+                minCellWidthDp = minCellWidthDp,
+            )
+        }
         return v6TvPosterColumnCount(
-            usableGridWidthDp = (gridWidth - horizontalPaddingDp * 2f).coerceAtLeast(1f),
+            usableGridWidthDp = usableGridWidth,
             fontScale = fontScale,
             spacingDp = horizontalSpacingDp,
             minCellWidthDp = minCellWidthDp,

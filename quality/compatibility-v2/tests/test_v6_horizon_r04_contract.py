@@ -116,7 +116,9 @@ class V6HorizonR04ContractTest(unittest.TestCase):
         self.assertIn("SEARCH_AND_OVERFLOW", header)
         self.assertIn('text = "المزيد"', header)
         self.assertIn("unreadCount = if (utility.unread) unreadNotificationCount else 0", header)
-        self.assertIn("if (downloadsEnabled)", header)
+        # r04i moved the source-gated order into the pure v6ShellUtilityOrder helper.
+        self.assertIn("v6ShellUtilityOrder(", header)
+        self.assertIn("downloadsEnabled = downloadsEnabled", header)
         self.assertIn("Dialog(", shell)
         self.assertNotIn("HorizonV6ShellHeader(", home)
 

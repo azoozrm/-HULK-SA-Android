@@ -150,14 +150,16 @@ class HomeHeroCopyLayoutPolicyTest {
         )
         val copyRegion = effective.value - 92f
 
-        assertEquals(326f, effective.value, 0.01f)
-        assertEquals(234f, copyRegion, 0.01f)
+        // r04i brings the editorial eyebrow 4dp closer above the title, reducing the measured
+        // required band by 4dp while the two-line title slot remains unchanged.
+        assertEquals(322f, effective.value, 0.01f)
+        assertEquals(230f, copyRegion, 0.01f)
         assertNonOverlapping(
             placement = nonTvPlacement(
-                copyHeightPx = 234,
+                copyHeightPx = 230,
                 factsHeightPx = 46,
             ),
-            availableHeightPx = 234,
+            availableHeightPx = 230,
         )
     }
 

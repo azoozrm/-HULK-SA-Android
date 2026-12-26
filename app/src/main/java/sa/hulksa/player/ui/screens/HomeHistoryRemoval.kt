@@ -9,6 +9,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.input.key.KeyEventType
 import kotlinx.coroutines.flow.first
+import sa.hulksa.player.ui.components.V6_FOCUS_INNER_KEYLINE
+import sa.hulksa.player.ui.components.v6FocusEdgeWidthDp
 
 /**
  * The one stable-key rule for a removed Home item/row. The next surviving logical key wins;
@@ -338,6 +340,62 @@ internal fun homeMinimalBringIntoViewDistance(
  */
 internal fun homeRowContentPaddingDp(horizontalGutterDp: Float): Float =
     horizontalGutterDp.coerceAtLeast(0f) + 5f
+
+/** Minimum breathing room added outside the measured TV focus edge/keyline for lower Home rows. */
+internal const val HOME_TV_ROW_REVEAL_MIN_BREATHING_DP = 6f
+
+/**
+ * Measured safe vertical clearance for a focused TV Home row. It is derived from the actual
+ * inset pale focus edge plus dark keyline (drawn inside the card bounds) and a bounded, design-unit
+ * scaled breathing gap; never a device-specific magic offset.
+ */
+internal fun homeTvRowRevealMarginDp(unitDp: Float, density: Float): Float {
+    val focusBandDp = v6FocusEdgeWidthDp(
+        unitDp = unitDp.coerceAtLeast(1f),
+        density = density.coerceAtLeast(0.1f),
+        isTelevision = true,
+    ).value + V6_FOCUS_INNER_KEYLINE.value
+    val breathingDp = (unitDp.coerceAtLeast(1f) * 0.45f)
+        .coerceIn(HOME_TV_ROW_REVEAL_MIN_BREATHING_DP, 12f)
+    return focusBandDp + breathingDp
+}
+
+/**
+ * Exact minimal vertical correction for one measured TV Home row item that includes both its
+ * heading and complete focused card bounds. Returns zero whenever the complete row already sits
+ * inside the safe viewport band, so already-safe content remains stationary. When the row is
+ * taller than the safe band the heading/top edge wins so the focused row's own heading stays
+ * visible instead of scrolling it away.
+ */
+internal fun homeTvRowRevealCorrection(
+    rowTop: Int,
+    rowBottom: Int,
+    viewportStart: Int,
+    viewportEnd: Int,
+    marginPx: Int,
+): Int {
+    if (rowBottom <= rowTop || viewportEnd <= viewportStart) return 0
+    val window = viewportEnd - viewportStart
+    val safeMargin = marginPx.coerceAtLeast(0).coerceAtMost(window / 2)
+    val revealStart = viewportStart + safeMargin
+    val revealEnd = viewportEnd - safeMargin
+    return when {
+        rowTop < revealStart -> rowTop - revealStart
+        rowBottom > revealEnd -> rowBottom - revealEnd
+        else -> 0
+    }
+}
+
+/** End-of-list padding that keeps the final TV row heading/card fully inside the safe viewport. */
+internal fun homeTvEndOfListClearanceDp(
+    unitDp: Float,
+    safeBottomInsetDp: Float,
+    revealMarginDp: Float,
+): Float = maxOf(
+    unitDp.coerceAtLeast(0f) * 3f,
+    safeBottomInsetDp.coerceAtLeast(0f),
+    revealMarginDp.coerceAtLeast(0f) + HOME_TV_ROW_REVEAL_MIN_BREATHING_DP,
+)
 
 /** Home vertical-feed scope: never pivot-scroll an already-visible hero/action child. */
 internal object HomeFeedBringIntoViewSpec : BringIntoViewSpec {

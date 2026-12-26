@@ -82,7 +82,8 @@ class V6HorizonR04dContractTest(unittest.TestCase):
         self.assertIn("onSwitchProfile", header)
         self.assertIn("onOpenNotifications", header)
         self.assertIn("onRefresh", header)
-        self.assertIn("if (downloadsEnabled)", header)
+        self.assertIn("v6ShellUtilityOrder(", header)
+        self.assertIn("downloadsEnabled = downloadsEnabled", header)
 
     def test_contract_records_r04d_corrections_and_evidence(self) -> None:
         contract = " ".join(self.read(CONTRACT).split())

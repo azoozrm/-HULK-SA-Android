@@ -2315,6 +2315,89 @@ r04h implementation, causal per-frame evidence, four-device visual coverage and 
 are recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04h/`; owner visual acceptance
 remains PENDING.
 
+r04i owner physical-review corrections (recorded 2026-12-26; LOCAL_ROUND owner stage 4, PR #393
+MERGE HOLD, all accepted r04g/r04h behavior preserved; final Batch 1 acceptance remains PENDING).
+These clauses supersede only conflicting provisions:
+
+1. Lower TV Home vertical focus reveal: on every settled UP/DOWN D-pad focus transition in a lower
+   Home row, the focused row's own heading, heading gap and complete painted card/focus bounds stay
+   fully visible between the fixed header and the safe bottom viewport with measured above/below
+   clearance, and the last row retains sufficient end-of-list clearance. The reveal distance is
+   computed from the measured row item (heading + gap + complete row/card bounds), the real
+   `LazyListState` viewport bounds, the measured inset pale focus edge plus dark keyline and a
+   bounded design-unit breathing gap (`homeTvRowRevealMarginDp`, `homeTvRowRevealCorrection`,
+   `homeTvEndOfListClearanceDp`). Already-safe content receives zero correction; shorter cards,
+   forced row centering, global margins, arbitrary delays and scroll/focus loops are not used.
+   The existing hero/header upper-region same-region ownership, 0/0 return restoration, hero
+   horizontal 0.0px vertical drift, full-width rows, `HomeRowBringIntoViewSpec`, section manager
+   geometry/behavior and row focus memory/return ownership remain intact.
+2. Header utility physical order: from primary tabs (right) toward far physical left the Home
+   utilities are exactly: Search `بحث`, Favorites `المفضلة`, Downloads `التنزيلات` (source-gated
+   by `downloadsEnabled`), Notifications `تنبيهات` (numeric badge intact), Refresh
+   `تحديث المحتويات`, Customize Home `تخصيص الرئيسية`, Settings `الاعدادات`, Account `حساب`.
+   Refresh and Customize remain Home-only; non-Home screens retain exactly the six utilities with
+   Account at far physical left. Portrait phone keeps Search, Notifications and More; narrow/short
+   windows keep Search and More; relative utility order inside overflow sheets matches the same
+   physical order. Focus alone never activates an action; disabled downloads is omitted; callbacks
+   and focus restoration after closing customization or overflow remain preserved.
+3. Compact Continue Watching reflow: compact phone/foldable-cover `BoxedHistoryCard` and shared
+   `RecentTimeRow` reflow instead of clipping: complete elapsed and total LTR values
+   (`21:30 /` + `2:08:00` line split when required, never `21:30 / 2`), physical-left clock,
+   complete season/episode identity (`الموسم 2 • الحلقة 5` wrapping instead of losing the episode
+   number) and progress remain visible without reducing typography or inventing data. Single-line
+   widths retain the accepted composition. Original card chrome, long-press removal, resume
+   behavior, absent visible × and unrelated episode callers are unchanged.
+4. Home hero and button polish: group artwork prefers a suitable available landscape source over a
+   portrait fallback; landscape uses balanced centered Crop alignment and portrait-only fallback is
+   shown complete with Fit on the physical left over the dark underlay (superseding earlier
+   "never a contained poster" wording only for this portrait-only fallback) so artwork is not
+   distorted or unnecessarily face-cropped; missing artwork keeps the brand fallback. The hero
+   frame uses the subtle V6 rule border and a smoother multi-stop text-side and vertical gradient;
+   the editorial eyebrow gap closes to 2dp while retaining the fixed two-line title slot, facts and
+   action anchors. `عرض الحلقات` and `شاهد الان` share one pill corner treatment, the gold primary
+   action uses darkened `#0A0803` content for stronger contrast, inactive info/favorite circular
+   outlines soften to 12% white, and the gold remote focus edge remains distinct. Full-width hero,
+   independent Continue Watching below, `مختارات NEO 4K` selection label, metadata, quality badge,
+   pagination dots, original IBM Plex Sans Arabic typography and sizes remain.
+5. Catalog card parity: the accepted original Home movie/series `MoviesCatalogBoxedCard` and
+   `SeriesCatalogBoxedCard` sizing and expressions are reused by both catalog grids. Movie/Series
+   TV column counts are derived from the accepted `homeBoxedCardWidth` and the measured available
+   grid width after the category pane, padding, gaps and focus safety through
+   `v6TvCatalogColumnCountForPreferredCardWidth`; 1280×720 resolves four columns (~220dp cells vs
+   ~199dp Home) instead of six small ~141dp cells, with adaptive counts at other windows, no
+   forced six columns and no Home card shrink. Original aspect ratios, typography, artwork,
+   favorite state, complete metadata, phone/tablet/fold rules (including compact 320dp at 200%
+   single-column), incomplete final rows, grid edges, category transitions and exact focus return
+   remain.
+6. Movies/Series categories: category icons are kept only for `كل الأفلام`/`كل المسلسلات`,
+   `المفضلة` and `المشاهدة مؤخرًا`; rotating provider icons and their reserved spacing are removed
+   from selectors and drawers. Full category names stay physically right, counts physically left,
+   and persistent selection remains distinct from focus. Results-header and `الفئات` pane-header
+   rows share the measured `v6CatalogHeaderMinHeightDp` alignment; the vertical divider softens to
+   `V6_CATALOG_DIVIDER_ALPHA` (50%). Search, refresh, management controls, ordering, hiding,
+   account/profile state and Live categories remain.
+7. Content presentation: `v6DisplayTitle` also strips verified leading provider codes `IN:`,
+   `AR-DE:`, `AR-SUBS:`, `4K-FR-HDR:`, `WIT:` and `AR-PTV:` while retaining all prior codes,
+   natural internal colons, mixed Arabic/Latin titles, years, edition distinctions, unknown
+   prefixes and empty-cleaning fallback. Ratings are validation-formatted in documented Xtream
+   units (0–10; `rating_5based` 0–5 subset) with out-of-unit values such as `608.0` omitted rather
+   than rescaled or replaced. Duration text parsing respects explicit hour/minute/second unit
+   markers (`60 mins`/`120 mins`/`1h 54m`/`90 sec`) instead of stripping markers and misreading as
+   seconds; bare `runtime` remains minutes, bare `duration` remains seconds, and legitimate short
+   content is preserved without fabricated values. Home channel rows (`قنواتك المفضلة`,
+   `قنوات مقترحة لك`) display-only strip confirmed leading `AR:`/`SS:` prefixes while preserving
+   channel numbers and `4K`/`HD`/`RAW`/`25FPS`/`EVENT ONLY` cues, render logos contained (Fit,
+   never stretched/cropped) on the consistent charcoal `v6.end` surface with missing-artwork
+   fallback, and never mutate stored names, IDs, provider data, search, sorting or playback.
+8. Verification and evidence: local build/unit/lint/Python/static checks, focused interaction
+   regressions and real local production-Compose snapshots/comparisons across TV 960×540,
+   1280×720, 1920×1080; phone 320/390 portrait and short landscape; tablet portrait/landscape;
+   fold cover (344), open, Book and Tabletop; 100/125/150/200% applicable scales; explicit 344 and
+   390 compact-duration 150% cases; long mixed titles, five-digit category counts, missing artwork,
+   normal/focused/selected states, header ordering and real sequential D-pad transitions are
+   recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04i/`. Owner acceptance remains
+   PENDING.
+
 ### 21.7 Preservation, assets and licensing
 
 Preserve protected product fields and behavior: application ID/namespace `sa.hulksa.player`, version
@@ -2449,6 +2532,19 @@ measured header/safe margins and adaptive width/height, and unify the eight head
 dedicated clean outlined Horizon Gold icon variants with softened inactive borders. Evidence is
 recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04h/`; Owner acceptance remains
 PENDING.
+
+r04i owner correction (recorded 2026-12-26): the four original content-card families, original
+application typography, text sizes/weights/metrics and original card dimensions/aspect ratios
+remain protected. For the Continue Watching original-card exception only, compact-width
+`BoxedHistoryCard`/`RecentTimeRow` text uses adaptive reflow (full elapsed/total LTR values with
+physical-left clock, complete wrapped season/episode identity and progress) without typography
+reduction, preserving original card chrome, callbacks, long-press removal, resume behavior and
+absent visible ×. The r04i §21.6 hero/action refinements, catalog Home-parity sizing/adaptive
+columns, category icon/alignment/divider corrections and content-presentation allowlist/rating/
+duration/channel-display rules are owner-authorized bounded corrections; all accepted r04g/r04h
+behavior, original card expressions, original fonts and every protected product field remain.
+Evidence is recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04i/`; Owner acceptance
+remains PENDING.
 
 Status: design direction owner-approved; repository V6 r04h owner physical-review correction candidate
 (original content cards and original application typography restored as §21.8 permanent

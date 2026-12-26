@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import sa.hulksa.player.R
+import java.util.Locale
 
 @Immutable
 data class HulkColors(
@@ -214,9 +215,9 @@ fun v6BidiIsolate(text: String): String {
  */
 private const val V6_LEADING_PROVIDER_TAG_PATTERN =
     "^[ \\t]*(?:" +
-        "AR-TR-S|4K-AR|4K-EN|4K-FR|4K-TR|4K-ES|" +
-        "AR-KH|AR-DUB|AR-EG|IN-PI|8K-AR|8K-EN|" +
-        "FHD|UHD|8K|AR|EN|FR|TR|HD|4K|SH" +
+        "AR-TR-S|AR-DUB|AR-SUBS|AR-PTV|AR-EG|AR-DE|AR-KH|" +
+        "4K-FR-HDR|4K-AR|4K-EN|4K-FR|4K-TR|4K-ES|IN-PI|" +
+        "8K-AR|8K-EN|FHD|UHD|8K|AR|EN|FR|TR|HD|4K|SH|WIT|IN" +
         ")[ \\t]*:[ \\t]*"
 private val V6_LEADING_PROVIDER_TAG = Regex(V6_LEADING_PROVIDER_TAG_PATTERN)
 
@@ -229,6 +230,41 @@ fun v6DisplayTitle(raw: String): String {
         current = next
     }
     return current.ifEmpty { raw }
+}
+
+private val V6_LEADING_CHANNEL_PREFIX = Regex("^[ \\t]*(?:AR|SS)[ \\t]*:[ \\t]*")
+
+/**
+ * Display-only cleaner for Home channel-row names. Confirmed leading `AR:` and `SS:` provider
+ * prefixes are removed; channel numbers, quality/source cues (`4K`, `HD`, `RAW`, `25FPS`,
+ * `EVENT ONLY`) and every other character remain untouched. If cleaning leaves nothing, the
+ * original canonical name is displayed. Stored names, IDs, search, sorting and playback are
+ * never mutated.
+ */
+fun v6DisplayChannelName(raw: String): String {
+    var current = raw
+    while (true) {
+        val match = V6_LEADING_CHANNEL_PREFIX.find(current) ?: break
+        val next = current.substring(match.range.last + 1)
+        if (next.isBlank()) return raw
+        current = next
+    }
+    return current.ifEmpty { raw }
+}
+
+/**
+ * Display formatter for provider ratings in their documented source units. Xtream `rating` is a
+ * 0–10 scale and `rating_5based` is a 0–5 subset; values outside those units (for example a
+ * three-digit `608`) are not valid display ratings and are omitted instead of being rescaled or
+ * replaced with an invented value. Positive valid values keep the accepted one-decimal format.
+ */
+internal fun v6DisplayRating(raw: String?): String? {
+    val value = raw
+        ?.trim()
+        ?.toDoubleOrNull()
+        ?.takeIf { it.isFinite() && it > 0.0 && it <= 10.0 }
+        ?: return null
+    return String.format(Locale.US, "%.1f", value)
 }
 
 /** Aref Ruqaa is restricted to short pure-Arabic display titles; everything else uses sans. */

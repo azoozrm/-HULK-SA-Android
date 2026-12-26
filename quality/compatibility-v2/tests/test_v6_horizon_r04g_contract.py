@@ -129,7 +129,8 @@ class V6HorizonR04gContractTest(unittest.TestCase):
         self.assertNotIn('text = "تخصيص الرئيسية"', shell)
         self.assertNotIn('FocusButton("تحديث المحتويات"', shell)
         header = shell[shell.index("internal fun HorizonV6ShellHeader("):]
-        self.assertIn("if (selected == MainDestination.HOME)", header)
+        self.assertIn("isHome = selected == MainDestination.HOME", header)
+        self.assertIn("v6ShellUtilityOrder(", header)
         self.assertIn("onManageHomeSections: (() -> Unit)? = null", header)
         self.assertIn("homeManageSectionsRequester: FocusRequester? = null", header)
         self.assertIn("R.drawable.v6_header_ic_arrange", header)

@@ -583,10 +583,8 @@ internal fun detailsProDurationLabel(durationMs: Long?): String? {
     }
 }
 
-internal fun detailsProRatingLabel(raw: String?): String? {
-    val value = raw?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
-    return String.format(Locale.US, "%.1f", value)
-}
+internal fun detailsProRatingLabel(raw: String?): String? =
+    sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
 @Composable
 fun SeriesDetailsProScreen(
@@ -1744,10 +1742,8 @@ private fun detailsProHasInformation(details: ContentDetails?): Boolean =
         !details?.director.isNullOrBlank() ||
         !details?.cast.isNullOrBlank()
 
-private fun detailsProRating(raw: String?): String? {
-    val value = raw?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
-    return String.format(Locale.US, "%.1f", value)
-}
+private fun detailsProRating(raw: String?): String? =
+    sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
 private fun detailsProMovieDuration(durationMs: Long?): String? {
     val minutes = durationMs?.takeIf { it > 0L }?.div(60_000L) ?: return null

@@ -1034,10 +1034,8 @@ private fun HistoryEntry.seriesWatchProgress(): Float? {
 private fun HistoryEntry.seriesCompleted(): Boolean =
     durationMs > 0L && positionMs.toDouble() / durationMs.toDouble() >= .95
 
-private fun compactSeriesRatingV2(raw: String?): String? {
-    val value = raw?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
-    return String.format(Locale.US, "%.1f", value)
-}
+private fun compactSeriesRatingV2(raw: String?): String? =
+    sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
 private fun seriesSeasonText(count: Int): String = "${latinSeriesInt(count)} موسم"
 

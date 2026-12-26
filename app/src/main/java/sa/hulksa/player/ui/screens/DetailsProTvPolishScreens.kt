@@ -2051,10 +2051,8 @@ private fun HistoryEntry.detailsTvWatchProgress(): Float? {
 private fun HistoryEntry.detailsTvCompleted(): Boolean =
     durationMs > 0L && positionMs.toDouble() / durationMs.toDouble() >= .95
 
-internal fun detailsTvRating(raw: String?): String? {
-    val value = raw?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
-    return String.format(Locale.US, "%.1f", value)
-}
+internal fun detailsTvRating(raw: String?): String? =
+    sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
 private fun detailsTvParseDurationMs(raw: String?): Long? {
     val clean = raw?.trim()?.takeIf(String::isNotBlank) ?: return null

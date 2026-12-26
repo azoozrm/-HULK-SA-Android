@@ -516,6 +516,11 @@ internal fun TvCatalogGrid(
         val v6ColumnCount = if (!v6Catalog) 0 else if (v6PaneConstrained) {
             paneColumnCount
         } else {
+            val homeCardWidthDp = homeBoxedCardWidth(
+                isTv = true,
+                screenWidthDp = adaptiveUi.screenWidthDp,
+                screenHeightDp = adaptiveUi.screenHeightDp,
+            ).value
             v6ContentGridColumns(
                 viewportWidthDp = v6Metrics.usableWidthDp,
                 viewportHeightDp = v6Metrics.usableHeightDp,
@@ -527,6 +532,7 @@ internal fun TvCatalogGrid(
                 horizontalPaddingDp = 0f,
                 horizontalSpacingDp = v6HorizontalSpacing.value,
                 minCellWidthDp = 100f,
+                preferredCardWidthDp = homeCardWidthDp,
             )
         }
         val columnCount = when {

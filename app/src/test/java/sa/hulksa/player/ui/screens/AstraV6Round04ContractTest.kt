@@ -74,7 +74,19 @@ class AstraV6Round04ContractTest {
         assertEquals("Mission: Impossible", v6DisplayTitle("AR-KH: Mission: Impossible"))
         assertEquals("Dune: Part Two 4K", v6DisplayTitle("HD: Dune: Part Two 4K"))
 
-        // r04g negative matrix: natural titles, unknown prefixes, case changes and punctuation stay.
+        // r04i provider allowlist additions, natural colons and mixed-title preservation.
+        assertEquals("The Story", v6DisplayTitle("IN: The Story"))
+        assertEquals("A Different World (2026) (US)", v6DisplayTitle("AR-DE: A Different World (2026) (US)"))
+        assertEquals("The Farm (2023)", v6DisplayTitle("AR-SUBS: The Farm (2023)"))
+        assertEquals("Le Film", v6DisplayTitle("4K-FR-HDR: Le Film"))
+        assertEquals("Dogs 7", v6DisplayTitle("WIT: Dogs 7"))
+        assertEquals("Dogs 7", v6DisplayTitle("AR-PTV: Dogs 7"))
+        assertEquals("Dogs 7", v6DisplayTitle("IN: WIT: Dogs 7"))
+        assertEquals("Mission: Impossible — 7", v6DisplayTitle("AR-PTV: Mission: Impossible — 7"))
+        assertEquals("AR-DE: ", v6DisplayTitle("AR-DE: "))
+        assertEquals("WIT:   ", v6DisplayTitle("WIT:   "))
+
+        // r04g/r04i negative matrix: natural titles, unknown prefixes, case changes and punctuation stay.
         for (unchanged in listOf(
             "نبض: الجزء الأول",
             "مسلسل: الجزء الثاني",
@@ -84,8 +96,9 @@ class AstraV6Round04ContractTest {
             "Flat: 4K",
             "Dune: Part Two",
             "SHOW: The Story",
-            "IN: The Story",
+            "INX: The Story",
             "ARAB: The Story",
+            "WIX: Dogs 7",
             "ar-kh: آخر ضوء",
             "4K-AR آخر ضوء",
         )) {

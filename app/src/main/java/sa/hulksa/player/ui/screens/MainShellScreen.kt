@@ -796,6 +796,11 @@ private data class TvContentFocusHandoffRequest(
     val requestId: Long,
 )
 
+private data class HomeTvRowRevealRequest(
+    val id: Long,
+    val rowKey: String,
+)
+
 internal data class HomeContentSnapshot(
     val movies: List<ContentItem>,
     val series: List<ContentItem>,
@@ -2391,9 +2396,21 @@ private fun CinemaHomeScreen(
     // Lower-content focus immediately revokes ownership so a later effect cannot pull the feed.
     var homeFeedUpperFocusOwned by remember { mutableStateOf(false) }
     var homeFeedUpperFocusRevision by remember { mutableLongStateOf(0L) }
+    // Lower-row TV focus reveal ownership. One real focus event in a lower Home row records the
+    // authoritative row key; the measured reveal below reveals that row's own heading, heading
+    // gap and complete card bounds with the measured focus/safe clearance.
+    var homeTvRowRevealSerial by remember { mutableLongStateOf(0L) }
+    var homeTvRowRevealRequest by remember { mutableStateOf<HomeTvRowRevealRequest?>(null) }
+    val requestHomeTvRowReveal: (String) -> Unit = { rowKey ->
+        if (isTv) {
+            homeTvRowRevealSerial += 1L
+            homeTvRowRevealRequest = HomeTvRowRevealRequest(homeTvRowRevealSerial, rowKey)
+        }
+    }
     // Region-entry ownership: only the transition into the upper region requests one top
     // restoration. Child-to-child hero/header focus moves never re-arm or repeat the reset.
     val markHomeFeedUpperFocused: () -> Unit = {
+        homeTvRowRevealRequest = null
         if (!homeFeedUpperFocusOwned) {
             homeFeedUpperFocusOwned = true
             homeFeedUpperFocusRevision += 1L
@@ -2736,8 +2753,45 @@ private fun CinemaHomeScreen(
     }
     val homeHorizontalPadDp = astraAppliedInset(homeDesignPadDp, homeSafeHorizontalDp)
     val homeTopPadDp = homeV6Metrics.unitDp * 0.4f
-    val homeBottomPadDp = astraAppliedInset(homeV6Metrics.unitDp * 3f, homeSafeVerticalDp)
     val homeHorizontalGutterDp = homeHorizontalPadDp.dp
+    val homeTvRowRevealMarginDpValue = if (isTv) {
+        homeTvRowRevealMarginDp(homeV6Metrics.unitDp, homeDensity.density)
+    } else {
+        0f
+    }
+    val homeTvRowRevealMarginPx = with(homeDensity) {
+        homeTvRowRevealMarginDpValue.dp.roundToPx()
+    }
+    val homeBottomPadDp = if (isTv) {
+        homeTvEndOfListClearanceDp(
+            unitDp = homeV6Metrics.unitDp,
+            safeBottomInsetDp = homeSafeVerticalDp,
+            revealMarginDp = homeTvRowRevealMarginDpValue,
+        )
+    } else {
+        astraAppliedInset(homeV6Metrics.unitDp * 3f, homeSafeVerticalDp)
+    }
+    LaunchedEffect(homeTvRowRevealRequest, isTv, listState) {
+        val request = homeTvRowRevealRequest ?: return@LaunchedEffect
+        if (!isTv) return@LaunchedEffect
+        // The focused card is already attached; wait one real layout frame so the framework's
+        // own card-rect reveal and the row measurement settle before applying the row correction.
+        withFrameNanos { }
+        if (homeTvRowRevealRequest?.id != request.id) return@LaunchedEffect
+        val layoutInfo = listState.layoutInfo
+        val rowItem = layoutInfo.visibleItemsInfo.firstOrNull { it.key == request.rowKey }
+            ?: return@LaunchedEffect
+        val correction = homeTvRowRevealCorrection(
+            rowTop = rowItem.offset,
+            rowBottom = rowItem.offset + rowItem.size,
+            viewportStart = layoutInfo.viewportStartOffset,
+            viewportEnd = layoutInfo.viewportEndOffset,
+            marginPx = homeTvRowRevealMarginPx,
+        )
+        if (correction != 0 && homeTvRowRevealRequest?.id == request.id) {
+            listState.scrollBy(correction.toFloat())
+        }
+    }
     val homeFeed: @Composable (Boolean, Modifier) -> Unit = { hideHero, feedModifier ->
     CompositionLocalProvider(LocalBringIntoViewSpec provides HomeFeedBringIntoViewSpec) {
     LazyColumn(
@@ -2868,6 +2922,7 @@ private fun CinemaHomeScreen(
                             removalController = removalController,
                             onRemoteRemovalStarted = { homeRemovalInputGuard?.begin() },
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                         "favorite-live" -> HomeBoxedSection(
                             row.label, row.key, index, favoriteLive, isTv, navigationMemory,
@@ -2875,6 +2930,7 @@ private fun CinemaHomeScreen(
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                         "favorite-vod" -> HomeBoxedSection(
                             row.label, row.key, index, savedFavoriteItems, isTv, navigationMemory,
@@ -2882,6 +2938,7 @@ private fun CinemaHomeScreen(
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                         "new-episodes" -> HomeBoxedSection(
                             row.label, row.key, index, newEpisodeSeries, isTv, navigationMemory,
@@ -2899,11 +2956,15 @@ private fun CinemaHomeScreen(
                                 }
                             },
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                         "downloads" -> ActiveDownloadsSection(
                             activeDownloads, isTv, onOpenDownloads,
                             rowFocusRequester(row.key), rowFocusTarget(row.key),
-                            onContentFocused = { homeRestoreOwner.onContentFocused(null) },
+                            onContentFocused = {
+                                homeRestoreOwner.onContentFocused(null)
+                                requestHomeTvRowReveal(row.key)
+                            },
                             horizontalGutterDp = homeHorizontalGutterDp,
                         )
                         "because-watched" -> HomeBoxedSection(
@@ -2912,6 +2973,7 @@ private fun CinemaHomeScreen(
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                         "recommended" -> HomeBoxedSection(
                             row.label, row.key, index, suggested, isTv, navigationMemory,
@@ -2919,6 +2981,7 @@ private fun CinemaHomeScreen(
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                         "recent-movies" -> HomeBoxedSection(
                             row.label, row.key, index, homeMovies, isTv, navigationMemory,
@@ -2926,6 +2989,7 @@ private fun CinemaHomeScreen(
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                         "recent-series" -> HomeBoxedSection(
                             row.label, row.key, index, homeSeries, isTv, navigationMemory,
@@ -2933,6 +2997,7 @@ private fun CinemaHomeScreen(
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                         "top-movies" -> HomeBoxedSection(
                             row.label, row.key, index, popularMovies, isTv, navigationMemory,
@@ -2940,6 +3005,7 @@ private fun CinemaHomeScreen(
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                         "top-series" -> HomeBoxedSection(
                             row.label, row.key, index, popularSeries, isTv, navigationMemory,
@@ -2947,6 +3013,7 @@ private fun CinemaHomeScreen(
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                         "popular-live" -> HomeBoxedSection(
                             row.label, row.key, index, suggestedLive, isTv, navigationMemory,
@@ -2954,6 +3021,7 @@ private fun CinemaHomeScreen(
                             homeModelSettled, railFocusRevision, homeReturnRailBaseline,
                             homeRestoreOwner, rowFocusRequester(row.key), rowFocusTarget(row.key),
                             horizontalGutterDp = homeHorizontalGutterDp,
+                            onRowFocused = { requestHomeTvRowReveal(row.key) },
                         )
                     }
                 }
@@ -3428,10 +3496,11 @@ private fun ActiveDownloadsSection(
     DisposableEffect(rowFocusTarget) {
         onDispose { rowFocusTarget?.detach() }
     }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().testTag("home-row-item-downloads")) {
         Box(
             Modifier
                 .fillMaxWidth()
+                .testTag("home-heading-downloads")
                 .padding(horizontal = horizontalGutterDp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3991,7 +4060,7 @@ private fun CinemaHero(
                 .testTag("home-hero")
                 .clip(heroShape)
                 .background(v6.underlay)
-                .border(1.dp, Color.White.copy(alpha = .08f), heroShape)
+                .border(1.dp, v6.rule, heroShape)
                 .onPlaced {
                     if (!heroPlacementLogged[0]) {
                         heroPlacementLogged[0] = true
@@ -4014,21 +4083,23 @@ private fun CinemaHero(
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.horizontalGradient(
-                            0.00f to Color(0xFF090909).copy(alpha = .08f),
-                            0.34f to Color(0xFF090909).copy(alpha = .18f),
-                            0.46f to Color(0xFF090909).copy(alpha = .58f),
-                            0.56f to Color(0xFF0B0B0B).copy(alpha = .92f),
-                            0.70f to Color(0xFF0B0B0B).copy(alpha = 1f),
-                            1.00f to Color(0xFF0B0B0B).copy(alpha = 1f),
+                            0.00f to Color.Transparent,
+                            0.28f to Color(0xFF090909).copy(alpha = .05f),
+                            0.42f to Color(0xFF090909).copy(alpha = .18f),
+                            0.52f to Color(0xFF0B0B0B).copy(alpha = .40f),
+                            0.62f to Color(0xFF0B0B0B).copy(alpha = .66f),
+                            0.74f to Color(0xFF0B0B0B).copy(alpha = .86f),
+                            0.88f to Color(0xFF0B0B0B).copy(alpha = .95f),
+                            1.00f to Color(0xFF0B0B0B).copy(alpha = .98f),
                         ),
                     ),
                 )
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
-                            0f to Color(0xFF090909).copy(alpha = .22f),
-                            .55f to Color.Transparent,
-                            1f to Color(0xFF090909).copy(alpha = .72f),
+                            0f to Color(0xFF090909).copy(alpha = .12f),
+                            .48f to Color.Transparent,
+                            1f to Color(0xFF090909).copy(alpha = .58f),
                         ),
                     ),
                 )
@@ -4036,10 +4107,10 @@ private fun CinemaHero(
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
-                            0f to Color(0xFF090909).copy(alpha = .16f),
-                            .36f to Color.Transparent,
-                            .68f to Color(0xFF090909).copy(alpha = .72f),
-                            .86f to Color(0xFF090909).copy(alpha = .95f),
+                            0f to Color(0xFF090909).copy(alpha = .12f),
+                            .34f to Color.Transparent,
+                            .64f to Color(0xFF090909).copy(alpha = .66f),
+                            .84f to Color(0xFF090909).copy(alpha = .93f),
                             1f to Color(0xFF090909).copy(alpha = .98f),
                         ),
                     ),
@@ -4508,6 +4579,16 @@ private fun HeroCopy(
 internal val heroArtworkPhysicalLeftAlignment: Alignment = AbsoluteAlignment.CenterLeft
 
 /**
+ * Real hero artwork framing policy: landscape sources fill the frame with a balanced centered
+ * subject alignment; a retained portrait/near-square fallback is shown complete with Fit so group
+ * artwork faces are not cropped or stretched. Missing artwork keeps the brand fallback.
+ */
+internal fun heroArtworkContentScale(isLandscape: Boolean): ContentScale =
+    if (isLandscape) ContentScale.Crop else ContentScale.Fit
+
+internal val heroArtworkSubjectAlignment: Alignment = Alignment.Center
+
+/**
  * Real artwork orientation rule: only a genuinely wide decoded source may fill the wide hero.
  * Provider backdrop fields or poster URLs alone never establish orientation.
  */
@@ -4676,27 +4757,34 @@ private fun BoxScope.HeroArtwork(
         return
     }
 
+    val selectedIsLandscape = selection.landscapeIndex != null
+    val artworkScale = heroArtworkContentScale(selectedIsLandscape)
     if (heroArtworkLayoutMode(phonePortrait) == HeroArtworkLayoutMode.PHONE_WINDOW) {
         // One uniform phone artwork window for every successful source: full Home-content width,
-        // 16:9 height derived from the window width, aspect-preserving centered Crop. Differing
-        // source ratios crop inside this window; the window bounds never change.
+        // 16:9 height derived from the window width, aspect-preserving centered framing. Landscape
+        // artwork fills/crops cleanly; a portrait fallback stays complete and undistorted.
         Image(
             painter = painter,
             contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.Center,
+            contentScale = artworkScale,
+            alignment = heroArtworkSubjectAlignment,
             modifier = heroPhoneArtworkWindow(phoneWindowHeightDp, phoneWindowTopOffsetDp),
         )
         return
     }
 
-    // TV/wide background: landscape and retained portrait fallback share the exact same bounds,
-    // an aspect-preserving Crop and the physical-left visual emphasis. Never a contained poster.
+    // TV/wide background: a suitable landscape source fills the frame with centered subject
+    // alignment (no side-biased crop); a portrait-only fallback is shown complete on the physical
+    // left with no face cropping or image distortion.
     Image(
         painter = painter,
         contentDescription = contentDescription,
-        contentScale = ContentScale.Crop,
-        alignment = heroArtworkPhysicalLeftAlignment,
+        contentScale = artworkScale,
+        alignment = if (selectedIsLandscape) {
+            heroArtworkSubjectAlignment
+        } else {
+            heroArtworkPhysicalLeftAlignment
+        },
         modifier = Modifier.fillMaxSize(),
     )
 }
@@ -4866,7 +4954,7 @@ private fun HomeHeroCircularAction(
             .size(diameter)
             .clip(CircleShape)
             .background(Color(0xCA171717))
-            .border(1.dp, Color(0x36FFFFFF), CircleShape)
+            .border(1.dp, Color.White.copy(alpha = .12f), CircleShape)
             .v6FocusEdge(
                 shape = CircleShape,
                 visible = showFocused,
@@ -4890,6 +4978,8 @@ private fun HomeHeroCircularAction(
     }
 }
 
+internal val HOME_HERO_ACTION_SHAPE = RoundedCornerShape(50)
+
 @Composable
 private fun HomeHeroPrimaryAction(
     caption: String,
@@ -4907,6 +4997,8 @@ private fun HomeHeroPrimaryAction(
         trailingIcon = Icons.Rounded.PlayArrow,
         textMaxLines = 1,
         onFocused = onFocused,
+        contentColor = Color(0xFF0A0803),
+        shape = HOME_HERO_ACTION_SHAPE,
         v6Style = true,
     )
 }
@@ -5137,6 +5229,7 @@ private fun HomeBoxedSection(
     itemMetadata: (@Composable (ContentItem) -> Unit)? = null,
     itemBadge: ((ContentItem) -> BoxedCardArtworkBadge?)? = null,
     horizontalGutterDp: Dp = 0.dp,
+    onRowFocused: (() -> Unit)? = null,
 ) {
     val colors = LocalHulkColors.current
     val adaptiveUi = LocalAdaptiveUi.current
@@ -5245,10 +5338,11 @@ private fun HomeBoxedSection(
             homeRestoreOwner.onRestored()
         }
     }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().testTag("home-row-item-$rowKey")) {
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .testTag("home-heading-$rowKey")
                     .padding(horizontal = horizontalGutterDp),
             ) {
                 HomeRailHeader(
@@ -5280,12 +5374,13 @@ private fun HomeBoxedSection(
                     } else {
                         Modifier.restoreFocus(restore, targetRequester)
                     }
-                    val saveFocus = {
+                    val saveFocus: () -> Unit = {
                         firstCardFocused = index == 0
                         navigationMemory.save(MainDestination.HOME, itemKey, index, rowKey, rowIndex)
                         homeRestoreOwner.onContentFocused(
                             navigationMemory.position(MainDestination.HOME),
                         )
+                        onRowFocused?.invoke()
                     }
                     when (item.type) {
                         ContentType.MOVIE -> MoviesCatalogBoxedCard(
@@ -5321,6 +5416,7 @@ private fun HomeBoxedSection(
                             modifier = itemModifier.width(liveCardWidth),
                             onLongClick = { onToggleFavorite(item) },
                             onFocused = saveFocus,
+                            channelRowPresentation = true,
                         )
                     }
                 }
@@ -5355,6 +5451,7 @@ private fun HomeContinueWatchingSection(
     removalController: HomeHistoryRemovalController,
     onRemoteRemovalStarted: () -> Unit,
     horizontalGutterDp: Dp = 0.dp,
+    onRowFocused: (() -> Unit)? = null,
 ) {
     val adaptiveUi = LocalAdaptiveUi.current
     val density = LocalDensity.current
@@ -5464,10 +5561,11 @@ private fun HomeContinueWatchingSection(
         navigationMemory.save(MainDestination.HOME, targetKey, targetIndex, rowKey, rowIndex)
         removalController.finish()
     }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().testTag("home-row-item-$rowKey")) {
         Box(
             Modifier
                 .fillMaxWidth()
+                .testTag("home-heading-$rowKey")
                 .padding(horizontal = horizontalGutterDp),
         ) {
             HomeRailHeader(
@@ -5506,6 +5604,8 @@ private fun HomeContinueWatchingSection(
                         homeRestoreOwner.onContentFocused(
                             navigationMemory.position(MainDestination.HOME),
                         )
+                        onRowFocused?.invoke()
+                        Unit
                     },
                     onRemoveRequested = { _, remote ->
                         if (removalController.pendingKey == null) {
@@ -6262,7 +6362,7 @@ internal fun PosterCatalogScreen(
                                 Modifier
                                     .width(1.dp)
                                     .fillMaxHeight()
-                                    .background(v6.rule),
+                                    .background(v6.rule.copy(alpha = V6_CATALOG_DIVIDER_ALPHA)),
                             )
                             Column(
                                 Modifier
@@ -6344,16 +6444,11 @@ private fun V6PaneContextSurface(title: String, isTv: Boolean) {
     }
 }
 
-private val V6_CATEGORY_ICON_RES = listOf(
-    R.drawable.v6_ic_local,
-    R.drawable.v6_ic_globe,
-    R.drawable.v6_ic_film,
-    R.drawable.v6_ic_mask,
-    R.drawable.v6_ic_spark,
-    R.drawable.v6_ic_moon,
-    R.drawable.v6_ic_leaf,
-    R.drawable.v6_ic_kids,
-)
+/** Shared measured row height so the results header and «الفئات» pane header align vertically. */
+internal fun v6CatalogHeaderMinHeightDp(unitDp: Float): Dp =
+    (unitDp.coerceAtLeast(1f) * 3.35f).coerceIn(40f, 64f).dp
+
+internal const val V6_CATALOG_DIVIDER_ALPHA = 0.50f
 
 @Composable
 private fun V6CatalogHeader(
@@ -6425,7 +6520,10 @@ private fun V6CatalogHeader(
             ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("v6-catalog-header-row")
+                .heightIn(min = v6CatalogHeaderMinHeightDp(unit)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onOpenCategories != null) {
@@ -6678,10 +6776,9 @@ private fun V6CategoryPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        horizontal = (unit * 0.35f).dp,
-                        vertical = (unit * 0.55f).dp,
-                    ),
+                    .testTag("v6-category-pane-header-row")
+                    .heightIn(min = v6CatalogHeaderMinHeightDp(unit))
+                    .padding(horizontal = (unit * 0.35f).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -6805,12 +6902,11 @@ private fun V6CategoryPane(
                     ),
                 )
             }
-            itemsIndexed(serverCategories, key = { _, category -> category.id }) { index, category ->
+            itemsIndexed(serverCategories, key = { _, category -> category.id }) { _, category ->
                 V6CategoryRow(
                     label = category.name,
                     selected = selectedId == category.id,
                     onClick = { onSelect(category.id) },
-                    iconRes = V6_CATEGORY_ICON_RES[index % V6_CATEGORY_ICON_RES.size],
                     onFocusChanged = { focusRestoreController.onTargetFocusChanged(category.id, it) },
                     trailing = { CategoryCount(counts?.byCategory?.get(category.id), selectedId == category.id) },
                     modifier = Modifier.categoryChipFocus(
@@ -11963,6 +12059,35 @@ private data class V6ShellUtility(
     val requester: FocusRequester? = null,
 )
 
+/** Stable physical right→left utility order (also used verbatim by the overflow sheet). */
+internal enum class V6ShellUtilityKind {
+    SEARCH,
+    FAVORITES,
+    DOWNLOADS,
+    NOTIFICATIONS,
+    REFRESH,
+    CUSTOMIZE_HOME,
+    SETTINGS,
+    ACCOUNT,
+}
+
+internal fun v6ShellUtilityOrder(
+    downloadsEnabled: Boolean,
+    isHome: Boolean,
+    hasCustomizeAction: Boolean,
+): List<V6ShellUtilityKind> = buildList {
+    add(V6ShellUtilityKind.SEARCH)
+    add(V6ShellUtilityKind.FAVORITES)
+    if (downloadsEnabled) add(V6ShellUtilityKind.DOWNLOADS)
+    add(V6ShellUtilityKind.NOTIFICATIONS)
+    if (isHome) {
+        add(V6ShellUtilityKind.REFRESH)
+        if (hasCustomizeAction) add(V6ShellUtilityKind.CUSTOMIZE_HOME)
+    }
+    add(V6ShellUtilityKind.SETTINGS)
+    add(V6ShellUtilityKind.ACCOUNT)
+}
+
 @Composable
 private fun V6UnreadBadge(
     unreadCount: Int,
@@ -12231,39 +12356,39 @@ internal fun HorizonV6ShellHeader(
         MainDestination.MOVIES to "الافلام",
         MainDestination.SERIES to "المسلسلات",
     )
-    val allUtilities = buildList {
-        add(V6ShellUtility(MainDestination.SEARCH, R.drawable.v6_header_ic_search, "بحث"))
-        add(V6ShellUtility(MainDestination.FAVORITES, R.drawable.v6_header_ic_favorites, "المفضلة"))
-        if (downloadsEnabled) {
-            add(V6ShellUtility(MainDestination.DOWNLOADS, R.drawable.v6_header_ic_downloads, "التنزيلات"))
-        }
-        add(V6ShellUtility(null, R.drawable.v6_header_ic_notes, "تنبيهات", unread = true))
-        add(V6ShellUtility(MainDestination.SETTINGS, R.drawable.v6_header_ic_settings, "الاعدادات"))
-        add(V6ShellUtility(null, R.drawable.v6_header_ic_profiles, "حساب", account = true))
-        // Home-specific actions replace the removed bottom Home buttons. They live only in the
-        // Home header context, use the shared circular header-button styling, participate in the
-        // same measured inline/overflow decision, and supply the single refresh command (the
-        // old unconditional overflow refresh entry is removed below).
-        if (selected == MainDestination.HOME) {
-            if (onManageHomeSections != null) {
-                add(
-                    V6ShellUtility(
-                        destination = null,
-                        painterRes = R.drawable.v6_header_ic_arrange,
-                        label = "تخصيص الرئيسية",
-                        action = onManageHomeSections,
-                        requester = homeManageSectionsRequester,
-                    ),
-                )
-            }
-            add(
+    val allUtilities = v6ShellUtilityOrder(
+        downloadsEnabled = downloadsEnabled,
+        isHome = selected == MainDestination.HOME,
+        hasCustomizeAction = onManageHomeSections != null,
+    ).map { kind ->
+        when (kind) {
+            V6ShellUtilityKind.SEARCH ->
+                V6ShellUtility(MainDestination.SEARCH, R.drawable.v6_header_ic_search, "بحث")
+            V6ShellUtilityKind.FAVORITES ->
+                V6ShellUtility(MainDestination.FAVORITES, R.drawable.v6_header_ic_favorites, "المفضلة")
+            V6ShellUtilityKind.DOWNLOADS ->
+                V6ShellUtility(MainDestination.DOWNLOADS, R.drawable.v6_header_ic_downloads, "التنزيلات")
+            V6ShellUtilityKind.NOTIFICATIONS ->
+                V6ShellUtility(null, R.drawable.v6_header_ic_notes, "تنبيهات", unread = true)
+            V6ShellUtilityKind.REFRESH ->
                 V6ShellUtility(
                     destination = null,
                     painterRes = R.drawable.v6_header_ic_repeat,
                     label = "تحديث المحتويات",
                     action = onRefresh,
-                ),
-            )
+                )
+            V6ShellUtilityKind.CUSTOMIZE_HOME ->
+                V6ShellUtility(
+                    destination = null,
+                    painterRes = R.drawable.v6_header_ic_arrange,
+                    label = "تخصيص الرئيسية",
+                    action = onManageHomeSections,
+                    requester = homeManageSectionsRequester,
+                )
+            V6ShellUtilityKind.SETTINGS ->
+                V6ShellUtility(MainDestination.SETTINGS, R.drawable.v6_header_ic_settings, "الاعدادات")
+            V6ShellUtilityKind.ACCOUNT ->
+                V6ShellUtility(null, R.drawable.v6_header_ic_profiles, "حساب", account = true)
         }
     }
     fun utilityClick(utility: V6ShellUtility): () -> Unit = {

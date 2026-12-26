@@ -566,14 +566,8 @@ private fun DetailLine(label: String, value: String, isTv: Boolean) {
     }
 }
 
-private fun compactMovieDetailsRating(raw: String?): String? {
-    val value = raw
-        ?.trim()
-        ?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 }
-        ?: return null
-    return String.format(Locale.US, "%.1f", value)
-}
+private fun compactMovieDetailsRating(raw: String?): String? =
+    sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
 private fun compactMovieDetailsDuration(durationMs: Long?): String? {
     val totalMinutes = durationMs

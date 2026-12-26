@@ -67,6 +67,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
@@ -94,6 +96,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -119,6 +122,8 @@ import sa.hulksa.player.ui.adaptive.astraFamily
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayChannelName
+import sa.hulksa.player.ui.theme.v6DisplayRating
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 import kotlin.math.sqrt
@@ -221,14 +226,7 @@ private fun compactMovieDuration(durationMs: Long?): String? {
     }
 }
 
-private fun compactMovieRating(raw: String?): String? {
-    val value = raw
-        ?.trim()
-        ?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 }
-        ?: return null
-    return String.format(Locale.US, "%.1f", value)
-}
+private fun compactMovieRating(raw: String?): String? = v6DisplayRating(raw)
 
 @Composable
 private fun MovieMetadataBadge(
@@ -394,6 +392,8 @@ fun FocusButton(
     textMaxLines: Int = 1,
     textSizeSp: Int? = null,
     textLineHeightSp: Int? = null,
+    contentColor: Color? = null,
+    shape: Shape = RoundedCornerShape(12.dp),
     // P01 opt-in Horizon Gold V6 semantics. Default false keeps every unported caller's
     // accepted V5 paint/scale/behavior unchanged.
     v6Style: Boolean = false,
@@ -428,7 +428,6 @@ fun FocusButton(
         if (showFocused && scaleOnFocus && !v6Style) 1.035f else 1f,
         label = "buttonScale",
     )
-    val shape = RoundedCornerShape(12.dp)
     val background = when {
         !enabled -> (if (v6Style) v6.raised else colors.surfaceRaised).copy(alpha = if (v6Style) .38f else .5f)
         v6Style && primary -> v6.action
@@ -442,7 +441,7 @@ fun FocusButton(
         outlined -> Color(0xFF151711)
         else -> Color(0xFF181914)
     }
-    val textColor = when {
+    val textColor = contentColor ?: when {
         v6Style && primary -> v6.onAction
         v6Style && (accent || v6Selected) -> v6.action
         v6Style -> v6.text
@@ -1787,14 +1786,7 @@ fun SeriesCatalogBoxedCard(
     )
 }
 
-private fun compactSeriesCardRating(raw: String?): String? {
-    val value = raw
-        ?.trim()
-        ?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 }
-        ?: return null
-    return String.format(Locale.US, "%.1f", value)
-}
+private fun compactSeriesCardRating(raw: String?): String? = v6DisplayRating(raw)
 
 
 
@@ -2033,6 +2025,22 @@ internal fun movieRecentTotalText(durationMs: Long): String? =
  * can never move the icon right of the time or reverse the two values. A blank [elapsedText]
  * keeps the same measured height with invisible content (stable footer) instead of collapsing it.
  */
+/** Pure compact-width decision for [RecentTimeRow]: full LTR values must reflow, never clip. */
+internal fun recentTimeRowNeedsReflow(
+    availableWidthPx: Int,
+    iconWidthPx: Int,
+    gapWidthPx: Int,
+    elapsedWidthPx: Int,
+    separatorWidthPx: Int,
+    totalWidthPx: Int?,
+): Boolean {
+    if (totalWidthPx == null) return false
+    val required = iconWidthPx.coerceAtLeast(0) + gapWidthPx.coerceAtLeast(0) +
+        elapsedWidthPx.coerceAtLeast(0) + separatorWidthPx.coerceAtLeast(0) +
+        totalWidthPx.coerceAtLeast(0)
+    return required > availableWidthPx.coerceAtLeast(0)
+}
+
 @Composable
 internal fun RecentTimeRow(
     elapsedText: String,
@@ -2044,47 +2052,126 @@ internal fun RecentTimeRow(
 ) {
     val colors = LocalHulkColors.current
     val hasTime = elapsedText.isNotBlank()
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val baseStyle = LocalTextStyle.current.copy(
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        fontWeight = FontWeight.Bold,
+    )
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Schedule,
-                contentDescription = null,
-                tint = if (hasTime) colors.gold else Color.Transparent,
-                modifier = Modifier.size(iconSize),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = elapsedText,
-                color = if (hasTime) valueColor else Color.Transparent,
-                fontSize = fontSize,
-                lineHeight = lineHeight,
-                fontWeight = FontWeight.Bold,
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val availableWidthPx = with(density) { maxWidth.roundToPx() }
+            val iconWidthPx = with(density) { iconSize.roundToPx() }
+            val iconGapPx = with(density) { 4.dp.roundToPx() }
+            val elapsedWidthPx = textMeasurer.measure(
+                elapsedText,
+                style = baseStyle,
                 maxLines = 1,
-                minLines = 1,
+            ).size.width
+            val totalWidthPx = totalText
+                ?.takeIf { it.isNotBlank() }
+                ?.let { text ->
+                    textMeasurer.measure(text, style = baseStyle, maxLines = 1).size.width
+                }
+            val separatorLabel = " / "
+            val separatorWidthPx = textMeasurer.measure(
+                separatorLabel,
+                style = baseStyle,
+                maxLines = 1,
+            ).size.width
+            val reflow = recentTimeRowNeedsReflow(
+                availableWidthPx = availableWidthPx,
+                iconWidthPx = iconWidthPx,
+                gapWidthPx = iconGapPx,
+                elapsedWidthPx = elapsedWidthPx,
+                separatorWidthPx = separatorWidthPx,
+                totalWidthPx = totalWidthPx,
             )
-            if (!totalText.isNullOrBlank()) {
-                Text(
-                    text = " / ",
-                    color = valueColor,
-                    fontSize = fontSize,
-                    lineHeight = lineHeight,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    minLines = 1,
-                )
-                Text(
-                    text = totalText,
-                    color = valueColor,
-                    fontSize = fontSize,
-                    lineHeight = lineHeight,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    minLines = 1,
-                )
+            if (!reflow) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = if (hasTime) colors.gold else Color.Transparent,
+                        modifier = Modifier.size(iconSize),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = elapsedText,
+                        color = if (hasTime) valueColor else Color.Transparent,
+                        fontSize = fontSize,
+                        lineHeight = lineHeight,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        minLines = 1,
+                    )
+                    if (totalText != null && totalWidthPx != null) {
+                        Text(
+                            text = " / ",
+                            color = valueColor,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            minLines = 1,
+                        )
+                        Text(
+                            text = totalText,
+                            color = valueColor,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            minLines = 1,
+                        )
+                    }
+                }
+            } else {
+                // Compact reflow: keep the clock on the physical left of LTR elapsed text and move
+                // the complete total to its own full-width line instead of reducing type or clipping.
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = if (hasTime) colors.gold else Color.Transparent,
+                            modifier = Modifier.size(iconSize),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (hasTime) "$elapsedText /" else "",
+                            color = if (hasTime) valueColor else Color.Transparent,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            minLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Text(
+                        text = totalText.orEmpty(),
+                        color = valueColor,
+                        fontSize = fontSize,
+                        lineHeight = lineHeight,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        minLines = 1,
+                        softWrap = true,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
@@ -2323,8 +2410,11 @@ fun BoxedHistoryCard(
                         fontSize = if (adaptiveUi.isTelevision) 10.sp else 9.sp,
                         lineHeight = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        // Complete season/episode identity wraps on compact cards instead of
+                        // losing the episode number to a single clipped line.
+                        maxLines = Int.MAX_VALUE,
                         minLines = 1,
+                        softWrap = true,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -2377,9 +2467,23 @@ fun LiveChannelHomeCard(
     boxedCatalogGeometry: Boolean = false,
     artworkHeightDp: Dp? = null,
     onFooterHeightMeasured: ((Int) -> Unit)? = null,
+    // Home channel rows: confirmed AR:/SS: display-only cleaning and one consistent charcoal
+    // logo surface; other Live/Favorites/Search callers keep their existing presentation.
+    channelRowPresentation: Boolean = false,
 ) {
     val colors = LocalHulkColors.current
     val adaptiveUi = LocalAdaptiveUi.current
+    val visibleName = if (channelRowPresentation) v6DisplayChannelName(name) else name
+    val channelLogoSurface = if (channelRowPresentation) {
+        LocalHulkV6Colors.current.end
+    } else {
+        Color(0xFF15160F)
+    }
+    val logoPlaceholder = if (channelRowPresentation) {
+        remember(channelLogoSurface) { ColorPainter(channelLogoSurface) }
+    } else {
+        rememberHulkPlaceholderPainter()
+    }
     var focused by remember { mutableStateOf(false) }
     var artworkFailed by remember(artworkUrl) { mutableStateOf(false) }
     var remoteLongPressHandled by remember(name) { mutableStateOf(false) }
@@ -2454,17 +2558,27 @@ fun LiveChannelHomeCard(
                         Modifier.aspectRatio(16f / 9f)
                     },
                 )
-                .background(Color(0xFF15160F)),
+                .background(channelLogoSurface),
         ) {
             if (!artworkUrl.isNullOrBlank() && !artworkFailed) {
                 AsyncImage(
                     model = artworkUrl,
-                    contentDescription = name,
+                    contentDescription = visibleName,
                     modifier = Modifier.fillMaxSize().padding(8.dp),
                     contentScale = ContentScale.Fit,
-                    placeholder = rememberHulkPlaceholderPainter(),
+                    placeholder = logoPlaceholder,
                     onError = { artworkFailed = true },
                 )
+            } else if (channelRowPresentation) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BrandLogo(
+                        modifier = Modifier.fillMaxWidth(0.5f).aspectRatio(1f).graphicsLayer { alpha = .55f },
+                        contentScale = ContentScale.Fit,
+                    )
+                }
             } else {
                 Image(
                     painter = rememberHulkPlaceholderPainter(),
@@ -2508,7 +2622,7 @@ fun LiveChannelHomeCard(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = name,
+                text = visibleName,
                 color = colors.text,
                 fontWeight = FontWeight.Bold,
                 fontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp,

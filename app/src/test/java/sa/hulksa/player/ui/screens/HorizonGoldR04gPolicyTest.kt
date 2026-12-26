@@ -36,6 +36,12 @@ class HorizonGoldR04gPolicyTest {
             "FHD: الفيلم" to "الفيلم",
             "UHD: الفيلم" to "الفيلم",
             "4K: الفيلم" to "الفيلم",
+            "IN: The Story" to "The Story",
+            "AR-DE: A Different World" to "A Different World",
+            "AR-SUBS: The Farm" to "The Farm",
+            "4K-FR-HDR: Le Film" to "Le Film",
+            "WIT: Dogs 7" to "Dogs 7",
+            "AR-PTV: Dogs 7" to "Dogs 7",
         )
         for ((raw, expected) in positives) {
             assertEquals(raw, expected, v6DisplayTitle(raw))
@@ -64,7 +70,7 @@ class HorizonGoldR04gPolicyTest {
             "Flat: 4K",
             "Dune: Part Two",
             "SHOW: The Story",
-            "IN: The Story",
+            "INX: The Story",
             "ARAB: The Story",
             "ar-kh: آخر ضوء",
             "4K-AR آخر ضوء",

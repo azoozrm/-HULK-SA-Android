@@ -98,7 +98,9 @@ internal fun homeHeroCopyMetrics(
         factsSlotDp = factsSlotDp.dp,
         maxFactsRows = HOME_HERO_FACT_MAX_ROWS,
         topGapDp = if (isTv) 16.dp else 12.dp,
-        titleGenreGapDp = 6.dp,
+        // r04i: bring the editorial eyebrow closer above the title while keeping the fixed
+        // two-line title slot and facts/actions anchors unchanged.
+        titleGenreGapDp = 2.dp,
         genreFactsGapDp = 4.dp,
         factsActionsGapDp = if (isTv) 16.dp else 10.dp,
         bottomPaddingDp = if (isTv) 32.dp else 24.dp,
