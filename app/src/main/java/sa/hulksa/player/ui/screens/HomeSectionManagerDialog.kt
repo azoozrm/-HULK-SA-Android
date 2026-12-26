@@ -4,6 +4,7 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
@@ -15,11 +16,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -88,6 +93,60 @@ import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 
 /** Bounded frames used to reveal and refocus the moving row after one remote step. */
 private const val MOVING_ROW_REVEAL_ATTEMPTS = 3
+
+/**
+ * TV-only Home section manager panel geometry. The previous TV panel used 31 U width and the full
+ * remaining safe height (`maxHeight.coerceAtLeast(200.dp)`), which covered almost the whole TV
+ * viewport. The adaptive panel now uses a measured viewport fraction bounded by the existing
+ * design-unit tokens (always smaller than 31 U) and reserves top/bottom space matching the real
+ * TV shell header height plus a small breathing gap, so the panel stays vertically balanced below
+ * the header while long rows scroll inside its LazyColumn.
+ */
+internal fun homeSectionManagerTvPanelWidthDp(
+    usableWidthDp: Float,
+    unitDp: Float,
+): Float {
+    val width = usableWidthDp.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val unit = unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f
+    return (width * 0.28f).coerceIn(unit * 18f, unit * 26f)
+}
+
+internal fun homeSectionManagerTvVerticalMarginDp(
+    unitDp: Float,
+    screenWidthDp: Int,
+    screenHeightDp: Int,
+    usableWidthDp: Float,
+    usableHeightDp: Float,
+    fontScale: Float = 1f,
+): Float {
+    val unit = unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f
+    val scale = fontScale.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val headerSpec = sa.hulksa.player.ui.adaptive.astraHeaderSpec(
+        usableWidthDp = usableWidthDp,
+        usableHeightDp = usableHeightDp,
+        isTelevision = true,
+        hasFeatureData = false,
+    )
+    val safeVertical = tvPageSafeInsets(screenWidthDp, screenHeightDp).verticalDp
+    val headerVerticalPadding = sa.hulksa.player.ui.adaptive.astraAppliedInset(
+        ((headerSpec.heightU - headerSpec.markSizeU).coerceAtLeast(0.4f) * 0.5f * unit),
+        safeVertical,
+    )
+    val markPlusPaddingDp = headerSpec.markSizeU * unit + headerVerticalPadding * 2f
+    // Enlarged system fonts grow the header tab text beyond the 4.9 U mark on compact TV windows
+    // (only the 9dp compact button padding + measured line box matters); keep the measured header
+    // clearance truthful so the manager never overlaps the rendered shell header at 125-200%.
+    val railLabelSizeSp = sa.hulksa.player.ui.adaptive.tvPremiumWindowPolicy(
+        screenWidthDp = screenWidthDp,
+        screenHeightDp = screenHeightDp,
+    ).railLabelSizeSp
+    val tabContentHeightDp = railLabelSizeSp * scale * 1.65f + 18f
+    val fontScaledHeaderDp = maxOf(headerSpec.markSizeU * unit, tabContentHeightDp) +
+        headerVerticalPadding * 2f
+    val headerHeightDp = maxOf(markPlusPaddingDp, fontScaledHeaderDp)
+    val baseMarginDp = (unit * 0.65f).coerceIn(8f, 18f)
+    return maxOf(baseMarginDp, headerHeightDp + unit * 0.5f)
+}
 
 /**
  * Home-only ordering and hide/show manager.
@@ -248,6 +307,23 @@ internal fun HomeSectionManagerDialog(
         withFrameNanos { }
         runCatching { initialFocusRequester.requestFocus() }
     }
+    val family = sa.hulksa.player.ui.adaptive.astraFamily(
+        v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, adaptiveUi.isTelevision, v6Metrics.hasFeatureData,
+    )
+    val tvFamily = family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.TV
+    val baseOuterMarginDp = (v6Metrics.unitDp * 0.65f).coerceIn(8f, 18f)
+    val outerVerticalMarginDp = if (tvFamily) {
+        homeSectionManagerTvVerticalMarginDp(
+            unitDp = v6Metrics.unitDp,
+            screenWidthDp = adaptiveUi.screenWidthDp,
+            screenHeightDp = adaptiveUi.screenHeightDp,
+            usableWidthDp = v6Metrics.usableWidthDp,
+            usableHeightDp = v6Metrics.usableHeightDp,
+            fontScale = v6Metrics.fontScale,
+        )
+    } else {
+        baseOuterMarginDp
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -257,26 +333,35 @@ internal fun HomeSectionManagerDialog(
                 .fillMaxSize()
                 .safeDrawingPadding()
                 .padding(
-                    horizontal = (v6Metrics.unitDp * 0.65f).coerceIn(8f, 18f).dp,
-                    vertical = (v6Metrics.unitDp * 0.65f).coerceIn(8f, 18f).dp,
+                    horizontal = baseOuterMarginDp.dp,
+                    vertical = outerVerticalMarginDp.dp,
                 ),
             contentAlignment = AbsoluteAlignment.CenterRight,
         ) {
-            val family = sa.hulksa.player.ui.adaptive.astraFamily(
-                v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, adaptiveUi.isTelevision, v6Metrics.hasFeatureData,
-            )
             val preferredWidth = (v6Metrics.unitDp * 31f).dp
-            val dialogWidth = if (family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE) {
-                maxWidth
-            } else {
-                minOf(maxWidth, preferredWidth)
+            val tvPreferredWidth = homeSectionManagerTvPanelWidthDp(
+                usableWidthDp = v6Metrics.usableWidthDp,
+                unitDp = v6Metrics.unitDp,
+            ).dp
+            val dialogWidth = when {
+                family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE -> maxWidth
+                tvFamily -> minOf(maxWidth, tvPreferredWidth)
+                else -> minOf(maxWidth, preferredWidth)
             }
             val dialogHeight = maxHeight.coerceAtLeast(200.dp)
-            val shape = RoundedCornerShape((v6Metrics.unitDp * 1.85f).coerceIn(18f, 30f).dp)
-            Column(
-                modifier = Modifier
+            val panelModifier = if (tvFamily) {
+                Modifier
+                    .width(dialogWidth)
+                    .heightIn(max = maxHeight)
+            } else {
+                Modifier
                     .width(dialogWidth)
                     .height(dialogHeight)
+            }
+            val shape = RoundedCornerShape((v6Metrics.unitDp * 1.85f).coerceIn(18f, 30f).dp)
+            Column(
+                modifier = panelModifier
+                    .testTag("home-section-manager-panel")
                     .clip(shape)
                     // V6 sheet surface supersedes the legacy NeoNeutralSurfaces.modal paint.
                     .background(v6.sheet)
@@ -315,6 +400,11 @@ internal fun HomeSectionManagerDialog(
                         }
                     },
             ) {
+                val listModifier = if (tvFamily) {
+                    Modifier.weight(1f, fill = false).fillMaxWidth().wrapContentHeight()
+                } else {
+                    Modifier.weight(1f).fillMaxWidth()
+                }
                 ManagementDialogHeader(
                     title = "ادارة الرئيسية",
                     closeDescription = if (movingKey != null) "الغاء الترتيب" else "اغلاق",
@@ -333,11 +423,10 @@ internal fun HomeSectionManagerDialog(
                         Text("لا توجد اقسام", color = colors.textMuted, fontSize = 12.sp)
                     }
                 } else {
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides HomeFeedBringIntoViewSpec) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                        modifier = listModifier
                             .onGloballyPositioned { listWindowBounds = it.boundsInWindow() },
                         verticalArrangement = Arrangement.spacedBy((v6Metrics.unitDp * 0.55f).coerceIn(5f, 10f).dp),
                     ) {
@@ -387,6 +476,7 @@ internal fun HomeSectionManagerDialog(
                                 focusRequester = rowFocusRequesters[row.key],
                             )
                         }
+                    }
                     }
                 }
                 ManagementHintBar(

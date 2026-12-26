@@ -1,5 +1,6 @@
 package sa.hulksa.player.ui.screens
 
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -290,6 +291,68 @@ internal class HomeNotificationReturnOwner {
     fun isPending(): Boolean = pending
 }
 
+/** One Home focus region; header chrome and hero actions share the upper region. */
+internal enum class HomeFocusRegion {
+    NONE,
+    HEADER,
+    HERO,
+    LOWER,
+    ;
+
+    val isUpper: Boolean get() = this == HEADER || this == HERO
+}
+
+/**
+ * Minimal-reveal distance shared by Home's scoped focus relocation. It returns zero whenever the
+ * focused child is already fully visible inside the optional overscan margin, so leanback's
+ * pivot-to-30% policy cannot move the Home hero or a full-width row on child-to-child focus.
+ * Offscreen/edge-clipped children still receive the exact reveal distance; a target larger than
+ * the safe viewport is left stationary instead of oscillating.
+ */
+internal fun homeMinimalBringIntoViewDistance(
+    offset: Float,
+    size: Float,
+    containerSize: Float,
+    marginPx: Float = 0f,
+): Float {
+    if (!offset.isFinite() || !size.isFinite() || !containerSize.isFinite() || containerSize <= 0f) {
+        return 0f
+    }
+    val safeSize = size.coerceAtLeast(0f)
+    val safeMargin = marginPx.coerceIn(0f, containerSize / 2f)
+    val viewportStart = safeMargin
+    val viewportEnd = containerSize - safeMargin
+    val start = offset
+    val end = offset + safeSize
+    return when {
+        start >= viewportStart && end <= viewportEnd -> 0f
+        start < viewportStart && end > viewportEnd -> 0f
+        start < viewportStart -> start - viewportStart
+        else -> end - viewportEnd
+    }
+}
+
+/**
+ * Home horizontal shelf edge padding: the transferred section gutter plus the existing 5dp
+ * internal row breathing room, applied symmetrically from the physical viewport edges.
+ */
+internal fun homeRowContentPaddingDp(horizontalGutterDp: Float): Float =
+    horizontalGutterDp.coerceAtLeast(0f) + 5f
+
+/** Home vertical-feed scope: never pivot-scroll an already-visible hero/action child. */
+internal object HomeFeedBringIntoViewSpec : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        homeMinimalBringIntoViewDistance(offset, size, containerSize)
+}
+
+/** Home horizontal-row scope: reveal the focused card with the measured safe overscan margin. */
+internal class HomeRowBringIntoViewSpec(
+    private val marginPx: Float,
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        homeMinimalBringIntoViewDistance(offset, size, containerSize, marginPx)
+}
+
 /**
  * One Home entry/return focus intent plus the real focus-region events that can cancel it.
  *
@@ -317,12 +380,16 @@ internal class HomeFocusRestoreOwner(
     private var competingRestoreSuppressed = !initialEntryIntent
     private var chromeFocused = false
     private var contentFocusOutsideNavigation = false
+    private var focusRegion = HomeFocusRegion.NONE
 
     fun onHeaderFocused() {
         onFocusEvent?.invoke()
         competingRestoreSuppressed = false
         chromeFocused = true
         entryIntent = false
+        // Header child-to-child focus moves remain in the same upper region and never re-fire
+        // upper-region entry ownership.
+        focusRegion = HomeFocusRegion.HEADER
     }
 
     fun onRailFocused() {
@@ -330,6 +397,7 @@ internal class HomeFocusRestoreOwner(
         competingRestoreSuppressed = false
         chromeFocused = true
         entryIntent = false
+        focusRegion = HomeFocusRegion.HEADER
     }
 
     fun onContentFocused(position: NavigationPosition?) {
@@ -341,7 +409,11 @@ internal class HomeFocusRestoreOwner(
         // even when the position equals the remembered target: primary and Favorite share the
         // same hero position, so position equality alone cannot distinguish the sibling control.
         entryIntent = false
-        onContentRegionFocused?.invoke(position?.rowKey == "hero")
+        val region = if (position?.rowKey == "hero") HomeFocusRegion.HERO else HomeFocusRegion.LOWER
+        if (region != focusRegion) {
+            focusRegion = region
+            onContentRegionFocused?.invoke(region.isUpper)
+        }
     }
 
     /** Entry/return restoration: hero fallback and the first row handoff. */

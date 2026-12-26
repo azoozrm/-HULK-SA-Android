@@ -82,7 +82,7 @@ class V6HorizonR04fContractTest(unittest.TestCase):
         self.assertIn("v6FocusEdge(", self.read(COMPONENTS))
         self.assertIn(".heightIn(min = (spec.heightU * unit).dp)", header)
         self.assertIn("TvFittedBrandMark(Modifier.fillMaxSize())", header)
-        self.assertIn("R.drawable.v6_ic_search", header)
+        self.assertIn("R.drawable.v6_header_ic_search", header)
 
     def test_original_typography_restored_without_v6_font_application(self) -> None:
         theme = self.read(THEME)
@@ -160,7 +160,9 @@ class V6HorizonR04fContractTest(unittest.TestCase):
         self.assertNotIn("v6Style = true", home_row)
         self.assertIn("homeBoxedCardWidth(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp)", home_row)
         self.assertIn("homeLiveCardWidth(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp)", home_row)
-        self.assertIn("contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp)", home_row)
+        self.assertIn("start = homeRowContentPaddingDp(horizontalGutterDp.value).dp", home_row)
+        self.assertIn("top = 7.dp", home_row)
+        self.assertIn("bottom = 7.dp", home_row)
         self.assertIn("Arrangement.spacedBy(if (isTv) 14.dp else 10.dp)", home_row)
         tv = self.read(TV_GRID)
         self.assertNotIn("v6Style = destination", tv)

@@ -370,6 +370,46 @@ class HomeFocusRestoreOwnerTest {
     }
 
     @Test
+    fun `repeated hero action focus within the upper region does not re-fire top restoration`() {
+        val hero = NavigationPosition(rowKey = "hero", itemKey = "MOVIE:7")
+        val regions = mutableListOf<Boolean>()
+        val owner = HomeFocusRestoreOwner(
+            remembered = rememberedMovie,
+            onContentRegionFocused = regions::add,
+        )
+
+        owner.onContentFocused(rememberedMovie)
+        owner.onContentFocused(hero)
+        owner.onContentFocused(hero)
+        owner.onContentFocused(hero)
+        owner.onContentFocused(rememberedMovie)
+        owner.onContentFocused(rememberedMovie)
+
+        assertEquals(listOf(false, true, false), regions)
+    }
+
+    @Test
+    fun `header child focus stays in upper region and leaving header to lower content re-arms entry`() {
+        val hero = NavigationPosition(rowKey = "hero", itemKey = "MOVIE:7")
+        val regions = mutableListOf<Boolean>()
+        val owner = HomeFocusRestoreOwner(
+            remembered = rememberedMovie,
+            onContentRegionFocused = regions::add,
+        )
+
+        owner.onContentFocused(rememberedMovie)
+        owner.onHeaderFocused()
+        owner.onRailFocused()
+        owner.onHeaderFocused()
+        // Header -> hero remains within the upper region: no new top-reset entry.
+        owner.onContentFocused(hero)
+        // Leaving the upper region into lower content is reported once.
+        owner.onContentFocused(rememberedMovie)
+
+        assertEquals(listOf(false, true, false), regions)
+    }
+
+    @Test
     fun `entry ownership also rejects a changed rail revision or position`() {
         val owner = owner()
         val other = rememberedMovie.copy(itemKey = "MOVIE:8", itemIndex = 3)

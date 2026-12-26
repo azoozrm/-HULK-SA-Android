@@ -415,11 +415,17 @@ internal fun notificationBadgeMetrics(unreadCount: Int): NotificationBadgeMetric
  * width and base type size to the actual design unit and platform font scale so TV and touch
  * headers keep every digit readable and inside the unconstrained outer button box.
  */
+/** Owner r04h numeric notification badge palette and separating cutout width. */
+internal val V6_HEADER_BADGE_BACKGROUND: Color = Color(0xFFDC2626)
+internal val V6_HEADER_BADGE_TEXT: Color = Color(0xFFFFFFFF)
+internal const val V6_HEADER_BADGE_SEPARATOR_DP: Float = 1.5f
+
 internal data class V6HeaderBadgeMetrics(
     val label: String,
     val widthDp: Float,
     val heightDp: Float,
     val fontSizeSp: Float,
+    val separatorDp: Float = V6_HEADER_BADGE_SEPARATOR_DP,
 )
 
 internal fun v6HeaderBadgeMetrics(
@@ -433,20 +439,26 @@ internal fun v6HeaderBadgeMetrics(
     val safeContainer = maxContainerDp.takeIf { it.isFinite() && it > 0f } ?: 48f
     val safeScale = fontScale.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.8f, 2f) ?: 1f
     val baseFontSp = base.fontSizeSp + if (safeUnit >= 18f) 1 else 0
+    val separator = V6_HEADER_BADGE_SEPARATOR_DP
     val minHeight = (safeUnit * 1.08f).coerceIn(17f, 24f)
     val textHeight = baseFontSp * safeScale * 1.25f + 4f
     val maxWidth = kotlin.math.floor(safeContainer).coerceAtLeast(16f)
     val maxHeight = kotlin.math.floor(safeContainer).coerceAtLeast(16f)
     val height = maxOf(minHeight, textHeight).coerceAtMost(minOf(30f, maxHeight))
+    val innerHeight = (height - separator * 2f).coerceAtLeast(0f)
     val textWidth = base.label.fold(0f) { total, character ->
         total + if (character.isDigit()) 0.56f else 0.64f
     } * baseFontSp * safeScale
-    val width = maxOf(height, textWidth + 10f).coerceAtMost(minOf(44f, maxWidth))
+    // The 1.5dp header-background cutout is allocated outside the text-bearing fill area;
+    // width/height include it so the ring never consumes glyph space or clips digits.
+    val innerWidth = maxOf(innerHeight, textWidth + 6f)
+    val width = (innerWidth + separator * 2f).coerceAtMost(maxWidth)
     return V6HeaderBadgeMetrics(
         label = base.label,
         widthDp = kotlin.math.ceil(width).coerceAtMost(maxWidth),
         heightDp = kotlin.math.ceil(height).coerceAtMost(maxHeight),
         fontSizeSp = baseFontSp.toFloat(),
+        separatorDp = separator,
     )
 }
 

@@ -2242,6 +2242,79 @@ earlier provisions:
 r04g implementation and behavioral/visual evidence is recorded in
 `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04g/`; owner visual acceptance remains PENDING.
 
+r04h owner physical-review corrections (recorded 2026-12-26; LOCAL_ROUND owner stage 3, PR #393
+MERGE HOLD, signed owner-test 75 / 1.0.4 tested on MIBOX4, all eight accepted r04g decisions
+preserved): exactly five additional mandatory corrections are recorded, superseding only
+conflicting provisions:
+
+1. Notification badge visual refinement: the production header numeric badge keeps the actual
+   unread count, 0 hidden, 999+ compact fallback, upper-right anchor as an unclipped sibling of
+   the circular bell surface, adaptive design-unit/font-scale sizing, accessibility state and
+   notification actions, while using background `#DC2626`, text `#FFFFFF` and Bold weight. Its
+   clean 1.5dp separating cutout is painted from the actual surrounding header background
+   (`v6.underlay`; the overflow sheet uses `v6.sheet`) and is reserved in the badge metrics so it
+   never consumes the digit area or clips multi-digit/999+ labels. Shared bell/button geometry
+   and all notification behavior are unchanged.
+2. Eliminate TV hero vertical bounce: the causal sequence is the leanback Compose
+   `PivotBringIntoViewSpec` pivoting every newly focused hero action toward 30% of the vertical
+   viewport combined with the published per-focus upper-region revision reset. Home focus now
+   uses region-entry ownership (`HomeFocusRegion`: header and hero share the upper region);
+   `markHomeFeedUpperFocused` requests the 0/0 top restoration only on entry into the
+   upper region from lower/outside content, never on hero-action-to-hero-action or
+   header-neighbor-to-neighbor focus changes. The Home vertical feed provides a scoped minimal
+   reveal `HomeFeedBringIntoViewSpec` so an already-visible focused hero action receives zero
+   vertical scroll while offscreen/partially visible content still reveals normally. Lower Home
+   content → hero or header still restores `firstVisibleItemIndex = 0` and
+   `firstVisibleItemScrollOffset = 0` through the actual LazyListState; BringIntoView is not
+   globally disabled, no arbitrary delay or per-frame scroll forcing is added, and ordinary
+   scrolling/focus restoration is preserved.
+3. Full-width Home horizontal rows: the Home LazyColumn no longer applies its horizontal gutter
+   as a clipping parent padding; it spans the full safe usable pane width and applies the
+   measured gutter independently to hero, headings, messages, notices, management and all
+   non-row content. Every Home horizontal shelf (Favorites/Live favorites, Continue Watching,
+   Movies, Series, Episodes, recommendations, featured Live and active Downloads) renders its
+   LazyRow at full pane width and transfers the gutter into row `contentPadding` as
+   `homeRowContentPaddingDp(gutter) = gutter + 5dp`, preserving the existing 14dp TV / 10dp touch
+   card spacing, vertical 7dp/5dp breathing room and the original accepted card dimensions and
+   aspect ratios. First and last cards align at the measured gutter when their ends are reached,
+   middle cards scroll to the physical viewport edges without artificial internal cut boundaries,
+   and each row uses a scoped minimal-reveal `HomeRowBringIntoViewSpec` with the measured gutter
+   as safe overscan margin so focused cards and complete focus rings reveal without pivot jumps,
+   oscillation or resets. RTL physical left/right direction, row memory, return focus, touch
+   scrolling and foldable safe-pane bounds remain preserved.
+4. Compact TV Home Section Manager: the TV-only Home manager panel replaces the previous
+   `preferredWidth = (v6Metrics.unitDp * 31f).dp` and
+   `dialogHeight = maxHeight.coerceAtLeast(200.dp)` with an adaptive width
+   `(usableWidthDp * 0.28f).coerceIn(unitDp * 18f, unitDp * 26f)` capped by the available safe
+   width (always smaller than 31 U), a measured top/bottom clearance equal to the actual TV
+   shell header height (mark height plus twice the max of design/safe vertical header padding)
+   plus 0.5 U breathing gap, and a panel height bounded by `heightIn(max = remainingSafeHeight)`
+   that wraps its measured header, row list and footer and uses a scrollable
+   `weight(1f, fill = false).wrapContentHeight()` LazyColumn for long lists/enlarged text. The
+   panel remains CenterRight/vertically balanced below the header, preserves title/close/footer
+   accessibility, focused-row reveal, long-OK reorder, arrows, OK commit, BACK cancellation,
+   order/visibility persistence and focus return to the header trigger. Phone, tablet and
+   foldable dialog dimensions/layouts remain unchanged, and no other management dialog or shared
+   default is modified.
+5. Unified outlined header icon system: the eight Home header utilities
+   (search, favorites, downloads, notifications, settings, account, Home customization and
+   content refresh) use dedicated header-only outlined vectors
+   `v6_header_ic_{search,favorites,downloads,notes,settings,profiles,arrange,repeat}` carrying
+   only the legitimate outline geometry; all seven decorative `fillAlpha="0.2"` interior fill
+   paths are removed while original shared `v6_ic_*` resources stay untouched for unrelated
+   hero/catalog/category/player surfaces. Optical sizing, 24dp/256 viewport, stroke weight and
+   circular button geometry are preserved; normal inactive header border is substantially
+   softened from the shared `v6.rule` gray to a restrained white 3.5% hairline while remaining
+   visible over the dark canvas; selected state uses the clean Horizon Gold outline with a
+   subtle gold hairline; focused state keeps the approved inner pale focus edge and dark
+   separating keyline with no competing double ring. Utility order, callbacks, accessibility,
+   touch targets, numeric badge and adaptive overflow/phone-specific compact header remain
+   intact.
+
+r04h implementation, causal per-frame evidence, four-device visual coverage and regression tests
+are recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04h/`; owner visual acceptance
+remains PENDING.
+
 ### 21.7 Preservation, assets and licensing
 
 Preserve protected product fields and behavior: application ID/namespace `sa.hulksa.player`, version
@@ -2365,7 +2438,19 @@ Watching tune icon, and explicit expanded display-only provider-prefix cleaning)
 §21.6 above with implementation/behavioral/visual evidence in
 `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04g/`. Owner acceptance remains PENDING.
 
-Status: design direction owner-approved; repository V6 r04g owner physical-review correction candidate
+r04h owner correction (recorded 2026-12-26): all eight accepted r04g decisions, the four original
+content-card families, original application typography and text-size rule, original card
+dimensions/aspect ratios, and every protected behavior remain unchanged. The five r04h
+corrections recorded in §21.6 refine the numeric notification badge palette/1.5dp header cutout,
+make Home hero horizontal action navigation vertically stationary through upper-region entry
+ownership and scoped minimal-reveal BringIntoView, widen all Home horizontal shelves to the full
+safe usable pane with gutter transfer into row padding, compact the TV Home Section Manager with
+measured header/safe margins and adaptive width/height, and unify the eight header utilities on
+dedicated clean outlined Horizon Gold icon variants with softened inactive borders. Evidence is
+recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04h/`; Owner acceptance remains
+PENDING.
+
+Status: design direction owner-approved; repository V6 r04h owner physical-review correction candidate
 (original content cards and original application typography restored as §21.8 permanent
 exceptions) under owner review — **PENDING**. The r04 addenda supersede the earlier TV-only
 batch scope: the same Astra V6 direction applies to TV, Phone, Tablet and Foldable across Home,
