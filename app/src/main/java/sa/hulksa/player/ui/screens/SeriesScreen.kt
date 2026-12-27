@@ -64,6 +64,8 @@ import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.components.InfoPill
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 
 @Composable
 fun SeriesScreen(
@@ -265,7 +267,7 @@ private fun SeriesHero(
             .background(Color(0xFF0B0C09)),
     ) {
         if (!backdrop.isNullOrBlank()) {
-            AsyncImage(backdrop, series.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AsyncImage(backdrop, v6DisplayTitle(series.name), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             BrandLogo(Modifier.align(Alignment.Center).size(180.dp).graphicsLayer { alpha = .22f })
         }
@@ -315,7 +317,7 @@ private fun SeriesHero(
                 Text("مسلسل", color = colors.goldBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    series.name,
+                    v6BidiIsolate(v6DisplayTitle(series.name)),
                     color = Color.White,
                     fontSize = if (isTv) 39.sp else 25.sp,
                     lineHeight = if (isTv) 46.sp else 30.sp,
@@ -379,7 +381,7 @@ private fun SeriesHero(
 
             SeriesPoster(
                 posterUrl = series.posterUrl,
-                title = series.name,
+                title = v6DisplayTitle(series.name),
                 modifier = Modifier.width(if (isTv) 150.dp else 108.dp),
             )
         }
@@ -444,7 +446,7 @@ private fun EpisodeCard(
                 .clickable(role = Role.Button, onClick = onClick),
         ) {
             if (!episode.posterUrl.isNullOrBlank()) {
-                AsyncImage(episode.posterUrl, episode.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AsyncImage(episode.posterUrl, v6DisplayTitle(episode.title), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
                 BrandLogo(Modifier.align(Alignment.Center).size(54.dp).graphicsLayer { alpha = .18f })
                 Text(
@@ -472,7 +474,7 @@ private fun EpisodeCard(
                     .padding(start = 10.dp, end = 10.dp, bottom = if (watchProgress != null || completed) 12.dp else 9.dp, top = 9.dp),
             ) {
                 Text("م${episode.season}  •  ح${episode.episodeNumber}", color = colors.goldBright, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                Text(episode.title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(v6BidiIsolate(v6DisplayTitle(episode.title)), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 episode.duration?.takeIf(String::isNotBlank)?.let { Text(it, color = colors.textMuted, fontSize = 8.sp, maxLines = 1) }
             }
 

@@ -61,13 +61,14 @@ class V6HorizonR03ContractTest(unittest.TestCase):
         self.assertIn("availableCellWidth", helper)
         self.assertIn("fitColumns", helper)
         grid = self.section(shell, "private fun ContentGrid(", "private class MovieHistoryFocusRevealState")
-        self.assertIn("v6ContentGridColumns(", grid)
+        self.assertIn("v6CatalogGridColumns(", grid)
         self.assertIn("viewportWidthDp = v6Metrics.usableWidthDp", grid)
         self.assertIn("viewportHeightDp = v6Metrics.usableHeightDp", grid)
         self.assertIn("gridWidthDp = maxWidth.value", grid)
         self.assertIn("gridHeightDp = maxHeight.value", grid)
         self.assertIn("paneConstrained = v6PaneConstrained", grid)
         self.assertIn("v6CatalogGridColumnCount(", self.read(TV_GRID))  # TV/fold path remains preserved
+        self.assertIn("v6ContentGridColumns(", self.read(TV_GRID))
 
 
 if __name__ == "__main__":

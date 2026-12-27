@@ -55,10 +55,14 @@ class V6HorizonR04ContractTest(unittest.TestCase):
             "AR", "EN", "FR", "TR", "HD", "FHD", "UHD", "4K",
         ):
             self.assertIn(tag, formatter)
-        self.assertIn(r"[ \\t]*:[ \\t]*", formatter)
+        self.assertIn("V6_DISPLAY_NOISE_CLASS", formatter)
+        self.assertIn("RegexOption.IGNORE_CASE", formatter)
         self.assertIn("while (true)", formatter)
-        self.assertIn("if (next.isBlank()) return raw", formatter)
-        self.assertIn("return current.ifEmpty { raw }", formatter)
+        self.assertIn("if (next.isBlank())", formatter)
+        self.assertIn("V6DisplayText(text = raw, primaryText = raw)", formatter)
+        self.assertIn("val cleaned = current.ifEmpty { raw }", formatter)
+        self.assertIn("enum class V6DisplayTextType", theme)
+        self.assertIn("V6DisplayTextType.CHANNEL", formatter)
         self.assertNotIn("lowercase", formatter)
         # Home hero, VOD cards and Continue Watching all route their display title through it.
         shell = self.read(MAIN_SHELL)
@@ -67,9 +71,10 @@ class V6HorizonR04ContractTest(unittest.TestCase):
         self.assertIn("val displayTitle = v6DisplayTitle(title)", shell)
         self.assertIn("val displayTitle = v6DisplayTitle(item.name)", components)
         self.assertIn("val displayTitle = v6DisplayTitle(historyPrimaryTitle(entry))", components)
-        # Canonical identity and semantics remain untouched.
-        self.assertIn("contentDescription = item.name", components)
-        self.assertIn("contentDescription = entry.title", components)
+        # Display-only accessibility descriptions use the cleaned display text, not raw prefixes.
+        self.assertIn("contentDescription = displayTitle", components)
+        self.assertIn("contentDescription = v6DisplayChannelName(item.name)", components)
+        self.assertNotIn("contentDescription = item.name", components)
 
     def test_hero_selection_label_replaces_provider_genre_line(self) -> None:
         shell = self.read(MAIN_SHELL)
@@ -132,8 +137,8 @@ class V6HorizonR04ContractTest(unittest.TestCase):
         self.assertIn("Modifier.aspectRatio(1f)", card)
         self.assertIn("minLines = 2", card)
         self.assertIn("maxLines = 2", card)
-        self.assertIn("text = displayTitle", card)
-        self.assertIn("contentDescription = item.name", card)
+        self.assertIn("text = v6BidiIsolate(displayTitle)", card)
+        self.assertIn("contentDescription = displayTitle", card)
         self.assertIn("combinedClickable(", card)
         self.assertNotIn("v6Style", card)
         self.assertIn("internal fun V6ContinueWatchingCard(", components)
@@ -168,13 +173,15 @@ class V6HorizonR04ContractTest(unittest.TestCase):
         self.assertIn("restoreSearchFocus = true", header)
         self.assertIn("searchTriggerRequester.requestFocus()", header)
         self.assertIn("HulkTextField(", header)
-        self.assertIn("R.drawable.v6_ic_repeat", header)
-        self.assertIn("R.drawable.v6_ic_search", header)
-        self.assertLess(header.index("R.drawable.v6_ic_repeat"), header.index("R.drawable.v6_ic_search"))
+        self.assertIn("R.drawable.v6_header_ic_repeat", header)
+        self.assertIn("R.drawable.v6_header_ic_search", header)
+        self.assertIn("R.drawable.v6_header_ic_close", header)
+        self.assertLess(header.index("R.drawable.v6_header_ic_repeat"), header.index("R.drawable.v6_header_ic_search"))
         self.assertIn("contentAlignment = AbsoluteAlignment.CenterRight", header) if False else None
         manager = self.section(shell, "internal fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
         self.assertIn("preferredWidth = (v6Metrics.unitDp * 31f).dp", manager)
-        self.assertIn("contentAlignment = AbsoluteAlignment.CenterRight", manager)
+        self.assertIn("centeredTvPanel: Boolean = false", manager)
+        self.assertIn("contentAlignment = if (centeredTvPanel) Alignment.Center else AbsoluteAlignment.CenterRight", manager)
         row = self.section(shell, "private fun LiveCategoryManagerRow(", "@Composable\\nprivate fun HomeSectionManagerRow(") if "HomeSectionManagerRow" in shell[shell.index("private fun LiveCategoryManagerRow("):] else shell[shell.index("private fun LiveCategoryManagerRow("):]
         self.assertLess(row.index("R.drawable.v6_ic_grip"), row.index("text = positionLabel"))
         self.assertLess(row.index("text = positionLabel"), row.index("v6BidiIsolate(category.name)"))
@@ -182,7 +189,7 @@ class V6HorizonR04ContractTest(unittest.TestCase):
         self.assertIn("R.drawable.v6_ic_hide", row)
         home_manager = self.read(HOME_MANAGER)
         self.assertIn("preferredWidth = (v6Metrics.unitDp * 31f).dp", home_manager)
-        self.assertIn("contentAlignment = AbsoluteAlignment.CenterRight", home_manager)
+        self.assertIn("contentAlignment = if (tvFamily) Alignment.Center else AbsoluteAlignment.CenterRight", home_manager)
         self.assertIn("positionLabel = (index + 1).toString().padStart(2, '0')", home_manager)
         self.assertIn("R.drawable.v6_ic_grip", home_manager)
         chrome = self.read(CHROME)

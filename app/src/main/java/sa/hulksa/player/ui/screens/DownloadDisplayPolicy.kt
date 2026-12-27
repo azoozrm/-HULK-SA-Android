@@ -1,5 +1,6 @@
 package sa.hulksa.player.ui.screens
 
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import sa.hulksa.player.model.OfflineDownload
 import sa.hulksa.player.ui.components.stripTerminalDecoration
 
@@ -15,7 +16,7 @@ internal data class DownloadDisplayIdentity(
  */
 internal fun downloadDisplayIdentity(item: OfflineDownload): DownloadDisplayIdentity {
     val seriesTitle = item.seriesTitle?.takeIf { it.isNotBlank() }
-    val title = seriesTitle ?: item.title
+    val title = v6DisplayTitle(seriesTitle ?: item.title)
     val metadata = if (item.streamKind == "movie") {
         "فلم"
     } else {

@@ -42,6 +42,8 @@ class HorizonGoldR04gPolicyTest {
             "4K-FR-HDR: Le Film" to "Le Film",
             "WIT: Dogs 7" to "Dogs 7",
             "AR-PTV: Dogs 7" to "Dogs 7",
+            "ar-kh: آخر ضوء" to "آخر ضوء",
+            "Ar: الفيلم" to "الفيلم",
         )
         for ((raw, expected) in positives) {
             assertEquals(raw, expected, v6DisplayTitle(raw))
@@ -72,7 +74,6 @@ class HorizonGoldR04gPolicyTest {
             "SHOW: The Story",
             "INX: The Story",
             "ARAB: The Story",
-            "ar-kh: آخر ضوء",
             "4K-AR آخر ضوء",
         )
         for (raw in unchanged) {

@@ -209,6 +209,7 @@ import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.PhysicalLeftProgressFill
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 
 private const val CONTROLS_TIMEOUT_MS = 5_000L
@@ -642,15 +643,17 @@ fun PlayerScreen(
     val playerDisplayTitle = remember(request) {
         val seriesTitle = request.seriesTitle?.trim().orEmpty()
         val episodeTitle = request.episodeTitle?.trim().orEmpty()
-        if (
-            request.streamKind.equals("series", ignoreCase = true) &&
-            seriesTitle.isNotBlank() &&
-            episodeTitle.startsWith(seriesTitle, ignoreCase = true)
-        ) {
-            episodeTitle
-        } else {
-            request.title
-        }
+        v6DisplayTitle(
+            if (
+                request.streamKind.equals("series", ignoreCase = true) &&
+                seriesTitle.isNotBlank() &&
+                episodeTitle.startsWith(seriesTitle, ignoreCase = true)
+            ) {
+                episodeTitle
+            } else {
+                request.title
+            },
+        )
     }
     var candidateIndex by remember(playerSession) {
         mutableIntStateOf(playerSession.firstCandidateIndex ?: 0)
@@ -3061,7 +3064,7 @@ fun PlayerScreen(
             !autoplayCountdownBlocked
         ) {
             NextEpisodePrompt(
-                title = nextEpisodeTitle,
+                title = v6DisplayTitle(nextEpisodeTitle),
                 seconds = nextCountdown,
                 playFocusRequester = nextEpisodePlayFocus,
                 cancelFocusRequester = nextEpisodeCancelFocus,

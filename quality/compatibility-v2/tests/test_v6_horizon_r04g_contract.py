@@ -161,12 +161,12 @@ class V6HorizonR04gContractTest(unittest.TestCase):
             "combinedClickable(",
             "onRemoveRequested: ((HistoryEntry, Boolean) -> Unit)? = null",
             "val displayTitle = v6DisplayTitle(title)",
-            "text = displayTitle",
+            "text = v6BidiIsolate(displayTitle)",
             "Modifier.aspectRatio(1f)",
             ".padding(horizontal = 8.dp, vertical = 7.dp)",
             "RecentTimeRow(",
             "PhysicalLeftProgressFill(",
-            "contentDescription = title",
+            "contentDescription = displayTitle",
         ):
             self.assertIn(needle, card)
         for absent in ("إزالة من المتابعة", "v6_ic_x", "removeFocused", "showRemoveFocused"):
@@ -217,9 +217,11 @@ class V6HorizonR04gContractTest(unittest.TestCase):
             "EN", "FR", "TR", "FHD", "UHD",
         ):
             self.assertIn(tag, formatter)
-        self.assertIn(r"[ \\t]*:[ \\t]*", formatter)
+        self.assertIn("V6_DISPLAY_NOISE_CLASS", formatter)
+        self.assertIn("RegexOption.IGNORE_CASE", formatter)
         self.assertIn("while (true)", formatter)
-        self.assertIn("if (next.isBlank()) return raw", formatter)
+        self.assertIn("if (next.isBlank())", formatter)
+        self.assertIn("V6DisplayText(text = raw, primaryText = raw)", formatter)
         self.assertNotIn("[A-Z]+", formatter)
         self.assertNotIn("lowercase", formatter)
         self.assertIn('val displayTitle = v6DisplayTitle(historyPrimaryTitle(entry))', self.read(COMPONENTS))

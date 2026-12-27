@@ -208,7 +208,7 @@ class HorizonGoldR04iPolicyTest {
         assertEquals("BE: 55 4K", v6DisplayChannelName("BE: 55 4K"))
         assertEquals("ARAB: 12 HD", v6DisplayChannelName("ARAB: 12 HD"))
         assertEquals("AR:   ", v6DisplayChannelName("AR:   "))
-        assertEquals("HD: 12 4K", v6DisplayChannelName("HD: 12 4K"))
+        assertEquals("12 4K", v6DisplayChannelName("HD: 12 4K"))
     }
 
     @Test

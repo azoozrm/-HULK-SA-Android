@@ -92,6 +92,7 @@ import sa.hulksa.player.ui.components.BrandLogo
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.goldFocusEdge
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import kotlin.math.roundToInt
 
 internal data class LocalNotificationCenterMetrics(
@@ -1637,7 +1638,7 @@ private fun TvLocalNotificationCard(
     val colors = LocalHulkColors.current
     val episode = (notification as? LocalNotificationItem.Episode)?.notification
     val system = (notification as? LocalNotificationItem.System)?.notification
-    val title = episode?.seriesName ?: system?.title.orEmpty()
+    val title = v6DisplayTitle(episode?.seriesName ?: system?.title.orEmpty())
     val detail = if (episode != null) {
         "الموسم ${episode.seasonNumber} • الحلقة ${episode.episodeNumber}"
     } else {
@@ -1809,7 +1810,7 @@ private fun MobileLocalNotificationCard(
     val shape = RoundedCornerShape(14.dp)
     val episode = (notification as? LocalNotificationItem.Episode)?.notification
     val system = (notification as? LocalNotificationItem.System)?.notification
-    val title = episode?.seriesName ?: system?.title.orEmpty()
+    val title = v6DisplayTitle(episode?.seriesName ?: system?.title.orEmpty())
     val detail = if (episode != null) {
         "الموسم ${episode.seasonNumber} • الحلقة ${episode.episodeNumber}"
     } else {
@@ -2014,7 +2015,7 @@ fun NewEpisodeAlertOverlay(
                 )
                 if (!popup.summary) {
                     Text(
-                        text = popup.seriesName.orEmpty(),
+                        text = v6DisplayTitle(popup.seriesName.orEmpty()),
                         color = colors.text,
                         fontSize = if (isTv) 20.sp else 17.sp,
                         fontWeight = FontWeight.Black,

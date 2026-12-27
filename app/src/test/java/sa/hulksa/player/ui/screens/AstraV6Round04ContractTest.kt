@@ -54,8 +54,9 @@ class AstraV6Round04ContractTest {
         assertEquals("مسلسل: الجزء الثاني", v6DisplayTitle("مسلسل: الجزء الثاني"))
         assertEquals("Flat: 4K", v6DisplayTitle("Flat: 4K"))
         assertEquals("Title: 4K", v6DisplayTitle("Title: 4K"))
-        // Case-only differences and unknown or incomplete prefixes stay intact.
-        assertEquals("4k-AR: آخر ضوء", v6DisplayTitle("4k-AR: آخر ضوء"))
+        // r04j: admitted leading tags match case-insensitively; incomplete prefixes stay intact.
+        assertEquals("آخر ضوء", v6DisplayTitle("4k-AR: آخر ضوء"))
+        assertEquals("آخر ضوء", v6DisplayTitle("ar-kh: آخر ضوء"))
         assertEquals("4K آخر ضوء", v6DisplayTitle("4K آخر ضوء"))
         // Empty/blank fallback returns the original string unchanged.
         assertEquals("4K: ", v6DisplayTitle("4K: "))
@@ -99,7 +100,6 @@ class AstraV6Round04ContractTest {
             "INX: The Story",
             "ARAB: The Story",
             "WIX: Dogs 7",
-            "ar-kh: آخر ضوء",
             "4K-AR آخر ضوء",
         )) {
             assertEquals(unchanged, v6DisplayTitle(unchanged))

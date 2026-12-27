@@ -311,7 +311,7 @@ internal fun HomeSectionManagerDialog(
         v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, adaptiveUi.isTelevision, v6Metrics.hasFeatureData,
     )
     val tvFamily = family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.TV
-    val baseOuterMarginDp = (v6Metrics.unitDp * 0.65f).coerceIn(8f, 18f)
+    val baseOuterMarginDp = managementDialogOuterMarginDp(v6Metrics.unitDp)
     val outerVerticalMarginDp = if (tvFamily) {
         homeSectionManagerTvVerticalMarginDp(
             unitDp = v6Metrics.unitDp,
@@ -336,28 +336,23 @@ internal fun HomeSectionManagerDialog(
                     horizontal = baseOuterMarginDp.dp,
                     vertical = outerVerticalMarginDp.dp,
                 ),
-            contentAlignment = AbsoluteAlignment.CenterRight,
+            contentAlignment = if (tvFamily) Alignment.Center else AbsoluteAlignment.CenterRight,
         ) {
             val preferredWidth = (v6Metrics.unitDp * 31f).dp
-            val tvPreferredWidth = homeSectionManagerTvPanelWidthDp(
+            val sharedTvWidth = managementDialogSharedTvWidthDp(
                 usableWidthDp = v6Metrics.usableWidthDp,
                 unitDp = v6Metrics.unitDp,
+                availableSafeWidthDp = maxWidth.value,
             ).dp
             val dialogWidth = when {
                 family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE -> maxWidth
-                tvFamily -> minOf(maxWidth, tvPreferredWidth)
+                tvFamily -> minOf(maxWidth, sharedTvWidth)
                 else -> minOf(maxWidth, preferredWidth)
             }
             val dialogHeight = maxHeight.coerceAtLeast(200.dp)
-            val panelModifier = if (tvFamily) {
-                Modifier
-                    .width(dialogWidth)
-                    .heightIn(max = maxHeight)
-            } else {
-                Modifier
-                    .width(dialogWidth)
-                    .height(dialogHeight)
-            }
+            val panelModifier = Modifier
+                .width(dialogWidth)
+                .height(dialogHeight)
             val shape = RoundedCornerShape((v6Metrics.unitDp * 1.85f).coerceIn(18f, 30f).dp)
             Column(
                 modifier = panelModifier
@@ -400,11 +395,7 @@ internal fun HomeSectionManagerDialog(
                         }
                     },
             ) {
-                val listModifier = if (tvFamily) {
-                    Modifier.weight(1f, fill = false).fillMaxWidth().wrapContentHeight()
-                } else {
-                    Modifier.weight(1f).fillMaxWidth()
-                }
+                val listModifier = Modifier.weight(1f).fillMaxWidth()
                 ManagementDialogHeader(
                     title = "ادارة الرئيسية",
                     closeDescription = if (movingKey != null) "الغاء الترتيب" else "اغلاق",

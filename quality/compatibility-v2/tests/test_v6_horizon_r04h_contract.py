@@ -151,13 +151,12 @@ class V6HorizonR04hContractTest(unittest.TestCase):
         self.assertIn("internal fun homeSectionManagerTvVerticalMarginDp(", manager)
         self.assertIn("headerSpec.markSizeU * unit + headerVerticalPadding * 2f", manager)
         self.assertIn("headerHeightDp + unit * 0.5f", manager)
-        self.assertIn("heightIn(max = maxHeight)", manager)
-        self.assertIn("Modifier.weight(1f, fill = false).fillMaxWidth().wrapContentHeight()", manager)
         self.assertIn("Modifier.weight(1f).fillMaxWidth()", manager)
         self.assertIn(".height(dialogHeight)", manager)
         self.assertIn("preferredWidth = (v6Metrics.unitDp * 31f).dp", manager)
         self.assertIn("homeSectionManagerTvPanelWidthDp(", manager)
-        self.assertIn("contentAlignment = AbsoluteAlignment.CenterRight", manager)
+        self.assertIn("sharedTvWidth = managementDialogSharedTvWidthDp(", manager)
+        self.assertIn("contentAlignment = if (tvFamily) Alignment.Center else AbsoluteAlignment.CenterRight", manager)
         self.assertIn("safeDrawingPadding()", manager)
         self.assertIn("ManagementDialogHeader(", manager)
         self.assertIn("ManagementHintBar(", manager)
@@ -185,9 +184,10 @@ class V6HorizonR04hContractTest(unittest.TestCase):
         self.assertIn("headerUtility = true", header)
         self.assertIn("headerUtility -> Color.White.copy(alpha = .035f)", shell)
         self.assertIn("headerUtility && selected -> v6.action.copy(alpha = .38f)", shell)
-        # Unrelated catalog/header surfaces still use original resources.
-        self.assertIn("painterRes = R.drawable.v6_ic_repeat", shell)
-        self.assertIn("else R.drawable.v6_ic_search", shell)
+        # r04j local catalog controls also use the matching clean outlined header glyphs.
+        self.assertIn("R.drawable.v6_header_ic_repeat", shell)
+        self.assertIn("R.drawable.v6_header_ic_search", shell)
+        self.assertIn("R.drawable.v6_header_ic_close", shell)
 
     def test_regression_tests_cover_all_five_corrections(self) -> None:
         policy = self.read(R04H_TEST)

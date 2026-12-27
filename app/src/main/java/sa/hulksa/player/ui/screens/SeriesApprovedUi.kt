@@ -76,6 +76,8 @@ import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.components.RecentTimeRow
 import sa.hulksa.player.ui.components.goldFocusEdge
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 
 /**
  * Owner-directed Series details content. Four persistent tabs with exclusive content; the season
@@ -384,7 +386,7 @@ internal fun SeriesDetailsInfoGrid(
     modifier: Modifier = Modifier,
 ) {
     val cells = listOfNotNull(
-        series.name.trim().takeIf(String::isNotBlank)?.let { DetailsInfoCell("اسم المسلسل", it) },
+        v6DisplayTitle(series.name).trim().takeIf(String::isNotBlank)?.let { DetailsInfoCell("اسم المسلسل", it) },
         (details?.genre ?: series.genre)?.trim()?.takeIf(String::isNotBlank)?.let { DetailsInfoCell("التصنيف", it) },
         seasonCount?.takeIf { it > 0 }?.let { DetailsInfoCell(label = "المواسم", seasonCount = it) },
         episodeCount?.takeIf { it > 0 }?.let { DetailsInfoCell(label = "الحلقات", episodeCount = it) },
@@ -709,6 +711,7 @@ internal fun EpisodeBoxedCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHulkColors.current
+    val displayTitle = remember(title) { v6DisplayTitle(title) }
     var cardFocused by remember(episodeId) { mutableStateOf(false) }
     var cancelRestorePending by remember(episodeId) { mutableStateOf(false) }
     val shape = RoundedCornerShape(if (isTv) 12.dp else 10.dp)
@@ -779,7 +782,7 @@ internal fun EpisodeBoxedCard(
             if (!artworkUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = artworkUrl,
-                    contentDescription = title,
+                    contentDescription = displayTitle,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                 )
@@ -841,7 +844,7 @@ internal fun EpisodeBoxedCard(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = title,
+                text = v6BidiIsolate(displayTitle),
                 color = colors.text,
                 fontWeight = FontWeight.Black,
                 fontSize = if (isTv) 13.sp else 12.sp,
@@ -852,7 +855,7 @@ internal fun EpisodeBoxedCard(
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = subtitle.orEmpty(),
+                text = v6BidiIsolate(v6DisplayTitle(subtitle.orEmpty())),
                 color = colors.textMuted,
                 fontSize = 9.sp,
                 lineHeight = 11.sp,

@@ -316,6 +316,7 @@ import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayChannelName
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 import java.text.SimpleDateFormat
@@ -3050,7 +3051,7 @@ private fun CinemaHomeScreen(
                         .size(left.widthDp.dp, left.heightDp.dp),
                 ) {
                     V6PaneContextSurface(
-                        title = featured?.name ?: "الرئيسية",
+                        title = featured?.let { v6DisplayTitle(it.name) } ?: "الرئيسية",
                         isTv = isTv,
                     )
                 }
@@ -3071,7 +3072,7 @@ private fun CinemaHomeScreen(
                             .size(upper.widthDp.dp, upper.heightDp.dp),
                     ) {
                         V6PaneContextSurface(
-                            title = featured?.name ?: "الرئيسية",
+                            title = featured?.let { v6DisplayTitle(it.name) } ?: "الرئيسية",
                             isTv = isTv,
                         )
                     }
@@ -4071,7 +4072,7 @@ private fun CinemaHero(
             HeroArtwork(
                 candidates = artworkCandidates,
                 identity = heroIdentity,
-                contentDescription = item.name,
+                contentDescription = displayTitle,
                 phonePortrait = false,
                 phoneWindowHeightDp = heroHeight,
                 phoneWindowTopOffsetDp = 0.dp,
@@ -4121,7 +4122,7 @@ private fun CinemaHero(
                 AstraDeviceFamily.TV, AstraDeviceFamily.TABLET, AstraDeviceFamily.FOLD -> .54f
             }
             HeroCopy(
-                title = item.name,
+                title = displayTitle,
                 item = item,
                 heroIdentity = heroIdentity,
                 isTv = family == AstraDeviceFamily.TV,
@@ -5735,11 +5736,11 @@ internal fun PosterCatalogScreen(
     val categoryCounts = remember(catalog, favoriteSnapshot, state.history, type) {
         deriveCatalogCategoryCounts(catalog, favoriteSnapshot, state.history, type)
     }
-    val categoryAllLabel = if (type == ContentType.MOVIE) "كل الأفلام" else "كل المسلسلات"
+    val categoryAllLabel = if (type == ContentType.MOVIE) "كل الافلام" else "كل المسلسلات"
     val selectedCategoryLabel = when (state.selectedCategoryId) {
         null -> categoryAllLabel
         FAVORITES_CATEGORY_ID -> "المفضلة"
-        CONTINUE_CATEGORY_ID -> "المشاهدة مؤخرًا"
+        CONTINUE_CATEGORY_ID -> "متابعة المشاهدة"
         else -> serverCategories.firstOrNull { it.id == state.selectedCategoryId }?.name ?: title
     }
     LaunchedEffect(categoryStateScope, catalog) {
@@ -6051,6 +6052,7 @@ internal fun PosterCatalogScreen(
                         ?: 0L,
                     onMoveToCategories = categoryFocusRestoreController::requestFromSource,
                     seriesCards = destination == MainDestination.SERIES,
+                    v6PaneConstrained = paneConstrainedLayout,
                 )
             } else if (showingContinue) {
                 if (moviesOfflineEmpty) {
@@ -6063,7 +6065,7 @@ internal fun PosterCatalogScreen(
                     showRetry = state.catalogFailures[type]?.retryable ?: state.errorRetryable,
                 )
                 } else {
-                    EmptyState("لا توجد مشاهدة غير مكتملة في $title")
+                    EmptyState("لا توجد عناصر في متابعة المشاهدة — $title")
                 }
             } else if (catalog == null && type in state.loadingTypes) {
                 LoadingRing(label = "جاري تحميل $title…", modifier = Modifier.align(Alignment.Center))
@@ -6155,7 +6157,7 @@ internal fun PosterCatalogScreen(
                     onRetryDown = { categoryFocusRestoreController.requestFromSource() },
                 )
             }
-            Spacer(Modifier.height((v6Metrics.unitDp * 0.65f).dp))
+            Spacer(Modifier.height((v6Metrics.unitDp * V6_CATALOG_CONTENT_TOP_GAP_U).dp))
         }
     }
     val categoryPane: @Composable (Modifier, (String?) -> Unit) -> Unit = { modifier, onSelect ->
@@ -6228,28 +6230,30 @@ internal fun PosterCatalogScreen(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    Spacer(Modifier.weight(1f))
                     if (openCategoryManager != null) {
+                        Spacer(Modifier.width((unit * 0.42f).coerceIn(4f, 10f).dp))
                         V6ShellGlyphButton(
-                            painterRes = R.drawable.v6_ic_arrange,
+                            painterRes = R.drawable.v6_header_ic_arrange,
                             label = "ادارة الفئات",
                             selected = false,
                             onClick = openCategoryManager,
                             modifier = Modifier.focusRequester(manageCategoriesRequester),
-                            visualSizeDp = (unit * 2.42f).coerceIn(34f, 50f).dp,
+                            visualSizeDp = v6CatalogLocalControlSizeDp(unit),
                             touchMinimum = true,
                             isTelevision = isTv,
+                            headerUtility = true,
                         )
-                        Spacer(Modifier.width((unit * 0.35f).dp))
                     }
+                    Spacer(Modifier.weight(1f))
                     V6ShellGlyphButton(
-                        painterRes = R.drawable.v6_ic_close,
+                        painterRes = R.drawable.v6_header_ic_close,
                         label = "اغلاق",
                         selected = false,
                         onClick = closeDrawer,
-                        visualSizeDp = (unit * 2.42f).coerceIn(34f, 50f).dp,
+                        visualSizeDp = v6CatalogLocalControlSizeDp(unit),
                         touchMinimum = true,
                         isTelevision = isTv,
+                        headerUtility = true,
                     )
                 }
                 V6CategoryPane(
@@ -6410,6 +6414,7 @@ internal fun PosterCatalogScreen(
                         context.saveMovieCommittedCategoryOrderIds(managerScope, ids)
                     }
                 },
+                centeredTvPanel = isTv,
             )
         }
     }
@@ -6434,7 +6439,7 @@ private fun V6PaneContextSurface(title: String, isTv: Boolean) {
                 Modifier.size((metrics.unitDp * 4.9f).coerceIn(36f, 72f).dp),
             )
             Text(
-                text = v6BidiIsolate(title),
+                text = v6BidiIsolate(v6DisplayTitle(title)),
                 color = v6.label,
                 fontSize = if (isTv) 20.sp else 17.sp,
                 fontWeight = FontWeight.Bold,
@@ -6448,7 +6453,81 @@ private fun V6PaneContextSurface(title: String, isTv: Boolean) {
 internal fun v6CatalogHeaderMinHeightDp(unitDp: Float): Dp =
     (unitDp.coerceAtLeast(1f) * 3.35f).coerceIn(40f, 64f).dp
 
-internal const val V6_CATALOG_DIVIDER_ALPHA = 0.50f
+/** Shared compact-catalog vertical gap between a header row and its first card/category row. */
+internal const val V6_CATALOG_CONTENT_TOP_GAP_U = 0.70f
+
+/** Shared visual dimension of the three local catalog controls (Search, Refresh, Management). */
+internal fun v6CatalogLocalControlSizeDp(unitDp: Float): Dp =
+    (unitDp.coerceAtLeast(1f) * 2.2f).coerceIn(30f, 46f).dp
+
+/** Outer touch target reserved for one local catalog control before title allocation. */
+internal fun v6CatalogLocalControlOuterSizeDp(unitDp: Float, isTv: Boolean): Dp {
+    val visual = v6CatalogLocalControlSizeDp(unitDp)
+    return maxOf(visual, if (isTv) 40.dp else 48.dp)
+}
+
+/** English-digit, thousands-separated catalog counts. */
+internal fun formatCatalogCount(count: Int): String =
+    String.format(Locale.US, "%,d", count.coerceAtLeast(0))
+
+internal const val V6_CATALOG_DIVIDER_ALPHA = 0.35f
+
+internal enum class V6CatalogTitleLayout {
+    INLINE,
+    COUNT_SECOND_LINE,
+    WRAP_TITLE_WITH_COUNT_BELOW,
+    STACKED_TOOLS_BELOW,
+}
+
+/**
+ * Measured visual width reserved for the compact category trigger: accepted list glyph,
+ * icon-to-label gap and horizontal text padding from the pre-r04j control.
+ */
+internal fun v6CatalogCategoryTriggerChromeWidthDp(unitDp: Float): Float {
+    val unit = unitDp.coerceAtLeast(1f)
+    val icon = (unit * 1.25f).coerceIn(16f, 24f)
+    val gap = unit * 0.55f
+    val horizontalPadding = (unit * 0.85f).coerceIn(12f, 20f)
+    return icon + gap + horizontalPadding * 2f
+}
+
+/** Heading width fed to layout selection; includes measured trigger chrome when present. */
+internal fun v6CatalogHeadingMeasuredWidthDp(
+    textWidthDp: Float,
+    hasCategoryTrigger: Boolean,
+    unitDp: Float,
+): Float = textWidthDp.coerceAtLeast(0f) +
+    if (hasCategoryTrigger) v6CatalogCategoryTriggerChromeWidthDp(unitDp) else 0f
+
+/** Pure measured layout choice shared by the header implementation and JVM regressions. */
+internal fun v6CatalogTitleLayout(
+    availableWidthDp: Float,
+    toolsWidthDp: Float,
+    toolsGapDp: Float,
+    headingOneLineWidthDp: Float,
+    countWidthDp: Float,
+    countGapDp: Float,
+    headingMinWordWidthDp: Float,
+): V6CatalogTitleLayout {
+    val titleArea = (availableWidthDp - toolsWidthDp - toolsGapDp).coerceAtLeast(0f)
+    val tolerance = 0.5f
+    val headingFitsOneLine = headingOneLineWidthDp <= titleArea + tolerance
+    if (
+        headingFitsOneLine &&
+        headingOneLineWidthDp + countGapDp + countWidthDp <= titleArea + tolerance
+    ) {
+        return V6CatalogTitleLayout.INLINE
+    }
+    if (headingFitsOneLine) return V6CatalogTitleLayout.COUNT_SECOND_LINE
+    if (headingMinWordWidthDp <= titleArea + tolerance) {
+        return V6CatalogTitleLayout.WRAP_TITLE_WITH_COUNT_BELOW
+    }
+    return if (headingMinWordWidthDp <= availableWidthDp + tolerance) {
+        V6CatalogTitleLayout.STACKED_TOOLS_BELOW
+    } else {
+        V6CatalogTitleLayout.WRAP_TITLE_WITH_COUNT_BELOW
+    }
+}
 
 @Composable
 private fun V6CatalogHeader(
@@ -6471,10 +6550,8 @@ private fun V6CatalogHeader(
     val metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     val unit = metrics.unitDp
-    val family = astraFamily(
-        metrics.usableWidthDp, metrics.usableHeightDp, isTv, metrics.hasFeatureData,
-    )
-    val phone = family == AstraDeviceFamily.PHONE || family == AstraDeviceFamily.PHONE_FLAT
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
     var searchExpanded by remember(title, resultsLabel) { mutableStateOf(query.isNotBlank()) }
     var restoreSearchFocus by remember { mutableStateOf(false) }
     val searchTriggerRequester = remember { FocusRequester() }
@@ -6482,6 +6559,29 @@ private fun V6CatalogHeader(
     var pickCategoryFocused by remember { mutableStateOf(false) }
     val pickShowFocused = pickCategoryFocused && adaptiveUi.showFocusHighlights
     val pickShape = RoundedCornerShape((unit * 1.0f).coerceIn(12f, 20f).dp)
+    val headingFontSize = if (isTv) 17.sp else MOBILE_SECTION_TITLE_SIZE
+    val countFontSize = if (isTv) 13.sp else MOBILE_SECTION_COUNT_SIZE
+    val headingStyle = LocalTextStyle.current.copy(
+        fontSize = headingFontSize,
+        fontWeight = FontWeight.Bold,
+    )
+    val countStyle = LocalTextStyle.current.copy(
+        fontSize = countFontSize,
+        fontWeight = FontWeight.Medium,
+    )
+    val headingText = resultsLabel
+    val countText = v6BidiIsolate("${formatCatalogCount(resultCount)} $countUnit")
+    val toolSize = v6CatalogLocalControlSizeDp(unit)
+    val toolOuterSize = v6CatalogLocalControlOuterSizeDp(unit, isTv)
+    val toolGap = (unit * 0.42f).dp
+    val titleToolsGap = (unit * 0.55f).coerceIn(4f, 12f).dp
+    val countGap = (unit * 0.85f).dp
+    val hasCategoryTrigger = onOpenCategories != null
+    val triggerIconSizeDp = (unit * 1.25f).coerceIn(16f, 24f)
+    val triggerIconGapDp = unit * 0.55f
+    val triggerPaddingHDp = (unit * 0.85f).coerceIn(12f, 20f)
+    val triggerPaddingVDp = (unit * 0.5f).coerceIn(7f, 12f)
+    val triggerMinHeightDp = (unit * 3.1f).coerceIn(48f, 60f)
 
     LaunchedEffect(searchExpanded) {
         if (searchExpanded) {
@@ -6497,7 +6597,6 @@ private fun V6CatalogHeader(
         searchExpanded = false
         restoreSearchFocus = true
     }
-    val glyphSize = (unit * (if (phone) 2.96f else 2.95f)).coerceIn(40f, 64f).dp
     Column(
         Modifier
             .fillMaxWidth()
@@ -6519,20 +6618,144 @@ private fun V6CatalogHeader(
                 },
             ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("v6-catalog-header-row")
-                .heightIn(min = v6CatalogHeaderMinHeightDp(unit)),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onOpenCategories != null) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val availableWidthDp = maxWidth.value.coerceAtLeast(0f)
+            val headingRawOneLineWidthDp = with(density) {
+                textMeasurer.measure(
+                    text = AnnotatedString(headingText),
+                    style = headingStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                ).size.width.toDp().value
+            }
+            val countWidthDp = with(density) {
+                textMeasurer.measure(
+                    text = AnnotatedString(countText),
+                    style = countStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                ).size.width.toDp().value
+            }
+            val headingRawMinWordWidthDp = headingText
+                .trim()
+                .split(Regex("\\s+"))
+                .filter(String::isNotEmpty)
+                .maxOfOrNull { word ->
+                    with(density) {
+                        textMeasurer.measure(
+                            text = AnnotatedString(word),
+                            style = headingStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                        ).size.width.toDp().value
+                    }
+                } ?: headingRawOneLineWidthDp
+            val headingOneLineWidthDp = v6CatalogHeadingMeasuredWidthDp(
+                headingRawOneLineWidthDp,
+                hasCategoryTrigger,
+                unit,
+            )
+            val headingMinWordWidthDp = v6CatalogHeadingMeasuredWidthDp(
+                headingRawMinWordWidthDp,
+                hasCategoryTrigger,
+                unit,
+            )
+            val toolsWidthDp = with(density) {
+                (toolOuterSize * 2 + toolGap).toPx().toDp().value
+            }
+            val layoutMode = v6CatalogTitleLayout(
+                availableWidthDp = availableWidthDp,
+                toolsWidthDp = toolsWidthDp,
+                toolsGapDp = titleToolsGap.value,
+                headingOneLineWidthDp = headingOneLineWidthDp,
+                countWidthDp = countWidthDp,
+                countGapDp = countGap.value,
+                headingMinWordWidthDp = headingMinWordWidthDp,
+            )
+            val inlineCountTopPaddingDp = if (
+                hasCategoryTrigger && layoutMode == V6CatalogTitleLayout.INLINE
+            ) {
+                val headingMeasure = textMeasurer.measure(
+                    text = AnnotatedString(headingText),
+                    style = headingStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                val countMeasure = textMeasurer.measure(
+                    text = AnnotatedString(countText),
+                    style = countStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                val headingHeightDp = with(density) { headingMeasure.size.height.toDp().value }
+                val headingBaselineDp = with(density) { headingMeasure.firstBaseline.toDp().value }
+                val countBaselineDp = with(density) { countMeasure.firstBaseline.toDp().value }
+                val triggerContentHeightDp = maxOf(
+                    headingHeightDp,
+                    (triggerMinHeightDp - triggerPaddingVDp * 2f).coerceAtLeast(0f),
+                )
+                val headingTopDp = triggerPaddingVDp +
+                    (triggerContentHeightDp - headingHeightDp) / 2f
+                (headingTopDp + headingBaselineDp - countBaselineDp).coerceAtLeast(0f)
+            } else {
+                0f
+            }
+
+            @Composable
+            fun HeaderTools() {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((unit * 0.5f).dp),
+                    horizontalArrangement = Arrangement.spacedBy(toolGap),
                 ) {
+                    // RTL row order: Refresh sits beside the title block, Search is far physical left.
+                    V6ShellGlyphButton(
+                        painterRes = R.drawable.v6_header_ic_repeat,
+                        label = "تحديث المحتويات",
+                        selected = false,
+                        onClick = onRefresh,
+                        modifier = (if (refreshRequester != null) {
+                            Modifier.focusRequester(refreshRequester)
+                        } else {
+                            Modifier
+                        }).testTag("v6-catalog-refresh"),
+                        visualSizeDp = toolSize,
+                        touchMinimum = !isTv,
+                        isTelevision = adaptiveUi.isTelevision,
+                        headerUtility = true,
+                    )
+                    V6ShellGlyphButton(
+                        painterRes = if (searchExpanded) {
+                            R.drawable.v6_header_ic_close
+                        } else {
+                            R.drawable.v6_header_ic_search
+                        },
+                        label = if (searchExpanded) "اغلاق البحث" else "بحث في هذا القسم",
+                        selected = searchExpanded,
+                        onClick = {
+                            if (searchExpanded) {
+                                searchExpanded = false
+                                restoreSearchFocus = true
+                            } else {
+                                searchExpanded = true
+                            }
+                        },
+                        modifier = Modifier
+                            .focusRequester(searchTriggerRequester)
+                            .testTag("v6-catalog-search"),
+                        visualSizeDp = toolSize,
+                        touchMinimum = !isTv,
+                        isTelevision = adaptiveUi.isTelevision,
+                        headerUtility = true,
+                    )
+                }
+            }
+
+            @Composable
+            fun CategoryHeading(modifier: Modifier = Modifier, expand: Boolean = false) {
+                if (onOpenCategories != null) {
                     Row(
                         modifier = Modifier
+                            .testTag("v6-catalog-category-trigger")
                             .clip(pickShape)
                             .background(v6.utility)
                             .v6FocusEdge(pickShape, pickShowFocused, unit, adaptiveUi.isTelevision)
@@ -6552,94 +6775,122 @@ private fun V6CatalogHeader(
                                 contentDescription = resultsLabel
                                 stateDescription = if (categoriesOpen) "مفتوحة" else "مغلقة"
                             }
-                            .heightIn(min = (unit * 3.1f).coerceIn(48f, 60f).dp)
+                            .heightIn(min = triggerMinHeightDp.dp)
                             .padding(
-                                horizontal = (unit * 0.85f).coerceIn(12f, 20f).dp,
-                                vertical = (unit * 0.5f).coerceIn(7f, 12f).dp,
+                                horizontal = triggerPaddingHDp.dp,
+                                vertical = triggerPaddingVDp.dp,
                             ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((unit * 0.55f).dp),
+                        horizontalArrangement = Arrangement.spacedBy(triggerIconGapDp.dp),
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.v6_ic_list),
                             contentDescription = null,
                             tint = if (categoriesOpen) v6.action else v6.secondary,
-                            modifier = Modifier.size((unit * 1.25f).coerceIn(16f, 24f).dp),
+                            modifier = Modifier.size(triggerIconSizeDp.dp),
                         )
                         Text(
-                            text = v6BidiIsolate(resultsLabel),
+                            text = v6BidiIsolate(headingText),
                             color = v6.text,
-                            fontSize = if (isTv) 27.sp else MOBILE_SECTION_TITLE_SIZE,
+                            fontSize = headingFontSize,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 2,
+                            maxLines = Int.MAX_VALUE,
+                            softWrap = true,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.testTag("v6-catalog-result-heading"),
                         )
                     }
+                } else {
                     Text(
-                        text = v6BidiIsolate("$resultCount $countUnit"),
-                        color = v6.secondary,
-                        fontSize = if (isTv) 10.sp else MOBILE_SECTION_COUNT_SIZE,
-                        maxLines = 1,
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((unit * 0.55f).coerceIn(6f, 14f).dp),
-                ) {
-                    Text(
-                        text = v6BidiIsolate(resultsLabel),
+                        text = v6BidiIsolate(headingText),
                         color = v6.text,
-                        fontSize = if (isTv) 27.sp else MOBILE_SECTION_TITLE_SIZE,
+                        fontSize = headingFontSize,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Right,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Text(
-                        text = v6BidiIsolate("$resultCount $countUnit"),
-                        color = v6.secondary,
-                        fontSize = if (isTv) 10.sp else MOBILE_SECTION_COUNT_SIZE,
-                        maxLines = 1,
+                        maxLines = Int.MAX_VALUE,
+                        softWrap = true,
+                        textAlign = TextAlign.Start,
+                        modifier = (if (expand) Modifier.fillMaxWidth() else modifier)
+                            .testTag("v6-catalog-result-heading"),
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy((unit * 0.42f).dp),
-            ) {
-                // RTL row order: Refresh sits beside the result block, Search is physical-leftmost.
-                V6ShellGlyphButton(
-                    painterRes = R.drawable.v6_ic_repeat,
-                    label = "تحديث المحتويات",
-                    selected = false,
-                    onClick = onRefresh,
-                    modifier = if (refreshRequester != null) {
-                        Modifier.focusRequester(refreshRequester)
-                    } else Modifier,
-                    visualSizeDp = glyphSize,
-                    touchMinimum = !isTv,
-                    isTelevision = adaptiveUi.isTelevision,
+
+            @Composable
+            fun CountText(modifier: Modifier = Modifier) {
+                Text(
+                    text = countText,
+                    color = v6.secondary,
+                    fontSize = countFontSize,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Start,
+                    modifier = modifier.testTag("v6-catalog-result-count"),
                 )
-                V6ShellGlyphButton(
-                    painterRes = if (searchExpanded) R.drawable.v6_ic_close else R.drawable.v6_ic_search,
-                    label = if (searchExpanded) "اغلاق البحث" else "بحث في هذا القسم",
-                    selected = searchExpanded,
-                    onClick = {
-                        if (searchExpanded) {
-                            searchExpanded = false
-                            restoreSearchFocus = true
+            }
+
+            if (layoutMode == V6CatalogTitleLayout.STACKED_TOOLS_BELOW) {
+                Column(Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("v6-catalog-header-row"),
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                        CategoryHeading(expand = !hasCategoryTrigger)
+                        Spacer(Modifier.height((unit * 0.15f).dp))
+                        CountText(Modifier.fillMaxWidth())
+                    }
+                    Spacer(Modifier.height((unit * 0.35f).coerceIn(4f, 8f).dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        HeaderTools()
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("v6-catalog-header-row")
+                        .heightIn(min = v6CatalogHeaderMinHeightDp(unit)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        if (layoutMode == V6CatalogTitleLayout.INLINE) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = if (hasCategoryTrigger) {
+                                    Alignment.Top
+                                } else {
+                                    Alignment.CenterVertically
+                                },
+                                horizontalArrangement = Arrangement.spacedBy(countGap),
+                            ) {
+                                CategoryHeading(modifier = Modifier.alignByBaseline())
+                                if (hasCategoryTrigger) {
+                                    CountText(
+                                        Modifier.padding(top = inlineCountTopPaddingDp.dp),
+                                    )
+                                } else {
+                                    CountText(Modifier.alignByBaseline())
+                                }
+                            }
                         } else {
-                            searchExpanded = true
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.Start,
+                            ) {
+                                CategoryHeading(expand = !hasCategoryTrigger)
+                                Spacer(Modifier.height((unit * 0.15f).dp))
+                                CountText(Modifier.fillMaxWidth())
+                            }
                         }
-                    },
-                    modifier = Modifier.focusRequester(searchTriggerRequester),
-                    visualSizeDp = glyphSize,
-                    touchMinimum = !isTv,
-                    isTelevision = adaptiveUi.isTelevision,
-                )
+                    }
+                    Spacer(Modifier.width(titleToolsGap))
+                    HeaderTools()
+                }
             }
         }
         if (searchExpanded) {
@@ -6677,7 +6928,10 @@ private fun V6CategoryPane(
 ) {
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
+    val adaptiveUi = LocalAdaptiveUi.current
     val unit = v6Metrics.unitDp
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val paneSaveFocusRequester = remember { FocusRequester() }
@@ -6693,6 +6947,33 @@ private fun V6CategoryPane(
     val orderedIds = remember(serverCategories) { serverCategories.map(Category::id) }
     var paneHasFocus by remember { mutableStateOf(false) }
     val leadingIds = remember { listOf<String?>(null, FAVORITES_CATEGORY_ID, CONTINUE_CATEGORY_ID) }
+    val countStyle = LocalTextStyle.current.copy(
+        fontSize = if (isTv) 13.sp else MOBILE_SECTION_COUNT_SIZE,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+    )
+    val countColumnWidthDp = remember(counts, serverCategories, isTv, density.fontScale, density.density) {
+        val values = buildList {
+            counts?.all?.let(::add)
+            counts?.favorites?.let(::add)
+            counts?.recent?.let(::add)
+            serverCategories.forEach { category ->
+                counts?.byCategory?.get(category.id)?.let(::add)
+            }
+        }
+        val widestPx = values.maxOfOrNull { value ->
+            // Measure the same RTL-isolated string rendered by CategoryCount; measuring only the
+            // bare digits under-measures the column and clips multi-digit counts at the box edge.
+            textMeasurer.measure(
+                text = AnnotatedString(v6BidiIsolate(formatCatalogCount(value))),
+                style = countStyle,
+                maxLines = 1,
+                softWrap = false,
+            ).size.width
+        } ?: 0
+        with(density) { widestPx.toDp().value }
+    }
+    val tightRowSpacing = isTv || v6Metrics.fontScale >= 1.5f
 
     fun selectedFocusTarget(): CategoryFocusTarget? {
         val targetIndex = selectedCategoryFocusIndex(
@@ -6759,13 +7040,25 @@ private fun V6CategoryPane(
 
     @Composable
     fun CategoryCount(count: Int?, selected: Boolean) {
-        if (count == null) return
-        Text(
-            text = v6BidiIsolate(count.toString()),
-            color = if (selected) v6.action else v6.secondary,
-            fontSize = if (isTv) 10.sp else MOBILE_SECTION_COUNT_SIZE,
-            maxLines = 1,
-        )
+        val columnWidth = countColumnWidthDp.coerceAtLeast(0f).dp
+        Box(
+            modifier = Modifier
+                .width(columnWidth)
+                .testTag("v6-category-count"),
+            contentAlignment = AbsoluteAlignment.CenterLeft,
+        ) {
+            if (count != null) {
+                Text(
+                    text = v6BidiIsolate(formatCatalogCount(count)),
+                    color = if (selected) v6.action else v6.secondary,
+                    fontSize = if (isTv) 13.sp else MOBILE_SECTION_COUNT_SIZE,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
     }
 
     Column(
@@ -6784,22 +7077,26 @@ private fun V6CategoryPane(
                 Text(
                     text = "الفئات",
                     color = v6.text,
-                    fontSize = if (isTv) 20.sp else 17.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("v6-category-heading"),
                 )
-                Spacer(Modifier.weight(1f))
                 if (onManageCategories != null) {
+                    Spacer(Modifier.width((unit * 0.42f).coerceIn(4f, 10f).dp))
                     V6ShellGlyphButton(
-                        painterRes = R.drawable.v6_ic_arrange,
+                        painterRes = R.drawable.v6_header_ic_arrange,
                         label = "ادارة الفئات",
                         selected = false,
                         onClick = onManageCategories,
-                        modifier = if (manageCategoriesRequester != null) {
+                        modifier = (if (manageCategoriesRequester != null) {
                             Modifier.focusRequester(manageCategoriesRequester)
-                        } else Modifier,
-                        visualSizeDp = (unit * 2.2f).coerceIn(30f, 46f).dp,
+                        } else {
+                            Modifier
+                        }).testTag("v6-catalog-manage"),
+                        visualSizeDp = v6CatalogLocalControlSizeDp(unit),
                         touchMinimum = !isTv,
-                        isTelevision = isTv,
+                        isTelevision = adaptiveUi.isTelevision,
+                        headerUtility = true,
                     )
                 }
             }
@@ -6854,8 +7151,10 @@ private fun V6CategoryPane(
                     } else Modifier,
                 ),
             contentPadding = PaddingValues(
-                horizontal = (unit * 0.35f).dp,
-                vertical = (unit * 0.35f).dp,
+                start = (unit * 0.35f).dp,
+                end = (unit * 0.35f).dp,
+                top = (unit * (if (showHeader) V6_CATALOG_CONTENT_TOP_GAP_U else 0.35f)).dp,
+                bottom = (unit * 0.35f).dp,
             ),
             verticalArrangement = Arrangement.spacedBy((unit * 0.4f).dp),
         ) {
@@ -6865,6 +7164,9 @@ private fun V6CategoryPane(
                     selected = selectedId == null,
                     onClick = { onSelect(null) },
                     iconRes = R.drawable.v6_ic_grid,
+                    isTv = isTv,
+                    countColumnWidth = countColumnWidthDp.dp,
+                    tightSpacing = tightRowSpacing,
                     onFocusChanged = { focusRestoreController.onTargetFocusChanged(null, it) },
                     trailing = { CategoryCount(counts?.all, selectedId == null) },
                     modifier = Modifier.categoryChipFocus(
@@ -6880,6 +7182,9 @@ private fun V6CategoryPane(
                     selected = selectedId == FAVORITES_CATEGORY_ID,
                     onClick = { onSelect(FAVORITES_CATEGORY_ID) },
                     iconRes = R.drawable.v6_ic_favorites,
+                    isTv = isTv,
+                    countColumnWidth = countColumnWidthDp.dp,
+                    tightSpacing = tightRowSpacing,
                     onFocusChanged = { focusRestoreController.onTargetFocusChanged(FAVORITES_CATEGORY_ID, it) },
                     trailing = { CategoryCount(counts?.favorites, selectedId == FAVORITES_CATEGORY_ID) },
                     modifier = Modifier.categoryChipFocus(
@@ -6890,10 +7195,13 @@ private fun V6CategoryPane(
             }
             item(key = "v6-cat-recent") {
                 V6CategoryRow(
-                    label = "المشاهدة مؤخرًا",
+                    label = "متابعة المشاهدة",
                     selected = selectedId == CONTINUE_CATEGORY_ID,
                     onClick = { onSelect(CONTINUE_CATEGORY_ID) },
                     iconRes = R.drawable.v6_ic_clock,
+                    isTv = isTv,
+                    countColumnWidth = countColumnWidthDp.dp,
+                    tightSpacing = tightRowSpacing,
                     onFocusChanged = { focusRestoreController.onTargetFocusChanged(CONTINUE_CATEGORY_ID, it) },
                     trailing = { CategoryCount(counts?.recent, selectedId == CONTINUE_CATEGORY_ID) },
                     modifier = Modifier.categoryChipFocus(
@@ -6907,6 +7215,9 @@ private fun V6CategoryPane(
                     label = category.name,
                     selected = selectedId == category.id,
                     onClick = { onSelect(category.id) },
+                    isTv = isTv,
+                    countColumnWidth = countColumnWidthDp.dp,
+                    tightSpacing = tightRowSpacing,
                     onFocusChanged = { focusRestoreController.onTargetFocusChanged(category.id, it) },
                     trailing = { CategoryCount(counts?.byCategory?.get(category.id), selectedId == category.id) },
                     modifier = Modifier.categoryChipFocus(
@@ -7764,7 +8075,7 @@ private fun LiveStage(
                 if (!item.posterUrl.isNullOrBlank() && !artworkFailed) {
                     AsyncImage(
                         model = item.posterUrl,
-                        contentDescription = item.name,
+                        contentDescription = v6DisplayChannelName(item.name),
                         modifier = Modifier.fillMaxSize().padding(14.dp),
                         contentScale = ContentScale.Fit,
                         onError = { artworkFailed = true },
@@ -7780,7 +8091,7 @@ private fun LiveStage(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    item.name,
+                    text = v6BidiIsolate(v6DisplayChannelName(item.name)),
                     color = colors.text,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
@@ -9271,7 +9582,7 @@ private fun DownloadTvRowArtwork(
         if (!item.posterUrl.isNullOrBlank()) {
             AsyncImage(
                 model = item.posterUrl,
-                contentDescription = item.title,
+                contentDescription = downloadDisplayIdentity(item).title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
@@ -9649,15 +9960,10 @@ private fun ContentGrid(
       val v6Family = astraFamily(
           v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, isTv, v6Metrics.hasFeatureData,
       )
-      val v6HorizontalSpacing = when (v6Family) {
-          AstraDeviceFamily.PHONE, AstraDeviceFamily.PHONE_FLAT -> (v6Metrics.unitDp * 0.85f).dp
-          AstraDeviceFamily.FOLD -> (v6Metrics.unitDp * 1.0f).dp
-          AstraDeviceFamily.TABLET -> (v6Metrics.unitDp * 1.3f).dp
-          AstraDeviceFamily.TV -> (v6Metrics.unitDp * 1.1f).dp
-      }
-      val v6VerticalSpacing = (v6Metrics.unitDp * 1.5f).dp
+      val v6HorizontalSpacing = v6CatalogGridHorizontalSpacingDp(v6Family, v6Metrics.unitDp).dp
+      val v6VerticalSpacing = v6CatalogGridVerticalSpacingDp(v6Metrics.unitDp).dp
       val v6Columns = if (v6CatalogGrid) {
-          v6ContentGridColumns(
+          v6CatalogGridColumns(
               viewportWidthDp = v6Metrics.usableWidthDp,
               viewportHeightDp = v6Metrics.usableHeightDp,
               gridWidthDp = maxWidth.value,
@@ -9665,9 +9971,8 @@ private fun ContentGrid(
               fontScale = v6Metrics.fontScale,
               isTelevision = isTv,
               paneConstrained = v6PaneConstrained,
-              horizontalPaddingDp = 0f,
               horizontalSpacingDp = v6HorizontalSpacing.value,
-              minCellWidthDp = 100f,
+              homePreferredCardWidthDp = null,
           )
       } else 0
       LazyVerticalGrid(
@@ -9682,7 +9987,7 @@ private fun ContentGrid(
         contentPadding = if (v6CatalogGrid) {
             PaddingValues(
                 start = 0.dp,
-                top = (v6Metrics.unitDp * 0.4f).dp,
+                top = 0.dp,
                 end = 0.dp,
                 bottom = (v6Metrics.unitDp * 1.65f).dp,
             )
@@ -9701,6 +10006,7 @@ private fun ContentGrid(
             val restore = remembered.itemKey == key || index == targetIndex
             val cardModifier = Modifier
                 .fillMaxWidth()
+                .then(if (v6CatalogGrid) Modifier.testTag("v6-catalog-card") else Modifier)
                 .then(
                     if (index == 0 && firstItemFocusRequester != null) {
                         Modifier.focusRequester(firstItemFocusRequester)
@@ -9723,6 +10029,7 @@ private fun ContentGrid(
                     modifier = cardModifier,
                     onLongClick = { onToggleFavorite(item) },
                     onFocused = { navigationMemory.save(destination, key, index) },
+                    catalogPresentation = true,
                 )
             } else if (destination == MainDestination.SERIES) {
                 SeriesCatalogBoxedCard(
@@ -9732,6 +10039,7 @@ private fun ContentGrid(
                     modifier = cardModifier,
                     onLongClick = { onToggleFavorite(item) },
                     onFocused = { navigationMemory.save(destination, key, index) },
+                    catalogPresentation = true,
                 )
             } else {
                 UniversalPosterCard(
@@ -9782,15 +10090,15 @@ private fun BoxedHistoryGrid(
     focusContentRequestId: Long = 0L,
     onMoveToCategories: (() -> Boolean)? = null,
     seriesCards: Boolean = false,
+    v6PaneConstrained: Boolean = false,
 ) {
     val adaptiveUi = LocalAdaptiveUi.current
-    val metrics = remember(adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
-        tvCatalogMetrics(
-            screenWidthDp = adaptiveUi.screenWidthDp,
-            screenHeightDp = adaptiveUi.screenHeightDp,
-            boxedCards = true,
-        )
-    }
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val v6Family = astraFamily(
+        v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, isTv, v6Metrics.hasFeatureData,
+    )
+    val v6GridHorizontalSpacingDp = v6CatalogGridHorizontalSpacingDp(v6Family, v6Metrics.unitDp)
+    val v6GridVerticalSpacingDp = v6CatalogGridVerticalSpacingDp(v6Metrics.unitDp)
     val remembered = navigationMemory.position(destination)
     // The existing category handoff sets focusFirstItemRequestId and therefore targets
     // index == 0; the removal transaction below owns later stable-key focus.
@@ -9917,36 +10225,36 @@ private fun BoxedHistoryGrid(
     val focusRevealState = remember { MovieHistoryFocusRevealState() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val focusInsetPx = with(density) { metrics.focusViewportInsetDp.dp.roundToPx() }
-        val safeBottomInsetPx = with(density) { metrics.focusSafeBottomInsetDp.dp.roundToPx() }
-        val horizontalSpacing = metrics.horizontalSpacingDp.dp
-        val verticalSpacing = metrics.verticalSpacingDp.dp
-        val horizontalContentPadding = metrics.horizontalContentPaddingDp.dp
-        val focusSafeEndPadding = metrics.endContentPaddingDp.dp
-        val bottomContentPadding = metrics.bottomContentPaddingDp.dp
-        val columnCount = if (isTv) {
-            val availableGridWidth = (
-                maxWidth - horizontalContentPadding - focusSafeEndPadding
-            ).coerceAtLeast(metrics.minCellWidthDp.dp)
-            movieCatalogColumnCount(
-                availableWidthDp = availableGridWidth.value,
-                spacingDp = horizontalSpacing.value,
-                minCellWidthDp = metrics.minCellWidthDp,
-            )
-        } else {
-            0
-        }
-        // Recent cards now share the catalog's measured footer/artwork contract so the complete
-        // footer, progress and focus edge stay inside the real remaining viewport when the header
-        // grows or shrinks.
-        val cellWidth = if (isTv) {
-            ((maxWidth - horizontalContentPadding - focusSafeEndPadding -
-                horizontalSpacing * (columnCount - 1)) / columnCount).coerceAtLeast(1.dp)
-        } else {
-            0.dp
-        }
+        val focusInsetPx = 0
+        val safeBottomInsetPx = 0
+        val horizontalSpacing = v6GridHorizontalSpacingDp.dp
+        val verticalSpacing = v6GridVerticalSpacingDp.dp
+        val bottomContentPadding = (v6Metrics.unitDp * 1.65f).dp
+        val columnCount = v6CatalogGridColumns(
+            viewportWidthDp = v6Metrics.usableWidthDp,
+            viewportHeightDp = v6Metrics.usableHeightDp,
+            gridWidthDp = maxWidth.value,
+            gridHeightDp = maxHeight.value,
+            fontScale = v6Metrics.fontScale,
+            isTelevision = isTv,
+            paneConstrained = v6PaneConstrained,
+            horizontalSpacingDp = v6GridHorizontalSpacingDp,
+            homePreferredCardWidthDp = if (isTv && !v6PaneConstrained) {
+                homeBoxedCardWidth(
+                    isTv = true,
+                    screenWidthDp = adaptiveUi.screenWidthDp,
+                    screenHeightDp = adaptiveUi.screenHeightDp,
+                ).value
+            } else {
+                null
+            },
+        )
+        // Continue Watching shares the regular Movies/Series catalog cell geometry so a one- or
+        // two-item history grid never enlarges individual cards.
+        val cellWidth = ((maxWidth - horizontalSpacing * (columnCount - 1)) / columnCount)
+            .coerceAtLeast(1.dp)
         val usableGridHeightPx = with(density) {
-            (maxHeight - horizontalContentPadding - safeBottomInsetPx.toDp()).coerceAtLeast(1.dp).roundToPx()
+            (maxHeight - bottomContentPadding).coerceAtLeast(1.dp).roundToPx()
         }
         var boxedFooterHeightPx by remember(entries) { mutableStateOf(0) }
         val compactArtworkHeightPx = if (isTv && boxedFooterHeightPx > 0 && cellWidth > 0.dp) {
@@ -10065,19 +10373,15 @@ private fun BoxedHistoryGrid(
         }
         LazyVerticalGrid(
             state = gridState,
-            columns = if (isTv) GridCells.Fixed(columnCount) else GridCells.Adaptive(105.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (isTv) horizontalSpacing else 9.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isTv) verticalSpacing else 10.dp),
-            contentPadding = if (isTv) {
-                PaddingValues(
-                    start = horizontalContentPadding,
-                    top = horizontalContentPadding,
-                    end = focusSafeEndPadding,
-                    bottom = bottomContentPadding,
-                )
-            } else {
-                PaddingValues(5.dp, 5.dp, 5.dp, 28.dp)
-            },
+            columns = GridCells.Fixed(columnCount),
+            horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            contentPadding = PaddingValues(
+                start = 0.dp,
+                top = 0.dp,
+                end = 0.dp,
+                bottom = bottomContentPadding,
+            ),
             modifier = Modifier.fillMaxSize(),
         ) {
             itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
@@ -10086,23 +10390,57 @@ private fun BoxedHistoryGrid(
                     { onOpen(entry) },
                     Modifier
                         .fillMaxWidth()
-                        .then(
-                            if (isTv && onMoveToCategories != null) {
-                                Modifier.onPreviewKeyEvent { event ->
-                                    val row = gridState.layoutInfo.visibleItemsInfo
-                                        .firstOrNull { it.index == index }
-                                        ?.row
-                                    event.type == KeyEventType.KeyDown &&
-                                        event.key == Key.DirectionUp &&
-                                        row == 0 &&
-                                        onMoveToCategories()
+                        .testTag("v6-history-card")
+                        .onPreviewKeyEvent { event ->
+                            val move = when (event.key) {
+                                Key.DirectionLeft -> TvGridFocusMove.LEFT
+                                Key.DirectionRight -> TvGridFocusMove.RIGHT
+                                Key.DirectionUp -> TvGridFocusMove.UP
+                                Key.DirectionDown -> TvGridFocusMove.DOWN
+                                else -> return@onPreviewKeyEvent false
+                            }
+                            if (event.type != KeyEventType.KeyDown) {
+                                return@onPreviewKeyEvent false
+                            }
+                            val nextIndex = nextTvGridFocusIndex(
+                                currentIndex = index,
+                                itemCount = entries.size,
+                                columnCount = columnCount,
+                                move = move,
+                            )
+                            if (nextIndex == null) {
+                                if (
+                                    move == TvGridFocusMove.UP &&
+                                    index < columnCount &&
+                                    onMoveToCategories != null
+                                ) {
+                                    return@onPreviewKeyEvent onMoveToCategories()
                                 }
+                                return@onPreviewKeyEvent move == TvGridFocusMove.LEFT
+                            }
+                            val nextEntry = entries.getOrNull(nextIndex)
+                                ?: return@onPreviewKeyEvent false
+                            val requester = focusRequesters[nextEntry.key]
+                                ?: return@onPreviewKeyEvent false
+                            if (gridState.layoutInfo.visibleItemsInfo.any { it.index == nextIndex }) {
+                                runCatching { requester.requestFocus() }
                             } else {
-                                Modifier
-                            },
-                        ),
+                                focusRevealScope.launch {
+                                    gridState.scrollToItem(nextIndex)
+                                    snapshotFlow {
+                                        gridState.layoutInfo.visibleItemsInfo.any {
+                                            it.index == nextIndex
+                                        }
+                                    }.first { it }
+                                    withFrameNanos { }
+                                    runCatching { requester.requestFocus() }
+                                }
+                            }
+                            true
+                        },
                     identityText = seriesHistoryIdentityText(entry).takeIf { seriesCards },
                     reserveIdentitySlot = seriesCards,
+                    catalogPresentation = true,
                     focusRequester = focusRequesters.getValue(entry.key),
                     onFocused = {
                         logRecentFocus(
@@ -10649,7 +10987,7 @@ private fun CategoryBar(
         if (showContinue) {
             item {
                 FocusButton(
-                    "▶ استكمال اخر مشاهدة",
+                    "▶ متابعة المشاهدة",
                     { onSelect(CONTINUE_CATEGORY_ID) },
                     primary = selectedId == CONTINUE_CATEGORY_ID,
                     compact = true,
@@ -10894,7 +11232,7 @@ private fun CatalogCategoryBar(
         }
         item {
             FocusButton(
-                "اخر مشاهدة",
+                "متابعة المشاهدة",
                 { onSelect(CONTINUE_CATEGORY_ID) },
                 primary = selectedId == CONTINUE_CATEGORY_ID,
                 compact = true,
@@ -11322,6 +11660,7 @@ internal fun CategoryManagerDialog(
     emptyText: String,
     liveStyle: Boolean = false,
     onCommitOrder: ((List<String>) -> Unit)? = null,
+    centeredTvPanel: Boolean = false,
 ) {
     val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
@@ -11432,6 +11771,19 @@ internal fun CategoryManagerDialog(
         withFrameNanos { }
         runCatching { initialFocusRequester.requestFocus() }
     }
+    val baseOuterMarginDp = managementDialogOuterMarginDp(v6Metrics.unitDp)
+    val outerVerticalMarginDp = if (centeredTvPanel) {
+        homeSectionManagerTvVerticalMarginDp(
+            unitDp = v6Metrics.unitDp,
+            screenWidthDp = adaptiveUi.screenWidthDp,
+            screenHeightDp = adaptiveUi.screenHeightDp,
+            usableWidthDp = v6Metrics.usableWidthDp,
+            usableHeightDp = v6Metrics.usableHeightDp,
+            fontScale = v6Metrics.fontScale,
+        )
+    } else {
+        baseOuterMarginDp
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -11441,24 +11793,30 @@ internal fun CategoryManagerDialog(
                 .fillMaxSize()
                 .safeDrawingPadding()
                 .padding(
-                    horizontal = (v6Metrics.unitDp * 0.65f).coerceIn(8f, 18f).dp,
-                    vertical = (v6Metrics.unitDp * 0.65f).coerceIn(8f, 18f).dp,
+                    horizontal = baseOuterMarginDp.dp,
+                    vertical = outerVerticalMarginDp.dp,
                 ),
-            contentAlignment = AbsoluteAlignment.CenterRight,
+            contentAlignment = if (centeredTvPanel) Alignment.Center else AbsoluteAlignment.CenterRight,
         ) {
             val catalogFamily = astraFamily(
                 v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, adaptiveUi.isTelevision, v6Metrics.hasFeatureData,
             )
             val preferredWidth = (v6Metrics.unitDp * 31f).dp
-            val dialogWidth = if (catalogFamily == AstraDeviceFamily.PHONE) {
-                maxWidth
-            } else {
-                minOf(maxWidth, preferredWidth)
+            val sharedTvWidth = managementDialogSharedTvWidthDp(
+                usableWidthDp = v6Metrics.usableWidthDp,
+                unitDp = v6Metrics.unitDp,
+                availableSafeWidthDp = maxWidth.value,
+            ).dp
+            val dialogWidth = when {
+                centeredTvPanel -> minOf(maxWidth, sharedTvWidth)
+                catalogFamily == AstraDeviceFamily.PHONE -> maxWidth
+                else -> minOf(maxWidth, preferredWidth)
             }
             val dialogHeight = maxHeight.coerceAtLeast(200.dp)
             val shape = RoundedCornerShape((v6Metrics.unitDp * 1.85f).coerceIn(18f, 30f).dp)
             Column(
                 modifier = Modifier
+                    .testTag("category-manager-panel")
                     .width(dialogWidth)
                     .height(dialogHeight)
                     .clip(shape)
@@ -12673,6 +13031,11 @@ internal fun HorizonV6ShellHeader(
                         )
                     }
                 }
+            }
+            if (compactFlatHeader && selected == MainDestination.HOME) {
+                // Guaranteed clearance below the active-tab underline so a settled Home scroll can
+                // never place a row heading (for example «متابعة المشاهدة») against the underline.
+                Spacer(Modifier.height((unit * 0.42f).coerceIn(5f, 9f).dp))
             }
         }
         if (menuOpen) {

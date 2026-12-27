@@ -61,6 +61,27 @@ import sa.hulksa.player.ui.theme.LocalHulkV6Colors
 // V6 chrome supersedes NeoNeutralSurfaces.control for migrated management close buttons.
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 
+/** Shared outer safety margin for the premium management-dialog family. */
+internal fun managementDialogOuterMarginDp(unitDp: Float): Float =
+    (unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f).times(0.65f).coerceIn(8f, 18f)
+
+/**
+ * Shared TV management-dialog width: midpoint between the current Home TV width and 31 design
+ * units, clamped to the actually available safe width. Home, Movies and Series TV managers all
+ * use this one measured width so the three dialogs stay consistent.
+ */
+internal fun managementDialogSharedTvWidthDp(
+    usableWidthDp: Float,
+    unitDp: Float,
+    availableSafeWidthDp: Float,
+): Float {
+    val unit = unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f
+    val homeWidth = homeSectionManagerTvPanelWidthDp(usableWidthDp, unit)
+    val categoryWidth = unit * 31f
+    val midpoint = (homeWidth + categoryWidth) * 0.5f
+    return midpoint.coerceAtMost(availableSafeWidthDp.coerceAtLeast(1f))
+}
+
 /** Stable mapping from the Home section registry key to an existing application icon. */
 internal fun homeSectionIcon(sectionKey: String): ImageVector = when (sectionKey) {
     "continue" -> Icons.Rounded.PlayArrow

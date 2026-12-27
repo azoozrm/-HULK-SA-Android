@@ -93,6 +93,8 @@ import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
 import sa.hulksa.player.ui.components.SeriesCatalogBoxedCard
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -476,7 +478,7 @@ private fun MovieDetailsProTvPolished(
                 if (!backdrop.isNullOrBlank()) {
                     AsyncImage(
                         model = backdrop,
-                        contentDescription = item.name,
+                        contentDescription = v6DisplayTitle(item.name),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
@@ -533,7 +535,7 @@ private fun MovieDetailsProTvPolished(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = item.name,
+                        text = v6BidiIsolate(v6DisplayTitle(item.name)),
                         color = Color.White,
                         fontSize = metrics.titleSizeSp.sp,
                         lineHeight = (metrics.titleSizeSp + 5).sp,
@@ -1384,7 +1386,7 @@ private fun SeriesDetailsProTvPolished(
                 if (!backdrop.isNullOrBlank()) {
                     AsyncImage(
                         model = backdrop,
-                        contentDescription = series.name,
+                        contentDescription = v6DisplayTitle(series.name),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
@@ -1441,7 +1443,7 @@ private fun SeriesDetailsProTvPolished(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = series.name,
+                        text = v6BidiIsolate(v6DisplayTitle(series.name)),
                         color = Color.White,
                         fontSize = metrics.titleSizeSp.sp,
                         lineHeight = (metrics.titleSizeSp + 5).sp,
@@ -2097,7 +2099,7 @@ private fun detailsTvUsefulEpisodeTitle(episode: Episode): String? {
         "episode ${episode.episodeNumber}",
         "ep ${episode.episodeNumber}",
     ).any { normalized == it.lowercase(Locale.ROOT) }
-    return title.takeUnless { generic }
+    return v6DisplayTitle(title).takeUnless { generic }
 }
 
 private fun detailsTvMovieDownloadLabel(download: OfflineDownload?): String = when (download?.status) {

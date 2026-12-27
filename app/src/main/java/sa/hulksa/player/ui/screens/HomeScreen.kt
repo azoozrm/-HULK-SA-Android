@@ -47,6 +47,8 @@ import sa.hulksa.player.ui.components.HulkTextField
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.PosterCard
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -275,7 +277,7 @@ private fun FeaturedHero(
         if (!item.posterUrl.isNullOrBlank()) {
             AsyncImage(
                 model = item.posterUrl,
-                contentDescription = item.name,
+                contentDescription = v6DisplayTitle(item.name),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -314,7 +316,7 @@ private fun FeaturedHero(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = item.name,
+                text = v6BidiIsolate(v6DisplayTitle(item.name)),
                 color = Color.White,
                 fontSize = if (isTv) 34.sp else 25.sp,
                 lineHeight = if (isTv) 42.sp else 31.sp,

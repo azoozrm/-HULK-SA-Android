@@ -201,7 +201,7 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertIn("textSizeSp = itemMetrics.textSizeSp", movies)
         self.assertIn("trailingIcon = Icons.Rounded.Favorite", movies)
         self.assertIn("trailingIcon = Icons.Outlined.Schedule", movies)
-        self.assertIn('"اخر مشاهدة"', movies)
+        self.assertIn('"متابعة المشاهدة"', movies)
         self.assertIn("framedBrandBadge = true", movies)
         self.assertNotIn("fun move(", movies)
         self.assertNotIn("prefs.edit()", movies)

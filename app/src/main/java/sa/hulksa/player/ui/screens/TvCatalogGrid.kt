@@ -37,6 +37,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
@@ -301,6 +302,53 @@ internal class TvCatalogFocusMoveState {
     fun pendingTargetIndex(): Int? = pendingTargetIndex
 }
 
+/** Shared V6 catalog grid spacing roles used by Movies/Series and Continue Watching. */
+internal fun v6CatalogGridHorizontalSpacingDp(family: AstraDeviceFamily, unitDp: Float): Float =
+    when (family) {
+        AstraDeviceFamily.PHONE, AstraDeviceFamily.PHONE_FLAT -> unitDp * 0.85f
+        AstraDeviceFamily.FOLD -> unitDp * 1.0f
+        AstraDeviceFamily.TABLET -> unitDp * 1.3f
+        AstraDeviceFamily.TV -> unitDp * 1.1f
+    }
+
+internal fun v6CatalogGridVerticalSpacingDp(unitDp: Float): Float = unitDp * 1.5f
+
+/** One authoritative V6 catalog column calculation shared by the regular and history grids. */
+internal fun v6CatalogGridColumns(
+    viewportWidthDp: Float,
+    viewportHeightDp: Float,
+    gridWidthDp: Float,
+    gridHeightDp: Float,
+    fontScale: Float,
+    isTelevision: Boolean,
+    paneConstrained: Boolean,
+    horizontalSpacingDp: Float,
+    homePreferredCardWidthDp: Float?,
+): Int {
+    if (paneConstrained) {
+        return v6CatalogGridColumnCount(
+            paneWidthDp = gridWidthDp,
+            paneHeightDp = gridHeightDp,
+            fontScale = fontScale,
+            isTelevision = isTelevision,
+            bookOrUnusualPane = true,
+        )
+    }
+    return v6ContentGridColumns(
+        viewportWidthDp = viewportWidthDp,
+        viewportHeightDp = viewportHeightDp,
+        gridWidthDp = gridWidthDp,
+        gridHeightDp = gridHeightDp,
+        fontScale = fontScale,
+        isTelevision = isTelevision,
+        paneConstrained = false,
+        horizontalPaddingDp = 0f,
+        horizontalSpacingDp = horizontalSpacingDp,
+        minCellWidthDp = 100f,
+        preferredCardWidthDp = if (isTelevision) homePreferredCardWidthDp else null,
+    )
+}
+
 @Composable
 internal fun TvCatalogGrid(
     content: List<ContentItem>,
@@ -349,13 +397,8 @@ internal fun TvCatalogGrid(
     val v6Family = astraFamily(
         v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, isTelevision, v6Metrics.hasFeatureData,
     )
-    val v6VerticalSpacing = (v6Metrics.unitDp * 1.5f).dp
-    val v6HorizontalSpacing = when (v6Family) {
-        AstraDeviceFamily.PHONE, AstraDeviceFamily.PHONE_FLAT -> (v6Metrics.unitDp * 0.85f).dp
-        AstraDeviceFamily.FOLD -> (v6Metrics.unitDp * 1.0f).dp
-        AstraDeviceFamily.TABLET -> (v6Metrics.unitDp * 1.3f).dp
-        AstraDeviceFamily.TV -> (v6Metrics.unitDp * 1.1f).dp
-    }
+    val v6VerticalSpacing = v6CatalogGridVerticalSpacingDp(v6Metrics.unitDp).dp
+    val v6HorizontalSpacing = v6CatalogGridHorizontalSpacingDp(v6Family, v6Metrics.unitDp).dp
     val gridHorizontalSpacing = if (v6Catalog) v6HorizontalSpacing else horizontalSpacing
     val gridVerticalSpacing = if (v6Catalog) v6VerticalSpacing else verticalSpacing
     val gridStartPadding = if (v6Catalog) 0.dp else horizontalContentPadding
@@ -504,35 +547,26 @@ internal fun TvCatalogGrid(
         val availableGridWidth = (
             maxWidth - gridStartPadding - gridEndPadding
         ).coerceAtLeast(minCellWidth)
-        val paneColumnCount = if (v6Catalog) {
-            v6CatalogGridColumnCount(
-                paneWidthDp = maxWidth.value,
-                paneHeightDp = maxHeight.value,
-                fontScale = v6Metrics.fontScale,
-                isTelevision = isTelevision,
-                bookOrUnusualPane = v6PaneConstrained,
-            )
-        } else 0
-        val v6ColumnCount = if (!v6Catalog) 0 else if (v6PaneConstrained) {
-            paneColumnCount
-        } else {
-            val homeCardWidthDp = homeBoxedCardWidth(
-                isTv = true,
-                screenWidthDp = adaptiveUi.screenWidthDp,
-                screenHeightDp = adaptiveUi.screenHeightDp,
-            ).value
-            v6ContentGridColumns(
+        val v6ColumnCount = if (!v6Catalog) 0 else {
+            val homeCardWidthDp = if (isTelevision) {
+                homeBoxedCardWidth(
+                    isTv = true,
+                    screenWidthDp = adaptiveUi.screenWidthDp,
+                    screenHeightDp = adaptiveUi.screenHeightDp,
+                ).value
+            } else {
+                null
+            }
+            v6CatalogGridColumns(
                 viewportWidthDp = v6Metrics.usableWidthDp,
                 viewportHeightDp = v6Metrics.usableHeightDp,
                 gridWidthDp = maxWidth.value,
                 gridHeightDp = maxHeight.value,
                 fontScale = v6Metrics.fontScale,
                 isTelevision = isTelevision,
-                paneConstrained = false,
-                horizontalPaddingDp = 0f,
+                paneConstrained = v6PaneConstrained,
                 horizontalSpacingDp = v6HorizontalSpacing.value,
-                minCellWidthDp = 100f,
-                preferredCardWidthDp = homeCardWidthDp,
+                homePreferredCardWidthDp = homeCardWidthDp,
             )
         }
         val columnCount = when {
@@ -614,7 +648,7 @@ internal fun TvCatalogGrid(
             contentPadding = if (isTelevision) {
                 PaddingValues(
                     start = gridStartPadding,
-                    top = if (v6Catalog) (v6Metrics.unitDp * 0.4f).dp else gridStartPadding,
+                    top = if (v6Catalog) 0.dp else gridStartPadding,
                     end = gridEndPadding,
                     bottom = gridBottomPadding,
                 )
@@ -632,6 +666,7 @@ internal fun TvCatalogGrid(
                 val key = contentKeys[index]
                 val cardModifier = Modifier
                     .fillMaxWidth()
+                    .then(if (v6Catalog) Modifier.testTag("v6-catalog-card") else Modifier)
                     .focusRequester(focusRequesters[index])
                     .onPreviewKeyEvent { event ->
                         val move = when (event.key) {
@@ -765,6 +800,7 @@ internal fun TvCatalogGrid(
                             with(density) { heightPx.toDp() }
                         },
                         onFooterHeightMeasured = { boxedFooterHeightPx = it },
+                        catalogPresentation = v6Catalog,
                     )
                 } else {
                     MoviesCatalogBoxedCard(
@@ -778,6 +814,7 @@ internal fun TvCatalogGrid(
                             with(density) { heightPx.toDp() }
                         },
                         onFooterHeightMeasured = { boxedFooterHeightPx = it },
+                        catalogPresentation = v6Catalog,
                     )
                 }
             }

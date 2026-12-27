@@ -2398,6 +2398,111 @@ These clauses supersede only conflicting provisions:
    recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04i/`. Owner acceptance remains
    PENDING.
 
+r04j owner visual-correction round (recorded 2026-12-26; LOCAL_ROUND owner stage 5 on
+published signed owner-test 77, PR #393 MERGE HOLD; all accepted r04f–r04i decisions preserved):
+the owner rejected remaining visual inconsistencies on the physical MIBOX4 build and required
+this complete bounded correction:
+
+1. Movies/Series catalog typography and header: television catalog results headings and the
+   «الفئات» pane heading use IBM Plex Sans Arabic 17sp Bold; result count/unit, non-selected
+   category labels and category counts use 13sp Medium (selected category label 13sp SemiBold)
+   with the existing 16sp category line height. The results header right-aligns the heading to
+   the rightmost poster's physical right edge, places the dynamic English thousands-separated
+   count/unit immediately to its physical left on the same baseline with a `0.85 U` gap, isolates
+   bidi, reserves tool and count widths before title allocation, removes competing weighted
+   spacers, and reflows the complete title or moves count+unit together to a second line without
+   truncation or font reduction at enlarged scales/constrained widths. The results heading and
+   «الفئات» heading share vertical alignment and the first poster row aligns with the first
+   category row through the shared `0.70 U` content-start gap.
+2. Movies/Series categories and controls: physical-right vertical category browser keeps names
+   right-aligned, uses a measured consistent physical-left count column, formats counts with
+   English thousands separators, keeps icons only for All (`كل الافلام` / `كل المسلسلات`),
+   `المفضلة` and `متابعة المشاهدة` (provider categories have no icon or reserved icon slot),
+   wraps complete provider names, applies the subtle dark-gold selection tint, thin physical-right
+   gold stripe and restrained gold text with focus distinct from selection, softens the
+   permanent divider (`V6_CATALOG_DIVIDER_ALPHA = 0.35f`), and uses tight `0.55 U` horizontal
+   row padding / `0.42 U` internal gaps where space is tight while preserving minimum row
+   height. Search/Close, Refresh and Category Management share the circular outlined control
+   treatment at `(2.2 U).coerceIn(30, 46)dp`, softened inactive background/border tokens, clean
+   gold focus, reserved touch targets, Search/Close far physical left, Refresh immediately to
+   its right and Management beside the category heading on one vertical axis; catalog surfaces
+   use `v6.canvas` `#0E0E0E`.
+3. Poster/grid bounded polish: catalog-only opt-in `catalogPresentation` lowers inactive border
+   prominence to 6% white, keeps clean rounded corners and square poster geometry, uses a fixed
+   two-line title slot with bottom anchoring and aligned metadata slots (removing excessive blank
+   space beneath short titles while preserving two-line capacity), preserves clean gold focus
+   transitions and edge clearance, and never changes the accepted default Home cards.
+4. Continue Watching in Movies/Series: all display labels use «متابعة المشاهدة» (selector,
+   drawer, results heading, empty states, notices); `BoxedHistoryGrid` uses the shared
+   `v6CatalogGridColumns`/`v6CatalogGridHorizontalSpacingDp`/`v6CatalogGridVerticalSpacingDp`
+   geometry and matching D-pad arithmetic instead of divergent movie/adaptive policies, never
+   enlarges cards for one/two-item sets, and uses `BoxedHistoryCard` catalog shell parity
+   (border, title slot, spacing, focus) while preserving progress, LTR elapsed/total, season/
+   episode identity, exact resume, independent episode entries, long-press removal, focus
+   restoration, empty states and no visible × control.
+5. Centered shared TV management dialogs: Home, Movies and Series TV managers use the shared
+   `managementDialogSharedTvWidthDp` midpoint between the current Home TV width and `31 U`
+   clamped to safe space, symmetric `homeSectionManagerTvVerticalMarginDp`, horizontal/vertical
+   safe centering, consistent charcoal panel/corner/border/padding, fixed header/close control,
+   fixed interaction hints and an internally scrollable list. Movies/Series opt in explicitly
+   (`centeredTvPanel = isTv`) while the Live manager and normal right-side category browsers
+   remain unchanged; account/profile isolation, ordering/hide/show and focus return persist.
+6. Home favorite/recommended channel cards (`favorite-live`/`popular-live`): both production
+   rows use one unified `v6.end` deep-charcoal card surface with no artwork/footer separation,
+   centered `ContentScale.Fit` logos preserving original aspect ratio and balanced padding
+   (transparent, white, square and wide logos; missing-artwork fallback preserved), cleaned
+   primary channel name, restrained «بث مباشر» secondary copy, quality/channel-number metadata
+   kept visually separate from the primary name, discreet source badges for stripped prefixes
+   so otherwise identical channels remain distinguishable, physical upper-right favorite heart,
+   subtle inactive border and clean gold focus; overall approved card dimensions are preserved.
+7. One shared idempotent type-aware display-only formatter (`v6DisplayText(raw, V6DisplayTextType)`
+   with `v6DisplayTitle`, `v6DisplayChannel`/`v6DisplayChannelName`): explicit case-insensitive
+   allowlist covers `AR:`, `ar:`, `Ar:`, `AR-KH:`, `AR-TR:`, `AR-TR-S:`, `AR-TR-D:`, `AR-DUB:`,
+   `AR-EG:`, `AR-CAM:`, `AR-DOC-S:`, `AR-AS-S:`, `AR-DE:`, `AR-SUBS:`, `AR-PTV:`, `IN:`,
+   `IN-PI:`, `DE:`, `SH:`, `WIT:`, `SS:`, `SA:`, `NM:`, `4K-AR:`, `4K-FR-HDR:`, `8K:`, `4K:`,
+   `FHD:`, `HD:` and every previously approved tag, tolerating stacked prefixes, whitespace and
+   direction marks; natural titles/colons/editions (`Mission: Impossible`, `IT: Chapter Two`,
+   `Flat: 4K`, `ARGO`, `نبض: الجزء الاول`) remain, empty-cleaning fallback returns the original,
+   and cleaning is applied before BiDi isolation/measurement/wrapping/truncation across all active
+   title renderers (Home/hero, Movies, Series, Favorites, Continue Watching, recommendations, Live
+   channels, Search, details, seasons/episodes, Kids, Downloads, player titles/overlays, foldable
+   companion panes, notifications and accessibility descriptions) without mutating raw provider
+   data, stored titles, IDs, categories, DB records, search input/index/matching, sorting, URLs,
+   playback or callbacks. Channel results additionally separate recognized source tags,
+   quality cues and channel numbers for the card hierarchy without inventing metadata. Display
+   isolation keeps complete parenthesized LTR phrases such as `Live In This Moment (2026) (CN)`,
+   `A Different World (2026)` and `(EVENT ONLY)` as one LRI/PDI run so RTL paragraphs never
+   reverse their token order; Arabic and digit runs stay independently isolated.
+8. Permanent Arabic UI writing rule for newly created or modified app-authored Arabic UI text:
+   bare alef `ا` without hamza on alef, vowel marks or tanween; affected required labels are
+   «الافلام», «كل الافلام»، «كل المسلسلات»، «متابعة المشاهدة»، «ادارة الفئات» and
+   «ادارة الرئيسية». Legitimate provider titles, user text and stored metadata are never
+   normalized.
+9. Outstanding adaptive findings: `phone390-series-150` and `fold-book-series-150` reserve the
+   Search/Refresh controls first, remove competing weighted space and reflow/show the complete
+   Search control, complete «كل المسلسلات» title and count without reducing fonts;
+   `fold-book-home-long-mixed` cleans the companion hero title consistently in both Book and
+   Tabletop `V6PaneContextSurface` calls; phone landscape 844×390 at 150% adds measured clearance
+   below the compact inline header so the active tab underline cannot touch the top of
+   «متابعة المشاهدة» after scrolling settles while preserving the complete inline header, wrapped
+   Continue Watching time information and accessible controls. Evidence is recorded in
+   `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04j/`; owner visual acceptance remains PENDING.
+
+r04j-fix1 owner correction (recorded 2026-12-26; LOCAL_ROUND correction on the r04j candidate):
+restores the interactive compact category trigger in the shared Movies/Series `V6CatalogHeader`
+whenever the layout uses a drawer (`persistentCategoryPane == false`): accepted `v6_ic_list` glyph,
+full results label, button accessibility with open/closed state, focus edge/requester, touch
+target and Back/close focus restoration are restored without reintroducing obsolete 27sp headings
+or competing weighted spacers. Its measured icon/gap/padding width is reserved in every header
+layout mode alongside the accepted r04j 17sp/13sp typography, grouped counts, measured
+title/count layout and circular outlined local controls. Persistent category browsers, Live
+management and all accepted r04j visual work remain unchanged. The r04j interaction/capture
+evidence is corrected with assertive real-touch/D-pad interaction tests, genuine artwork variants,
+multiple distinct series episodes in Continue Watching, same-item regular/history geometry and a
+reconciled four-device coverage ledger; evidence is recorded in
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04j-fix1/`. Owner visual/behavior acceptance
+remains PENDING.
+
 ### 21.7 Preservation, assets and licensing
 
 Preserve protected product fields and behavior: application ID/namespace `sa.hulksa.player`, version
@@ -2545,6 +2650,34 @@ duration/channel-display rules are owner-authorized bounded corrections; all acc
 behavior, original card expressions, original fonts and every protected product field remain.
 Evidence is recorded in `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04i/`; Owner acceptance
 remains PENDING.
+
+r04j owner correction (recorded 2026-12-26): the four permanent original content-card families,
+original application typography and every protected product field remain intact. Within that
+exception the owner authorized the bounded r04j corrections recorded in §21.6: a shared
+type-aware display-only title/channel formatter (case-insensitive explicit allowlist, stacked
+prefixes, whitespace/direction marks, channel metadata split and empty fallback; raw data and
+search untouched), the permanent Arabic bare-alef writing rule for newly created/modified
+app-authored UI labels (including الافلام، كل الافلام، كل المسلسلات، متابعة المشاهدة، ادارة
+الفئات، ادارة الرئيسية), catalog-only opt-in poster-card presentation polish (preserving Home's
+accepted cards), TV catalog header/category typography and measured reflow, physical-right
+category sidebar alignment/selection/divider refinement, unified local catalog controls,
+Continue Watching grid/card parity in Movies/Series with matching D-pad geometry,
+centered shared TV management dialogs with explicit Movies/Series opt-in, and the unified Home
+favorite/recommended channel-card refinement (one deep-charcoal `v6.end` surface, centered Fit
+logos, source badges, separated quality/channel-number metadata, clean gold focus). Original
+font family and protected card identity remain applicable everywhere else; owner acceptance
+remains PENDING.
+
+r04j-fix1 owner correction (recorded 2026-12-26): all valid r04j work, the four permanent
+original content-card families, original application typography and every protected product field
+are preserved. The bounded correction restores the interactive compact Movies/Series category
+trigger for drawer layouts (full label, accepted list glyph, button accessibility open/closed
+state, touch target, focus edge/requester, drawer selection, close/Back and exact trigger focus
+restoration) with its measured width/spacing reserved in every applicable header layout mode,
+without changing persistent category browsers, Live management, r04j typography or measured
+title/count/tool layout. Corrected interaction traces and evidence are recorded in
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04j-fix1/`; owner visual/behavior acceptance and
+Sol/Gemini review remain PENDING.
 
 Status: design direction owner-approved; repository V6 r04h owner physical-review correction candidate
 (original content cards and original application typography restored as §21.8 permanent

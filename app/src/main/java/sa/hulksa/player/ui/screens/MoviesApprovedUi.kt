@@ -113,6 +113,7 @@ import sa.hulksa.player.ui.components.SeriesEpisodeCountInline
 import sa.hulksa.player.ui.components.SeriesSeasonCountInline
 import sa.hulksa.player.ui.components.goldFocusEdge
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 
 /**
@@ -327,7 +328,7 @@ internal fun MovieDetailsInfoGrid(
 ) {
     val year = item.year?.trim()?.takeIf(String::isNotBlank) ?: releaseYearLabel?.trim()?.takeIf(String::isNotBlank)
     val cells = listOfNotNull(
-        item.name.trim().takeIf(String::isNotBlank)?.let { DetailsInfoCell("اسم الفلم", it) },
+        v6DisplayTitle(item.name).trim().takeIf(String::isNotBlank)?.let { DetailsInfoCell("اسم الفلم", it) },
         (details?.genre ?: item.genre)?.trim()?.takeIf(String::isNotBlank)?.let { DetailsInfoCell("التصنيف", it) },
         durationLabel?.trim()?.takeIf(String::isNotBlank)?.let { DetailsInfoCell("المدة", it) },
         qualityLabel?.trim()?.takeIf(String::isNotBlank)?.let { DetailsInfoCell("الجودة", it) },

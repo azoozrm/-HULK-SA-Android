@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import kotlinx.coroutines.flow.first
 import sa.hulksa.player.ui.components.V6_FOCUS_INNER_KEYLINE
 import sa.hulksa.player.ui.components.v6FocusEdgeWidthDp
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 
 /**
  * The one stable-key rule for a removed Home item/row. The next surviving logical key wins;
@@ -115,10 +116,10 @@ internal class HomeRemovalInputGuard {
 }
 
 internal fun homeRemovalNotice(displayTitle: String): String =
-    "تمت إزالة «$displayTitle» من متابعة المشاهدة"
+    "تمت ازالة «${v6DisplayTitle(displayTitle)}» من متابعة المشاهدة"
 
 internal fun recentRemovalNotice(displayTitle: String): String =
-    "تمت إزالة «$displayTitle» من آخر مشاهدة"
+    "تمت ازالة «${v6DisplayTitle(displayTitle)}» من متابعة المشاهدة"
 
 /**
  * Arms the shell select guard before a Movies/Series Recent removal reaches the authoritative

@@ -76,6 +76,8 @@ import sa.hulksa.player.ui.components.InfoPill
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.SeriesPosterCard
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 
 @Composable
@@ -356,7 +358,7 @@ private fun SeriesHeroV2(
         if (!backdrop.isNullOrBlank()) {
             AsyncImage(
                 model = backdrop,
-                contentDescription = series.name,
+                contentDescription = v6DisplayTitle(series.name),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
@@ -414,7 +416,7 @@ private fun SeriesHeroV2(
                 Text("مسلسل", color = colors.goldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = series.name,
+                    text = v6BidiIsolate(v6DisplayTitle(series.name)),
                     color = Color.White,
                     fontSize = if (isTv) 38.sp else 25.sp,
                     lineHeight = if (isTv) 44.sp else 30.sp,
@@ -627,7 +629,7 @@ private fun SeriesHeroV2(
 
             SeriesHeroPosterV2(
                 posterUrl = series.posterUrl,
-                title = series.name,
+                title = v6DisplayTitle(series.name),
                 modifier = Modifier.width(if (isTv) 158.dp else 108.dp),
             )
         }
@@ -1049,7 +1051,7 @@ private fun usefulEpisodeTitleV2(episode: Episode): String? {
         "episode ${episode.episodeNumber}",
         "ep ${episode.episodeNumber}",
     ).any { normalized == it.lowercase(Locale.ROOT) }
-    return title.takeUnless { generic }
+    return v6DisplayTitle(title).takeUnless { generic }
 }
 
 private fun compactEpisodeDuration(raw: String?): String? {

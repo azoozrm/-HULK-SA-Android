@@ -58,6 +58,7 @@ import sa.hulksa.player.ui.components.InfoPill
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.SeriesPosterCard
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 
 @Composable
 fun KidsMobileMovieDetailsScreen(
@@ -91,7 +92,7 @@ fun KidsMobileMovieDetailsScreen(
         ) {
             item {
                 KidsMobileHero(
-                    title = item.name,
+                    title = v6DisplayTitle(item.name),
                     label = "فيلم",
                     artwork = backdrop,
                     onBack = onBack,
@@ -104,7 +105,7 @@ fun KidsMobileMovieDetailsScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     Text(
-                        item.name,
+                        v6DisplayTitle(item.name),
                         color = colors.text,
                         fontSize = 27.sp,
                         lineHeight = 32.sp,
@@ -332,7 +333,7 @@ fun KidsMobileSeriesDetailsScreen(
         ) {
             item {
                 KidsMobileHero(
-                    title = series.name,
+                    title = v6DisplayTitle(series.name),
                     label = "مسلسل",
                     artwork = backdrop,
                     onBack = onBack,
@@ -345,7 +346,7 @@ fun KidsMobileSeriesDetailsScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     Text(
-                        series.name,
+                        v6DisplayTitle(series.name),
                         color = colors.text,
                         fontSize = 27.sp,
                         lineHeight = 32.sp,
@@ -623,7 +624,7 @@ private fun KidsMobileEpisodeCard(
             if (!artwork.isNullOrBlank()) {
                 AsyncImage(
                     model = artwork,
-                    contentDescription = episode.title,
+                    contentDescription = v6DisplayTitle(episode.title),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                 )
@@ -644,7 +645,7 @@ private fun KidsMobileEpisodeCard(
             )
         }
         Spacer(Modifier.height(8.dp))
-        episode.title.takeIf(String::isNotBlank)?.let { title ->
+        v6DisplayTitle(episode.title).takeIf(String::isNotBlank)?.let { title ->
             Text(
                 title,
                 color = colors.text,

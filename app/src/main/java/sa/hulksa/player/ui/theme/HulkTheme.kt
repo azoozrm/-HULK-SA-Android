@@ -134,14 +134,17 @@ private fun isLatinOrDigit(c: Char): Boolean =
 
 private fun isLtrInlinePunctuation(c: Char): Boolean =
     c == '.' || c == ',' || c == ':' || c == '+' || c == '-' || c == '/' || c == '%' ||
-        c == '×' || c == '&' || c == '\'' || c == '\u2014' || c == '\u2013'
+        c == '×' || c == '&' || c == '\'' || c == '\u2014' || c == '\u2013' ||
+        c == '(' || c == ')'
 
 /**
- * Wraps LTR runs (Latin provider names, years, numeric values, mixed Latin phrases and terminal
- * HD/4K quality suffixes) in Unicode LRI/PDI isolates. A complete Latin phrase such as
- * "The Last Light Beyond the Mountains — Extended Edition 4K" stays one isolated LTR run so RTL
- * paragraphs do not reverse its words. Arabic text and existing isolates are preserved verbatim.
- * The canonical source string is never modified by display helpers; this only affects rendering.
+ * Wraps LTR runs (Latin provider names, years, numeric values, mixed Latin phrases, parenthesized
+ * LTR groups such as "(2026)" or "(EVENT ONLY)" and terminal HD/4K quality suffixes) in Unicode
+ * LRI/PDI isolates. A complete Latin phrase such as "The Last Light Beyond the Mountains —
+ * Extended Edition 4K" or "Live In This Moment (2026) (CN)" stays one isolated LTR run so RTL
+ * paragraphs do not reverse its words or parenthetical tokens. Arabic text and existing isolates
+ * are preserved verbatim. The canonical source string is never modified by display helpers; this
+ * only affects rendering.
  */
 fun v6BidiIsolate(text: String): String {
     if (text.isEmpty()) return text
@@ -165,7 +168,8 @@ fun v6BidiIsolate(text: String): String {
             i += 1
             continue
         }
-        if (isLatinOrDigit(c)) {
+        val startsParenthesizedLtr = c == '(' && i + 1 < text.length && isLatinOrDigit(text[i + 1])
+        if (isLatinOrDigit(c) || startsParenthesizedLtr) {
             val start = i
             var lastCore = i + 1
             i += 1
@@ -203,54 +207,147 @@ fun v6BidiIsolate(text: String): String {
 }
 
 
-/**
- * Display-only provider-prefix formatter for Home hero and VOD/Continue Watching titles.
- *
- * Only complete known leading provider tags with their delimiter are stripped. The explicit
- * allowlist covers the previously supported technical tags plus the r04g provider tags and their
- * composite forms. Optional surrounding horizontal whitespace is tolerated before/after the
- * colon, and repeated recognized prefixes are removed in sequence. Internal punctuation, unknown
- * prefixes, case-only differences and canonical/source strings stay intact. If stripping would
- * leave an empty title, the original string is returned unchanged.
- */
-private const val V6_LEADING_PROVIDER_TAG_PATTERN =
-    "^[ \\t]*(?:" +
-        "AR-TR-S|AR-DUB|AR-SUBS|AR-PTV|AR-EG|AR-DE|AR-KH|" +
-        "4K-FR-HDR|4K-AR|4K-EN|4K-FR|4K-TR|4K-ES|IN-PI|" +
-        "8K-AR|8K-EN|FHD|UHD|8K|AR|EN|FR|TR|HD|4K|SH|WIT|IN" +
-        ")[ \\t]*:[ \\t]*"
-private val V6_LEADING_PROVIDER_TAG = Regex(V6_LEADING_PROVIDER_TAG_PATTERN)
+/** Display-only text roles for the shared idempotent title/channel formatter. */
+internal enum class V6DisplayTextType {
+    TITLE,
+    CHANNEL,
+}
 
-fun v6DisplayTitle(raw: String): String {
+/**
+ * Display-only result of the shared formatter. [text] is the complete cleaned display text;
+ * [primaryText] separates the channel's primary name from recognized quality/number metadata for
+ * the Home channel-card hierarchy. Canonical titles/names and stored data are never modified.
+ */
+internal data class V6DisplayText(
+    val text: String,
+    val primaryText: String,
+    val sourceTags: List<String> = emptyList(),
+    val qualityTags: List<String> = emptyList(),
+    val channelNumbers: List<String> = emptyList(),
+)
+
+internal const val V6_DISPLAY_BIDI_MARKS =
+    "\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069\uFEFF"
+
+private const val V6_DISPLAY_NOISE_CLASS = "\\s$V6_DISPLAY_BIDI_MARKS"
+
+/**
+ * Explicit, bounded provider-prefix allowlist. Order is longest-first so composite tags consume
+ * their full token before (`AR-TR-D` before `AR-TR`, `AR`). Matching is case-insensitive only
+ * for these complete tags followed by an optional-noise colon; arbitrary leading words are never
+ * stripped. All prior r04/r04g/r04i tags remain supported.
+ */
+internal val V6_PROVIDER_TAGS: List<String> = listOf(
+    "AR-TR-D", "AR-TR-S", "AR-AS-S", "AR-DOC-S", "4K-FR-HDR",
+    "AR-SUBS", "AR-CAM", "AR-PTV", "AR-DUB", "AR-EG", "AR-DE", "AR-KH", "AR-TR",
+    "4K-AR", "4K-EN", "4K-FR", "4K-TR", "4K-ES", "IN-PI", "8K-AR", "8K-EN",
+    "AR", "DE", "EN", "FHD", "FR", "TR", "UHD", "8K", "HD", "4K", "IN", "NM", "SA", "SH", "SS", "WIT",
+).sortedByDescending { it.length }
+
+private const val V6_LEADING_PROVIDER_TAG_PATTERN =
+    "^[$V6_DISPLAY_NOISE_CLASS]*(" + "AR-TR-D|AR-TR-S|AR-AS-S|AR-DOC-S|4K-FR-HDR|" +
+        "AR-SUBS|AR-CAM|AR-PTV|AR-DUB|AR-EG|AR-DE|AR-KH|AR-TR|" +
+        "4K-AR|4K-EN|4K-FR|4K-TR|4K-ES|IN-PI|8K-AR|8K-EN|" +
+        "AR|DE|EN|FHD|FR|TR|UHD|8K|HD|4K|IN|NM|SA|SH|SS|WIT" +
+        ")[$V6_DISPLAY_NOISE_CLASS]*:[$V6_DISPLAY_NOISE_CLASS]*"
+
+private val V6_LEADING_PROVIDER_TAG = Regex(
+    V6_LEADING_PROVIDER_TAG_PATTERN,
+    RegexOption.IGNORE_CASE,
+)
+
+private val V6_SOURCE_TAG_SET = setOf(
+    "AR", "AR-TR", "AR-TR-D", "AR-TR-S", "AR-DUB", "AR-EG", "AR-CAM", "AR-DOC-S",
+    "AR-AS-S", "AR-DE", "AR-SUBS", "AR-PTV", "AR-KH", "IN", "IN-PI", "DE", "SH",
+    "WIT", "SS", "SA", "NM",
+)
+
+private val V6_QUALITY_TAG_SET = setOf(
+    "4K", "8K", "FHD", "UHD", "HD", "4K-AR", "4K-EN", "4K-FR", "4K-TR", "4K-ES",
+    "4K-FR-HDR", "8K-AR", "8K-EN", "EN", "FR", "TR",
+)
+
+private val V6_CHANNEL_QUALITY_AND_EVENT = Regex(
+    "(?i)\\(\\s*EVENT\\s+ONLY\\s*\\)|(?<![A-Za-z0-9])(?:EVENT\\s+ONLY|3840p|2160p|1080p|720p|480p|4K|8K|UHD|FHD|HD|SD|HDR|RAW|[0-9]{1,3}[ ]?FPS)(?![A-Za-z0-9])",
+)
+
+private val V6_CHANNEL_NUMBER_TOKEN = Regex(
+    "(?<![A-Za-z0-9\u0660-\u0669\u06F0-\u06F9])([0-9\u0660-\u0669\u06F0-\u06F9]{1,4})(?![A-Za-z0-9\u0660-\u0669\u06F0-\u06F9])",
+)
+
+private fun extractChannelPresentation(cleaned: String): V6DisplayText {
+    val quality = mutableListOf<String>()
+    val numbers = mutableListOf<String>()
+    val withoutQuality = V6_CHANNEL_QUALITY_AND_EVENT.replace(cleaned) { match ->
+        val token = match.value.trim()
+        quality += if (token.contains("EVENT", ignoreCase = true)) "EVENT ONLY" else token
+        " "
+    }
+    val withoutNumbers = V6_CHANNEL_NUMBER_TOKEN.replace(withoutQuality) { match ->
+        numbers += match.groupValues[1]
+        " "
+    }
+    val primary = withoutNumbers
+        .replace(Regex("\\s+"), " ")
+        .trim(' ', '\t', '-', ':', '|', '/', '\u00A0')
+        .trim()
+        .ifBlank { numbers.joinToString(" ").ifBlank { cleaned } }
+    return V6DisplayText(
+        text = cleaned,
+        primaryText = primary,
+        qualityTags = quality,
+        channelNumbers = numbers,
+    )
+}
+
+/**
+ * The one shared, idempotent, display-only formatter. Case-insensitive confirmed leading provider
+ * tags are stripped repeatedly (stacked prefixes, surrounding whitespace and direction marks),
+ * while natural internal colons/punctuation and unknown prefixes stay intact. CHANNEL results
+ * additionally separate recognized source/quality/channel-number metadata from the primary name.
+ * If cleaning would produce empty text the original source string is returned unchanged. Raw
+ * provider data, stored titles, IDs, search, sorting and callbacks are never mutated.
+ */
+internal fun v6DisplayText(raw: String, type: V6DisplayTextType): V6DisplayText {
+    val stripped = mutableListOf<String>()
     var current = raw
     while (true) {
         val match = V6_LEADING_PROVIDER_TAG.find(current) ?: break
         val next = current.substring(match.range.last + 1)
-        if (next.isBlank()) return raw
+        if (next.isBlank()) {
+            return V6DisplayText(text = raw, primaryText = raw)
+        }
+        stripped += match.groupValues[1].uppercase(Locale.ROOT)
         current = next
     }
-    return current.ifEmpty { raw }
-}
-
-private val V6_LEADING_CHANNEL_PREFIX = Regex("^[ \\t]*(?:AR|SS)[ \\t]*:[ \\t]*")
-
-/**
- * Display-only cleaner for Home channel-row names. Confirmed leading `AR:` and `SS:` provider
- * prefixes are removed; channel numbers, quality/source cues (`4K`, `HD`, `RAW`, `25FPS`,
- * `EVENT ONLY`) and every other character remain untouched. If cleaning leaves nothing, the
- * original canonical name is displayed. Stored names, IDs, search, sorting and playback are
- * never mutated.
- */
-fun v6DisplayChannelName(raw: String): String {
-    var current = raw
-    while (true) {
-        val match = V6_LEADING_CHANNEL_PREFIX.find(current) ?: break
-        val next = current.substring(match.range.last + 1)
-        if (next.isBlank()) return raw
-        current = next
+    val cleaned = current.ifEmpty { raw }
+    val sourceTags = stripped.filter { it in V6_SOURCE_TAG_SET }
+    val prefixQuality = stripped.filter { it in V6_QUALITY_TAG_SET }
+    if (type == V6DisplayTextType.CHANNEL) {
+        val base = extractChannelPresentation(cleaned)
+        return base.copy(
+            sourceTags = sourceTags,
+            qualityTags = prefixQuality + base.qualityTags,
+        )
     }
-    return current.ifEmpty { raw }
+    return V6DisplayText(
+        text = cleaned,
+        primaryText = cleaned,
+        sourceTags = sourceTags,
+        qualityTags = prefixQuality,
+    )
 }
+
+/** Display-only content/episode title cleaner (no metadata splitting). */
+fun v6DisplayTitle(raw: String): String = v6DisplayText(raw, V6DisplayTextType.TITLE).text
+
+/** Display-only channel-name cleaner including the shared prefix allowlist and metadata split. */
+internal fun v6DisplayChannel(raw: String): V6DisplayText =
+    v6DisplayText(raw, V6DisplayTextType.CHANNEL)
+
+/** Complete cleaned channel display name (source/quality cues preserved in the text). */
+fun v6DisplayChannelName(raw: String): String =
+    v6DisplayText(raw, V6DisplayTextType.CHANNEL).text
 
 /**
  * Display formatter for provider ratings in their documented source units. Xtream `rating` is a
