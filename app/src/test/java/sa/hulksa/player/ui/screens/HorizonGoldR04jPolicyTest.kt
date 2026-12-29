@@ -87,7 +87,7 @@ class HorizonGoldR04jPolicyTest {
         val nm = v6DisplayChannel("NM: beIN 4K 3840p (EVENT ONLY)")
         assertEquals("beIN", nm.primaryText)
         assertEquals(listOf("NM"), nm.sourceTags)
-        // Identical cleaned names remain distinguishable by source badge.
+        // Formatter parity for unchanged callers: identical cleaned names retain distinct source tags.
         assertEquals(sa.text, nm.text)
         assertFalse(sa.sourceTags == nm.sourceTags)
 
@@ -168,20 +168,49 @@ class HorizonGoldR04jPolicyTest {
     }
 
     @Test
-    fun sharedTvOwnerDialogWidthIsMeasuredMidpointAndCenteredSafeClamp() {
+    fun sharedTvOwnerDialogWidthIsMeasuredHintReservedHalfAvailableSafeClamp() {
+        // r04k supersedes the narrow midpoint with the measured shared TV dialog width policy.
         val tv720Unit = v6DesignUnitDp(1280f, 720f, isTelevision = true, compactTouch = false)
         val home720 = homeSectionManagerTvPanelWidthDp(1280f, tv720Unit)
-        val shared720 = managementDialogSharedTvWidthDp(1280f, tv720Unit, 1244f)
-        assertEquals((home720 + tv720Unit * 31f) * 0.5f, shared720, 0.05f)
-        assertTrue(shared720 > home720)
-        assertTrue(shared720 < tv720Unit * 31f)
+        val oldMidpoint720 = (home720 + tv720Unit * 31f) * 0.5f
+        val shared720 = managementDialogTvWidthDp(
+            usableWidthDp = 1280f,
+            unitDp = tv720Unit,
+            availableSafeWidthDp = 1244f,
+            measuredHintStripWidthDp = 320f,
+            panelHorizontalPaddingDp = managementDialogHorizontalPaddingDp(tv720Unit, true),
+        )
+        assertEquals(622f, shared720, 0.05f)
+        assertTrue(shared720 > oldMidpoint720 + 100f)
+        assertTrue(shared720 <= 1244f)
 
         val tv1080Unit = v6DesignUnitDp(1920f, 1080f, isTelevision = true, compactTouch = false)
         val home1080 = homeSectionManagerTvPanelWidthDp(1920f, tv1080Unit)
-        val shared1080 = managementDialogSharedTvWidthDp(1920f, tv1080Unit, 1884f)
-        assertEquals((home1080 + tv1080Unit * 31f) * 0.5f, shared1080, 0.05f)
+        val oldMidpoint1080 = (home1080 + tv1080Unit * 31f) * 0.5f
+        val shared1080 = managementDialogTvWidthDp(
+            usableWidthDp = 1920f,
+            unitDp = tv1080Unit,
+            availableSafeWidthDp = 1884f,
+            measuredHintStripWidthDp = 320f,
+            panelHorizontalPaddingDp = managementDialogHorizontalPaddingDp(tv1080Unit, true),
+        )
+        assertEquals(942f, shared1080, 0.05f)
+        assertTrue(shared1080 > oldMidpoint1080 + 100f)
+        // The measured hint reserve dominates when it exceeds half the available width.
+        assertEquals(
+            1300f + 21f * 2f + tv1080Unit * 1.6f,
+            managementDialogTvWidthDp(1920f, tv1080Unit, 1884f, 1300f, 21f),
+            0.05f,
+        )
         // Clamped to actually available safe width when space is tight.
-        assertEquals(300f, managementDialogSharedTvWidthDp(1920f, tv1080Unit, 300f), 0.001f)
+        assertEquals(
+            300f,
+            managementDialogTvWidthDp(1920f, tv1080Unit, 300f, 0f, 12f),
+            0.001f,
+        )
+        // A wider measured hint strip expands the panel up to the safe available width.
+        val wideHint = managementDialogTvWidthDp(1920f, tv1080Unit, 1884f, 1900f, 21f)
+        assertEquals(1884f, wideHint, 0.001f)
         assertEquals(18f, managementDialogOuterMarginDp(30f), 0.001f)
         assertEquals(13f, managementDialogOuterMarginDp(20f), 0.001f)
         assertEquals(8f, managementDialogOuterMarginDp(10f), 0.001f)

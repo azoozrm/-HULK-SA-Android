@@ -238,12 +238,13 @@ private const val V6_DISPLAY_NOISE_CLASS = "\\s$V6_DISPLAY_BIDI_MARKS"
  * stripped. All prior r04/r04g/r04i tags remain supported.
  */
 internal val V6_PROVIDER_TAGS: List<String> = listOf(
-    "AR-TR-D", "AR-TR-S", "AR-AS-S", "AR-DOC-S", "4K-FR-HDR",
+    "AR-IN-S", "KRD-S", "AR-TR-D", "AR-TR-S", "AR-AS-S", "AR-DOC-S", "4K-FR-HDR",
     "AR-SUBS", "AR-CAM", "AR-PTV", "AR-DUB", "AR-EG", "AR-DE", "AR-KH", "AR-TR",
     "4K-AR", "4K-EN", "4K-FR", "4K-TR", "4K-ES", "IN-PI", "8K-AR", "8K-EN",
     "AR", "DE", "EN", "FHD", "FR", "TR", "UHD", "8K", "HD", "4K", "IN", "NM", "SA", "SH", "SS", "WIT",
 ).sortedByDescending { it.length }
 
+// Frozen channel-prefix grammar (build 78 behavior must remain byte-identical).
 private const val V6_LEADING_PROVIDER_TAG_PATTERN =
     "^[$V6_DISPLAY_NOISE_CLASS]*(" + "AR-TR-D|AR-TR-S|AR-AS-S|AR-DOC-S|4K-FR-HDR|" +
         "AR-SUBS|AR-CAM|AR-PTV|AR-DUB|AR-EG|AR-DE|AR-KH|AR-TR|" +
@@ -256,10 +257,24 @@ private val V6_LEADING_PROVIDER_TAG = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+// Type-aware movie/series title extension: adds the verified AR-IN-S: and KRD-S: prefixes while
+// keeping the channel grammar above completely unchanged.
+private const val V6_TITLE_LEADING_PROVIDER_TAG_PATTERN =
+    "^[$V6_DISPLAY_NOISE_CLASS]*(AR-IN-S|KRD-S|" + "AR-TR-D|AR-TR-S|AR-AS-S|AR-DOC-S|4K-FR-HDR|" +
+        "AR-SUBS|AR-CAM|AR-PTV|AR-DUB|AR-EG|AR-DE|AR-KH|AR-TR|" +
+        "4K-AR|4K-EN|4K-FR|4K-TR|4K-ES|IN-PI|8K-AR|8K-EN|" +
+        "AR|DE|EN|FHD|FR|TR|UHD|8K|HD|4K|IN|NM|SA|SH|SS|WIT" +
+        ")[$V6_DISPLAY_NOISE_CLASS]*:[$V6_DISPLAY_NOISE_CLASS]*"
+
+private val V6_TITLE_LEADING_PROVIDER_TAG = Regex(
+    V6_TITLE_LEADING_PROVIDER_TAG_PATTERN,
+    RegexOption.IGNORE_CASE,
+)
+
 private val V6_SOURCE_TAG_SET = setOf(
     "AR", "AR-TR", "AR-TR-D", "AR-TR-S", "AR-DUB", "AR-EG", "AR-CAM", "AR-DOC-S",
     "AR-AS-S", "AR-DE", "AR-SUBS", "AR-PTV", "AR-KH", "IN", "IN-PI", "DE", "SH",
-    "WIT", "SS", "SA", "NM",
+    "WIT", "SS", "SA", "NM", "AR-IN-S", "KRD-S",
 )
 
 private val V6_QUALITY_TAG_SET = setOf(
@@ -309,10 +324,17 @@ private fun extractChannelPresentation(cleaned: String): V6DisplayText {
  * provider data, stored titles, IDs, search, sorting and callbacks are never mutated.
  */
 internal fun v6DisplayText(raw: String, type: V6DisplayTextType): V6DisplayText {
+    // Type-aware selection happens before any matching: movie/series title cleaning may use the
+    // extended grammar; channel cleaning keeps the frozen build-78 prefix grammar.
+    val leadingProviderTag = if (type == V6DisplayTextType.CHANNEL) {
+        V6_LEADING_PROVIDER_TAG
+    } else {
+        V6_TITLE_LEADING_PROVIDER_TAG
+    }
     val stripped = mutableListOf<String>()
     var current = raw
     while (true) {
-        val match = V6_LEADING_PROVIDER_TAG.find(current) ?: break
+        val match = leadingProviderTag.find(current) ?: break
         val next = current.substring(match.range.last + 1)
         if (next.isBlank()) {
             return V6DisplayText(text = raw, primaryText = raw)

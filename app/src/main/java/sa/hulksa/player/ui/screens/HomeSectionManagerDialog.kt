@@ -166,6 +166,18 @@ internal fun HomeSectionManagerDialog(
     val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     val density = LocalDensity.current
+    // Width is reserved for BOTH hint modes before layout so entering reorder mode never changes
+    // the centered panel dimensions; the wider complete strip stays on one horizontal line.
+    val normalHintItems = remember { managementHintItems(isTv = true, moving = false, reorderEnabled = true) }
+    val reorderHintItems = remember { managementHintItems(isTv = true, moving = true, reorderEnabled = true) }
+    val measuredHintWidthDp = maxOf(
+        rememberRemoteHintStripRequiredWidthDp(normalHintItems),
+        rememberRemoteHintStripRequiredWidthDp(reorderHintItems),
+    )
+    val panelHorizontalPaddingDp = managementDialogHorizontalPaddingDp(
+        unitDp = v6Metrics.unitDp,
+        isTelevision = adaptiveUi.isTelevision,
+    )
     val commitOrder by rememberUpdatedState(onCommitOrder)
     val committedKeys = remember(rows) { normalizeHomeSectionOrder(rows.map(HomeSectionRow::key)) }
     val orderDraft = remember { HomeSectionOrderDraft(committedKeys) }
@@ -339,10 +351,12 @@ internal fun HomeSectionManagerDialog(
             contentAlignment = if (tvFamily) Alignment.Center else AbsoluteAlignment.CenterRight,
         ) {
             val preferredWidth = (v6Metrics.unitDp * 31f).dp
-            val sharedTvWidth = managementDialogSharedTvWidthDp(
+            val sharedTvWidth = managementDialogTvWidthDp(
                 usableWidthDp = v6Metrics.usableWidthDp,
                 unitDp = v6Metrics.unitDp,
                 availableSafeWidthDp = maxWidth.value,
+                measuredHintStripWidthDp = measuredHintWidthDp,
+                panelHorizontalPaddingDp = panelHorizontalPaddingDp,
             ).dp
             val dialogWidth = when {
                 family == sa.hulksa.player.ui.adaptive.AstraDeviceFamily.PHONE -> maxWidth
@@ -362,7 +376,7 @@ internal fun HomeSectionManagerDialog(
                     .background(v6.sheet)
                     .border(1.dp, v6.rule, shape)
                     .padding(
-                        horizontal = (v6Metrics.unitDp * (if (adaptiveUi.isTelevision) 1.0f else 0.95f)).coerceIn(12f, 22f).dp,
+                        horizontal = panelHorizontalPaddingDp.dp,
                         vertical = (v6Metrics.unitDp * 0.9f).coerceIn(10f, 20f).dp,
                     )
                     .onPreviewKeyEvent { event ->

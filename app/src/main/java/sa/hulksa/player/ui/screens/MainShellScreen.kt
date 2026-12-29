@@ -306,12 +306,15 @@ import sa.hulksa.player.ui.components.seriesHistoryIdentityText
 import sa.hulksa.player.ui.components.historyPrimaryTitle
 import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.components.V6CategoryRow
+import sa.hulksa.player.ui.components.V6_CATEGORY_ROW_CONTENT_GAP_U
+import sa.hulksa.player.ui.components.V6_CATEGORY_ROW_HORIZONTAL_PADDING_U
 import sa.hulksa.player.ui.components.v6FocusEdge
 import sa.hulksa.player.ui.components.v6FocusEdgeWidthDp
 import sa.hulksa.player.ui.components.v6FocusFillColor
 import sa.hulksa.player.ui.components.goldFocusEdge
 import sa.hulksa.player.ui.components.HulkTextField
 import sa.hulksa.player.ui.components.LiveChannelHomeCard
+import sa.hulksa.player.ui.components.V6ChannelRowTitleLayout
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
@@ -800,6 +803,7 @@ private data class TvContentFocusHandoffRequest(
 private data class HomeTvRowRevealRequest(
     val id: Long,
     val rowKey: String,
+    val ownerRevision: Long,
 )
 
 internal data class HomeContentSnapshot(
@@ -1428,7 +1432,9 @@ internal fun MainShellScreen(
             !downloadsEnabled && entry.destination == MainDestination.DOWNLOADS
         }
     }
-    val favoriteSnapshot = CatalogFavoriteSnapshot(persisted = state.favorites)
+    val favoriteSnapshot = remember(state.favorites) {
+        CatalogFavoriteSnapshot(persisted = state.favorites)
+    }
     val resolvedIsFavorite: (ContentItem) -> Boolean = isFavorite
     var growthQrDestination by remember { mutableStateOf<GrowthDestination?>(null) }
     // The shell-level scoped action notice is owned above this screen (single notice owner);
@@ -2402,16 +2408,19 @@ private fun CinemaHomeScreen(
     // gap and complete card bounds with the measured focus/safe clearance.
     var homeTvRowRevealSerial by remember { mutableLongStateOf(0L) }
     var homeTvRowRevealRequest by remember { mutableStateOf<HomeTvRowRevealRequest?>(null) }
-    val requestHomeTvRowReveal: (String) -> Unit = { rowKey ->
-        if (isTv) {
-            homeTvRowRevealSerial += 1L
-            homeTvRowRevealRequest = HomeTvRowRevealRequest(homeTvRowRevealSerial, rowKey)
-        }
+    var homeFocusedRowKey by remember { mutableStateOf<String?>(null) }
+    // Focus ownership revision invalidates suspended row-reveal work as soon as real focus moves
+    // outside the row that armed it (another row, hero, header, rail, messages or downloads).
+    var homeFocusOwnershipRevision by remember { mutableLongStateOf(0L) }
+    val revokeHomeRowFocusOwnership: () -> Unit = {
+        homeTvRowRevealRequest = null
+        if (homeFocusedRowKey != null) homeFocusedRowKey = null
+        homeFocusOwnershipRevision += 1L
     }
     // Region-entry ownership: only the transition into the upper region requests one top
     // restoration. Child-to-child hero/header focus moves never re-arm or repeat the reset.
     val markHomeFeedUpperFocused: () -> Unit = {
-        homeTvRowRevealRequest = null
+        revokeHomeRowFocusOwnership()
         if (!homeFeedUpperFocusOwned) {
             homeFeedUpperFocusOwned = true
             homeFeedUpperFocusRevision += 1L
@@ -2428,6 +2437,20 @@ private fun CinemaHomeScreen(
                     markHomeFeedUpperFocused()
                 } else {
                     homeFeedUpperFocusOwned = false
+                }
+            },
+            onContentPositionFocused = { position ->
+                val rowKey = position?.rowKey?.takeIf {
+                    it.isNotBlank() && it != "hero" && it != "home-messages"
+                }
+                if (rowKey == null) {
+                    if (homeFocusedRowKey != null || homeTvRowRevealRequest != null) {
+                        revokeHomeRowFocusOwnership()
+                    }
+                } else if (homeFocusedRowKey != rowKey) {
+                    homeFocusedRowKey = rowKey
+                    homeTvRowRevealRequest = null
+                    homeFocusOwnershipRevision += 1L
                 }
             },
         )
@@ -2670,7 +2693,10 @@ private fun CinemaHomeScreen(
                         notificationBellModifier = Modifier,
                         watchModifier = Modifier.focusRequester(homeHeroFocusRequester),
                         heightOverride = heightOverride,
-                        onHeaderFocused = homeRestoreOwner::onHeaderFocused,
+                        onHeaderFocused = {
+                            homeRestoreOwner.onHeaderFocused()
+                            revokeHomeRowFocusOwnership()
+                        },
                         onFocused = {
                             navigationMemory.save(
                                 MainDestination.HOME,
@@ -2693,7 +2719,10 @@ private fun CinemaHomeScreen(
                         isTv = isTv,
                         unreadNotificationCount = state.unreadNotificationCount,
                         onOpenNotifications = onOpenNotifications,
-                        onHeaderFocused = homeRestoreOwner::onHeaderFocused,
+                        onHeaderFocused = {
+                            homeRestoreOwner.onHeaderFocused()
+                            revokeHomeRowFocusOwnership()
+                        },
                         errorTitle = homeErrorCopy?.title,
                         errorBody = homeErrorCopy?.body,
                         networkFailure = !homeNetworkUsable,
@@ -2763,6 +2792,32 @@ private fun CinemaHomeScreen(
     val homeTvRowRevealMarginPx = with(homeDensity) {
         homeTvRowRevealMarginDpValue.dp.roundToPx()
     }
+    val requestHomeTvRowReveal: (String) -> Unit = { rowKey ->
+        if (isTv) {
+            if (homeFocusedRowKey != rowKey) {
+                homeFocusedRowKey = rowKey
+                homeTvRowRevealRequest = null
+                homeFocusOwnershipRevision += 1L
+            }
+            val info = listState.layoutInfo
+            val row = info.visibleItemsInfo.firstOrNull { it.key == rowKey }
+            if (homeTvRowRevealNeeded(
+                    rowTop = row?.offset,
+                    rowBottom = row?.let { it.offset + it.size },
+                    viewportStart = info.viewportStartOffset,
+                    viewportEnd = info.viewportEndOffset,
+                    marginPx = homeTvRowRevealMarginPx,
+                )
+            ) {
+                homeTvRowRevealSerial += 1L
+                homeTvRowRevealRequest = HomeTvRowRevealRequest(
+                    homeTvRowRevealSerial,
+                    rowKey,
+                    homeFocusOwnershipRevision,
+                )
+            }
+        }
+    }
     val homeBottomPadDp = if (isTv) {
         homeTvEndOfListClearanceDp(
             unitDp = homeV6Metrics.unitDp,
@@ -2775,10 +2830,15 @@ private fun CinemaHomeScreen(
     LaunchedEffect(homeTvRowRevealRequest, isTv, listState) {
         val request = homeTvRowRevealRequest ?: return@LaunchedEffect
         if (!isTv) return@LaunchedEffect
+        fun stillOwnsReveal(): Boolean =
+            homeTvRowRevealRequest?.id == request.id &&
+                homeFocusedRowKey == request.rowKey &&
+                homeFocusOwnershipRevision == request.ownerRevision
+        if (!stillOwnsReveal()) return@LaunchedEffect
         // The focused card is already attached; wait one real layout frame so the framework's
         // own card-rect reveal and the row measurement settle before applying the row correction.
         withFrameNanos { }
-        if (homeTvRowRevealRequest?.id != request.id) return@LaunchedEffect
+        if (!stillOwnsReveal()) return@LaunchedEffect
         val layoutInfo = listState.layoutInfo
         val rowItem = layoutInfo.visibleItemsInfo.firstOrNull { it.key == request.rowKey }
             ?: return@LaunchedEffect
@@ -2789,9 +2849,49 @@ private fun CinemaHomeScreen(
             viewportEnd = layoutInfo.viewportEndOffset,
             marginPx = homeTvRowRevealMarginPx,
         )
-        if (correction != 0 && homeTvRowRevealRequest?.id == request.id) {
+        if (correction != 0 && stillOwnsReveal()) {
             listState.scrollBy(correction.toFloat())
         }
+    }
+    // Home model/favorite projection publication can add rows above the focused lower row. Keep
+    // that focused row attached and inside the measured reveal window instead of leaving focus on
+    // an unplaced (zero-bounds) row after the asynchronous model replacement. Every suspension is
+    // revalidated against real focus ownership so obsolete work cannot scroll back after the user
+    // has moved to another row, the hero, header or another control.
+    val currentHomeFocusedRowKey by rememberUpdatedState(homeFocusedRowKey)
+    LaunchedEffect(isTv, homeModelIsCurrent, homeModelSettled, visibleHomeSectionRows) {
+        if (!isTv || !homeModelIsCurrent) return@LaunchedEffect
+        val rowKey = currentHomeFocusedRowKey ?: return@LaunchedEffect
+        val ownerRevision = homeFocusOwnershipRevision
+        fun stillOwnsRow(): Boolean =
+            homeFocusedRowKey == rowKey && homeFocusOwnershipRevision == ownerRevision
+        val targetIndex = rowIndexByKey[rowKey] ?: return@LaunchedEffect
+        val expectedItemCount = (rowIndexByKey.values.maxOrNull() ?: 0) + 1
+        // Wait for the updated row list to be laid out (a real layout signal, not a timer).
+        snapshotFlow { listState.layoutInfo.totalItemsCount >= expectedItemCount }.first { it }
+        if (!stillOwnsRow()) return@LaunchedEffect
+        withFrameNanos { }
+        if (!stillOwnsRow()) return@LaunchedEffect
+        var rowItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == rowKey }
+        if (rowItem == null || rowItem.size <= 0) {
+            if (!stillOwnsRow()) return@LaunchedEffect
+            listState.scrollToItem(targetIndex)
+            if (!stillOwnsRow()) return@LaunchedEffect
+            snapshotFlow {
+                listState.layoutInfo.visibleItemsInfo.any { it.key == rowKey && it.size > 0 }
+            }.first { it }
+            if (!stillOwnsRow()) return@LaunchedEffect
+        }
+        val info = listState.layoutInfo
+        val settledItem = info.visibleItemsInfo.firstOrNull { it.key == rowKey } ?: return@LaunchedEffect
+        val correction = homeTvRowRevealCorrection(
+            rowTop = settledItem.offset,
+            rowBottom = settledItem.offset + settledItem.size,
+            viewportStart = info.viewportStartOffset,
+            viewportEnd = info.viewportEndOffset,
+            marginPx = homeTvRowRevealMarginPx,
+        )
+        if (correction != 0 && stillOwnsRow()) listState.scrollBy(correction.toFloat())
     }
     val homeFeed: @Composable (Boolean, Modifier) -> Unit = { hideHero, feedModifier ->
     CompositionLocalProvider(LocalBringIntoViewSpec provides HomeFeedBringIntoViewSpec) {
@@ -5249,6 +5349,61 @@ private fun HomeBoxedSection(
     val liveCardWidth = remember(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
         homeLiveCardWidth(isTv, adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp)
     }
+    val channelRowPresentation = rowKey == "favorite-live" || rowKey == "popular-live"
+    val channelTitleLayout: V6ChannelRowTitleLayout? = if (channelRowPresentation) {
+        val textMeasurer = rememberTextMeasurer()
+        val titleStyle = LocalTextStyle.current.copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = if (isTv) 12.sp else 11.sp,
+            lineHeight = if (isTv) 15.sp else 14.sp,
+            textAlign = TextAlign.Center,
+        )
+        val liveLabelStyle = LocalTextStyle.current.copy(
+            fontSize = if (isTv) 10.sp else 9.sp,
+            lineHeight = if (isTv) 12.sp else 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        val innerWidthPx = with(density) { (liveCardWidth - 16.dp).roundToPx() }.coerceAtLeast(1)
+        remember(
+            content,
+            liveCardWidth,
+            density.fontScale,
+            density.density,
+            titleStyle,
+            liveLabelStyle,
+            textMeasurer,
+        ) {
+            var maxLines = 1
+            var maxTitleHeightPx = 0
+            for (item in content) {
+                if (item.type != ContentType.LIVE) continue
+                val measured = textMeasurer.measure(
+                    text = AnnotatedString(v6BidiIsolate(item.name)),
+                    style = titleStyle,
+                    maxLines = Int.MAX_VALUE,
+                    softWrap = true,
+                    constraints = Constraints(maxWidth = innerWidthPx),
+                )
+                if (measured.lineCount > maxLines) maxLines = measured.lineCount
+                if (measured.size.height > maxTitleHeightPx) maxTitleHeightPx = measured.size.height
+            }
+            val labelHeightPx = textMeasurer.measure(
+                text = AnnotatedString(v6BidiIsolate("بث مباشر")),
+                style = liveLabelStyle,
+                maxLines = 1,
+                softWrap = false,
+            ).size.height
+            val iconHeightPx = with(density) { (if (isTv) 12.dp else 11.dp).roundToPx() }
+            val gapPx = with(density) { 3.dp.roundToPx() }
+            val slotHeightPx = maxTitleHeightPx + gapPx + maxOf(labelHeightPx, iconHeightPx)
+            V6ChannelRowTitleLayout(
+                maxLines = maxLines.coerceAtLeast(1),
+                slotHeight = with(density) { slotHeightPx.toDp() },
+            )
+        }
+    } else {
+        null
+    }
     val remembered = navigationMemory.position(MainDestination.HOME)
     val currentRailFocusRevision by rememberUpdatedState(railFocusRevision)
     val itemKeys = remember(content) { content.map { "${it.type}:${it.id}" } }
@@ -5417,7 +5572,10 @@ private fun HomeBoxedSection(
                             modifier = itemModifier.width(liveCardWidth),
                             onLongClick = { onToggleFavorite(item) },
                             onFocused = saveFocus,
-                            channelRowPresentation = true,
+                            // Only the two owner-approved Home channel rows use the polished
+                            // presentation; other Live callers keep their build-78 appearance.
+                            channelRowPresentation = channelRowPresentation,
+                            channelTitleLayout = channelTitleLayout,
                         )
                     }
                 }
@@ -5733,9 +5891,6 @@ internal fun PosterCatalogScreen(
     val visibleServerCategories = remember(serverCategories, hiddenCategoryIds) {
         serverCategories.filterNot { it.id in hiddenCategoryIds }
     }
-    val categoryCounts = remember(catalog, favoriteSnapshot, state.history, type) {
-        deriveCatalogCategoryCounts(catalog, favoriteSnapshot, state.history, type)
-    }
     val categoryAllLabel = if (type == ContentType.MOVIE) "كل الافلام" else "كل المسلسلات"
     val selectedCategoryLabel = when (state.selectedCategoryId) {
         null -> categoryAllLabel
@@ -5772,6 +5927,9 @@ internal fun PosterCatalogScreen(
     )
     val keyedModel = rememberCatalogModelForPresentation(navigationMemory, modelInput)
     val model = keyedModel?.model
+    // Counts are derived with the catalog model on the store dispatcher, never rescanned on the
+    // UI thread during recomposition or category switching.
+    val categoryCounts = model?.counts
     val visible = model?.visible.orEmpty()
     val continueWatching = model?.continueWatching.orEmpty()
     val showingContinue = state.selectedCategoryId == CONTINUE_CATEGORY_ID
@@ -6002,9 +6160,79 @@ internal fun PosterCatalogScreen(
         (!tabletopStack && !singleLargestPane && categoryPaneMode == V6CategoryPaneMode.PERSISTENT)
     var compactCategoryDrawerOpen by remember(destination) { mutableStateOf(false) }
     val categoriesTriggerRequester = remember { FocusRequester() }
-    val categoryPaneWidth = (v6Metrics.unitDp * (if (isTv) 17f else 15f))
-        .coerceAtLeast(150f)
-        .dp
+    val textMeasurer = rememberTextMeasurer()
+    val paneTextStyle = LocalTextStyle.current
+    // Reclaims the unnecessary physical-right page inset and internal pane gaps into the pane
+    // itself (grid width/cards stay identical) and expands further only if measured built-in
+    // labels/counts (both Medium and SemiBold weights) require more width.
+    val measuredCategoryPaneMinWidthDp = remember(
+        isTv,
+        categoryAllLabel,
+        categoryCounts,
+        v6Metrics.unitDp,
+        density,
+        paneTextStyle,
+        textMeasurer,
+    ) {
+        if (!isTv) {
+            0f
+        } else {
+            val unit = v6Metrics.unitDp
+            val labelMedium = paneTextStyle.copy(
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            val labelSelected = labelMedium.copy(fontWeight = FontWeight.SemiBold)
+            val countStyle = labelMedium
+            fun measureDp(text: String, style: androidx.compose.ui.text.TextStyle): Float = with(density) {
+                textMeasurer.measure(
+                    text = AnnotatedString(text),
+                    style = style,
+                    maxLines = 1,
+                    softWrap = false,
+                ).size.width.toDp().value
+            }
+            val builtInLabels = listOf(categoryAllLabel, "المفضلة", "متابعة المشاهدة")
+            val builtInCounts = listOf(categoryCounts?.all, categoryCounts?.favorites, categoryCounts?.recent)
+            val labelWidths = builtInLabels.map { label ->
+                val isolated = v6BidiIsolate(label)
+                v6CatalogBuiltInLabelWidthDp(
+                    normalWidthDp = measureDp(isolated, labelMedium),
+                    selectedWidthDp = measureDp(isolated, labelSelected),
+                )
+            }
+            val countWidths = builtInCounts.map { count ->
+                if (count == null) 0f else measureDp(v6BidiIsolate(formatCatalogCount(count)), countStyle)
+            }
+            val iconSizeDp = (unit * 1.55f).coerceIn(18f, 28f)
+            val contentGapDp = unit * V6_CATALOG_PANE_ROW_CONTENT_GAP_U
+            val rowPaddingDp = unit * V6_CATALOG_PANE_ROW_HORIZONTAL_PADDING_U
+            val listPaddingDp = unit * V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U
+            val paneEndGapDp = unit * V6_CATALOG_PANE_GAP_U
+            v6CatalogCategoryPaneMinWidthDp(
+                iconSizeDp = iconSizeDp,
+                contentGapDp = contentGapDp,
+                rowHorizontalPaddingDp = rowPaddingDp,
+                listHorizontalPaddingDp = listPaddingDp,
+                paneEndGapDp = paneEndGapDp,
+                labelWidthsDp = labelWidths,
+                countWidthsDp = countWidths,
+            )
+        }
+    }
+    val categoryPaneWidth = if (isTv) {
+        maxOf(
+            v6CatalogTvCategoryPaneWidthDp(
+                screenWidthDp = adaptiveUi.screenWidthDp,
+                screenHeightDp = adaptiveUi.screenHeightDp,
+                unitDp = v6Metrics.unitDp,
+            ),
+            measuredCategoryPaneMinWidthDp,
+        ).dp
+    } else {
+        (v6Metrics.unitDp * 15f).coerceAtLeast(150f).dp
+    }
     LaunchedEffect(persistentCategoryPane) {
         if (persistentCategoryPane) compactCategoryDrawerOpen = false
     }
@@ -6344,7 +6572,9 @@ internal fun PosterCatalogScreen(
                     Modifier
                         .fillMaxSize()
                         .padding(
-                            start = catalogHorizontalPadDp.dp,
+                            // RTL start is the physical right: reclaim unnecessary design inset
+                            // there to the genuine TV safe inset; keep the physical-left gutter.
+                            start = (if (isTv) catalogSafeHorizontalDp else catalogHorizontalPadDp).dp,
                             end = catalogHorizontalPadDp.dp,
                             top = catalogTopPadDp.dp,
                             bottom = catalogBottomPadDp.dp,
@@ -6356,7 +6586,7 @@ internal fun PosterCatalogScreen(
                                 Modifier
                                     .width(categoryPaneWidth)
                                     .fillMaxHeight()
-                                    .padding(end = (v6Metrics.unitDp * 0.85f).dp),
+                                    .padding(end = (v6Metrics.unitDp * V6_CATALOG_PANE_GAP_U).dp),
                             ) {
                                 categoryPane(Modifier.fillMaxSize()) { categoryId ->
                                     selectCategoryAndEnterContent(categoryId)
@@ -6372,7 +6602,7 @@ internal fun PosterCatalogScreen(
                                 Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .padding(start = (v6Metrics.unitDp * 1.15f).dp),
+                                    .padding(start = (v6Metrics.unitDp * V6_CATALOG_PANE_GAP_U).dp),
                             ) {
                                 headerBlock()
                                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -6470,7 +6700,58 @@ internal fun v6CatalogLocalControlOuterSizeDp(unitDp: Float, isTv: Boolean): Dp 
 internal fun formatCatalogCount(count: Int): String =
     String.format(Locale.US, "%,d", count.coerceAtLeast(0))
 
-internal const val V6_CATALOG_DIVIDER_ALPHA = 0.35f
+internal const val V6_CATALOG_DIVIDER_ALPHA = 0.10f
+internal const val V6_CATALOG_TV_DESIGN_INSET_U = 3.25f
+internal const val V6_CATALOG_TV_PANE_BASE_WIDTH_U = 17f
+internal const val V6_CATALOG_PANE_GAP_U = 0.55f
+internal const val V6_CATALOG_LEGACY_COLUMN_START_GAP_U = 1.15f
+internal const val V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U = 0.25f
+internal const val V6_CATALOG_PANE_ROW_HORIZONTAL_PADDING_U = V6_CATEGORY_ROW_HORIZONTAL_PADDING_U
+internal const val V6_CATALOG_PANE_ROW_CONTENT_GAP_U = V6_CATEGORY_ROW_CONTENT_GAP_U
+
+/**
+ * TV category-pane width that reclaims the physical-right design inset down to the genuine safe
+ * inset and the wasted internal divider gaps, transferring that space into the pane itself so the
+ * results grid/card geometry and four-column reference stay unchanged.
+ */
+internal fun v6CatalogTvCategoryPaneWidthDp(
+    screenWidthDp: Int,
+    screenHeightDp: Int,
+    unitDp: Float,
+): Float {
+    val unit = unitDp.coerceAtLeast(1f)
+    val safe = tvPageSafeInsets(screenWidthDp, screenHeightDp).horizontalDp
+    val designInset = unit * V6_CATALOG_TV_DESIGN_INSET_U
+    val reclaimedOuter = (designInset - safe).coerceAtLeast(0f)
+    // Only the external column-start gap (legacy 1.15U -> 0.55U) changes the right-side
+    // footprint; the pane's own end padding shrinks inside the pane and frees label space.
+    val reclaimedColumnGap = (unit * (V6_CATALOG_LEGACY_COLUMN_START_GAP_U - V6_CATALOG_PANE_GAP_U))
+        .coerceAtLeast(0f)
+    return unit * V6_CATALOG_TV_PANE_BASE_WIDTH_U + reclaimedOuter + reclaimedColumnGap
+}
+
+/** Selected SemiBold and normal Medium built-in label widths both feed the measured slot. */
+internal fun v6CatalogBuiltInLabelWidthDp(normalWidthDp: Float, selectedWidthDp: Float): Float =
+    maxOf(normalWidthDp, selectedWidthDp).coerceAtLeast(0f)
+
+/** Minimum pane width that fits the measured built-in row (label in both weights + actual count). */
+internal fun v6CatalogCategoryPaneMinWidthDp(
+    iconSizeDp: Float,
+    contentGapDp: Float,
+    rowHorizontalPaddingDp: Float,
+    listHorizontalPaddingDp: Float,
+    paneEndGapDp: Float,
+    labelWidthsDp: List<Float>,
+    countWidthsDp: List<Float>,
+): Float {
+    if (labelWidthsDp.isEmpty() || labelWidthsDp.size != countWidthsDp.size) return 0f
+    val widestRow = labelWidthsDp.indices.maxOf { i ->
+        iconSizeDp + contentGapDp + labelWidthsDp[i].coerceAtLeast(0f) +
+            contentGapDp + countWidthsDp[i].coerceAtLeast(0f) +
+            rowHorizontalPaddingDp * 2f
+    }
+    return paneEndGapDp + listHorizontalPaddingDp * 2f + widestRow
+}
 
 internal enum class V6CatalogTitleLayout {
     INLINE,
@@ -6930,8 +7211,6 @@ private fun V6CategoryPane(
     val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     val unit = v6Metrics.unitDp
-    val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val paneSaveFocusRequester = remember { FocusRequester() }
@@ -6947,32 +7226,6 @@ private fun V6CategoryPane(
     val orderedIds = remember(serverCategories) { serverCategories.map(Category::id) }
     var paneHasFocus by remember { mutableStateOf(false) }
     val leadingIds = remember { listOf<String?>(null, FAVORITES_CATEGORY_ID, CONTINUE_CATEGORY_ID) }
-    val countStyle = LocalTextStyle.current.copy(
-        fontSize = if (isTv) 13.sp else MOBILE_SECTION_COUNT_SIZE,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.Medium,
-    )
-    val countColumnWidthDp = remember(counts, serverCategories, isTv, density.fontScale, density.density) {
-        val values = buildList {
-            counts?.all?.let(::add)
-            counts?.favorites?.let(::add)
-            counts?.recent?.let(::add)
-            serverCategories.forEach { category ->
-                counts?.byCategory?.get(category.id)?.let(::add)
-            }
-        }
-        val widestPx = values.maxOfOrNull { value ->
-            // Measure the same RTL-isolated string rendered by CategoryCount; measuring only the
-            // bare digits under-measures the column and clips multi-digit counts at the box edge.
-            textMeasurer.measure(
-                text = AnnotatedString(v6BidiIsolate(formatCatalogCount(value))),
-                style = countStyle,
-                maxLines = 1,
-                softWrap = false,
-            ).size.width
-        } ?: 0
-        with(density) { widestPx.toDp().value }
-    }
     val tightRowSpacing = isTv || v6Metrics.fontScale >= 1.5f
 
     fun selectedFocusTarget(): CategoryFocusTarget? {
@@ -7040,25 +7293,19 @@ private fun V6CategoryPane(
 
     @Composable
     fun CategoryCount(count: Int?, selected: Boolean) {
-        val columnWidth = countColumnWidthDp.coerceAtLeast(0f).dp
-        Box(
-            modifier = Modifier
-                .width(columnWidth)
-                .testTag("v6-category-count"),
-            contentAlignment = AbsoluteAlignment.CenterLeft,
-        ) {
-            if (count != null) {
-                Text(
-                    text = v6BidiIsolate(formatCatalogCount(count)),
-                    color = if (selected) v6.action else v6.secondary,
-                    fontSize = if (isTv) 13.sp else MOBILE_SECTION_COUNT_SIZE,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
+        if (count == null) return
+        // Intrinsic actual-count width preserves each row's own label space; the trailing slot
+        // still aligns all counts on the common physical-left edge via the RTL Row layout.
+        Text(
+            text = v6BidiIsolate(formatCatalogCount(count)),
+            color = if (selected) v6.action else v6.secondary,
+            fontSize = if (isTv) 13.sp else MOBILE_SECTION_COUNT_SIZE,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.testTag("v6-category-count"),
+        )
     }
 
     Column(
@@ -7071,7 +7318,7 @@ private fun V6CategoryPane(
                     .fillMaxWidth()
                     .testTag("v6-category-pane-header-row")
                     .heightIn(min = v6CatalogHeaderMinHeightDp(unit))
-                    .padding(horizontal = (unit * 0.35f).dp),
+                    .padding(horizontal = (unit * V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -7151,8 +7398,8 @@ private fun V6CategoryPane(
                     } else Modifier,
                 ),
             contentPadding = PaddingValues(
-                start = (unit * 0.35f).dp,
-                end = (unit * 0.35f).dp,
+                start = (unit * V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U).dp,
+                end = (unit * V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U).dp,
                 top = (unit * (if (showHeader) V6_CATALOG_CONTENT_TOP_GAP_U else 0.35f)).dp,
                 bottom = (unit * 0.35f).dp,
             ),
@@ -7165,7 +7412,6 @@ private fun V6CategoryPane(
                     onClick = { onSelect(null) },
                     iconRes = R.drawable.v6_ic_grid,
                     isTv = isTv,
-                    countColumnWidth = countColumnWidthDp.dp,
                     tightSpacing = tightRowSpacing,
                     onFocusChanged = { focusRestoreController.onTargetFocusChanged(null, it) },
                     trailing = { CategoryCount(counts?.all, selectedId == null) },
@@ -7183,7 +7429,6 @@ private fun V6CategoryPane(
                     onClick = { onSelect(FAVORITES_CATEGORY_ID) },
                     iconRes = R.drawable.v6_ic_favorites,
                     isTv = isTv,
-                    countColumnWidth = countColumnWidthDp.dp,
                     tightSpacing = tightRowSpacing,
                     onFocusChanged = { focusRestoreController.onTargetFocusChanged(FAVORITES_CATEGORY_ID, it) },
                     trailing = { CategoryCount(counts?.favorites, selectedId == FAVORITES_CATEGORY_ID) },
@@ -7200,7 +7445,6 @@ private fun V6CategoryPane(
                     onClick = { onSelect(CONTINUE_CATEGORY_ID) },
                     iconRes = R.drawable.v6_ic_clock,
                     isTv = isTv,
-                    countColumnWidth = countColumnWidthDp.dp,
                     tightSpacing = tightRowSpacing,
                     onFocusChanged = { focusRestoreController.onTargetFocusChanged(CONTINUE_CATEGORY_ID, it) },
                     trailing = { CategoryCount(counts?.recent, selectedId == CONTINUE_CATEGORY_ID) },
@@ -7216,10 +7460,16 @@ private fun V6CategoryPane(
                     selected = selectedId == category.id,
                     onClick = { onSelect(category.id) },
                     isTv = isTv,
-                    countColumnWidth = countColumnWidthDp.dp,
                     tightSpacing = tightRowSpacing,
                     onFocusChanged = { focusRestoreController.onTargetFocusChanged(category.id, it) },
-                    trailing = { CategoryCount(counts?.byCategory?.get(category.id), selectedId == category.id) },
+                    trailing = {
+                        // An existing category with zero items still renders an explicit 0 count;
+                        // counts==null means the catalog model is not loaded yet.
+                        CategoryCount(
+                            counts?.let { it.byCategory[category.id] ?: 0 },
+                            selectedId == category.id,
+                        )
+                    },
                     modifier = Modifier.categoryChipFocus(
                         isTv, category.id, selectedId, paneHasFocus,
                         categoryFocusRequesters.getValue(category.id), focusRestoreController,
@@ -11668,6 +11918,22 @@ internal fun CategoryManagerDialog(
     val adaptiveUi = LocalAdaptiveUi.current
     val density = LocalDensity.current
     val reorderEnabled = onCommitOrder != null
+    // Measured both hint modes before layout so the centered TV manager width stays stable when
+    // entering/leaving reorder mode and reserves the wider complete strip.
+    val normalHintItems = remember(reorderEnabled) {
+        managementHintItems(isTv = true, moving = false, reorderEnabled = reorderEnabled)
+    }
+    val reorderHintItems = remember(reorderEnabled) {
+        managementHintItems(isTv = true, moving = true, reorderEnabled = reorderEnabled)
+    }
+    val measuredHintWidthDp = maxOf(
+        rememberRemoteHintStripRequiredWidthDp(normalHintItems),
+        rememberRemoteHintStripRequiredWidthDp(reorderHintItems),
+    )
+    val captionHorizontalPaddingDp = managementDialogHorizontalPaddingDp(
+        unitDp = v6Metrics.unitDp,
+        isTelevision = adaptiveUi.isTelevision,
+    )
     val commitOrder by rememberUpdatedState(onCommitOrder)
     val committedIds = remember(categories) { categories.map(Category::id) }
     val orderDraft = remember { LiveCategoryOrderDraft(committedIds) }
@@ -11802,10 +12068,12 @@ internal fun CategoryManagerDialog(
                 v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, adaptiveUi.isTelevision, v6Metrics.hasFeatureData,
             )
             val preferredWidth = (v6Metrics.unitDp * 31f).dp
-            val sharedTvWidth = managementDialogSharedTvWidthDp(
+            val sharedTvWidth = managementDialogTvWidthDp(
                 usableWidthDp = v6Metrics.usableWidthDp,
                 unitDp = v6Metrics.unitDp,
                 availableSafeWidthDp = maxWidth.value,
+                measuredHintStripWidthDp = measuredHintWidthDp,
+                panelHorizontalPaddingDp = captionHorizontalPaddingDp,
             ).dp
             val dialogWidth = when {
                 centeredTvPanel -> minOf(maxWidth, sharedTvWidth)
@@ -11829,7 +12097,7 @@ internal fun CategoryManagerDialog(
                         isTelevision = adaptiveUi.isTelevision,
                     )
                     .padding(
-                        horizontal = (v6Metrics.unitDp * (if (adaptiveUi.isTelevision) 1.0f else 0.95f)).coerceIn(12f, 22f).dp,
+                        horizontal = captionHorizontalPaddingDp.dp,
                         vertical = (v6Metrics.unitDp * 0.9f).coerceIn(10f, 20f).dp,
                     )
                     .onPreviewKeyEvent { event ->

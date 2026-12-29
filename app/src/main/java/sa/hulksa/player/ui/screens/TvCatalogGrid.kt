@@ -2,7 +2,6 @@ package sa.hulksa.player.ui.screens
 
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,10 +20,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -299,7 +298,33 @@ internal class TvCatalogFocusMoveState {
         if (pendingTargetIndex == targetIndex) pendingTargetIndex = null
     }
 
+    /** Clears a queued target after a focus request proved unable to land; never reports success. */
+    fun abandon(targetIndex: Int) {
+        if (pendingTargetIndex == targetIndex) pendingTargetIndex = null
+    }
+
     fun pendingTargetIndex(): Int? = pendingTargetIndex
+}
+
+/**
+ * Bounded focus-requester ownership for the TV catalog grid: requesters exist only for currently
+ * composed cards (registration/release tied to item composition), never one per catalog key.
+ */
+internal class TvCatalogFocusRequesters {
+    // Snapshot-observable so requestAttachedFocus's snapshotFlow re-evaluates when an item's
+    // DisposableEffect registers/releases its requester; a plain HashMap could miss the first
+    // layout emission and leave a focus request waiting forever.
+    private val active = mutableStateMapOf<String, FocusRequester>()
+
+    fun active(key: String): FocusRequester? = active[key]
+
+    fun register(key: String, requester: FocusRequester) {
+        active[key] = requester
+    }
+
+    fun release(key: String, requester: FocusRequester) {
+        if (active[key] === requester) active.remove(key)
+    }
 }
 
 /** Shared V6 catalog grid spacing roles used by Movies/Series and Continue Watching. */
@@ -414,7 +439,7 @@ internal fun TvCatalogGrid(
     val targetKey = contentKeys.getOrNull(targetIndex)
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = targetIndex)
     val gridSaveFocusRequester = remember { FocusRequester() }
-    val focusRequesters = remember(contentKeys) { List(contentKeys.size) { FocusRequester() } }
+    val focusRequesters = remember(destination) { TvCatalogFocusRequesters() }
     val focusScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val focusViewportInsetPx = with(density) { focusViewportInset.roundToPx() }
@@ -427,11 +452,13 @@ internal fun TvCatalogGrid(
     val inheritedBringIntoViewSpec = LocalBringIntoViewSpec.current
     val moviesBringIntoViewSpec = remember { moviesNoBringIntoViewSpec() }
     val gridBringIntoViewSpec = if (boxedCards) moviesBringIntoViewSpec else inheritedBringIntoViewSpec
-    var focusedIndex by remember(contentKeys) { mutableIntStateOf(-1) }
+    // Plain ownership refs: focus changes must not recompose the grid (or any per-key list).
+    // focusedIndex resets with each key set; focusedKey survives list updates for removal handoff.
+    val focusedIndexRef = remember(contentKeys) { intArrayOf(-1) }
+    val focusedKeyRef = remember(destination) { arrayOfNulls<String>(1) }
     // Favorites removal focus ownership: the last focused card key and the previous key/row
     // state identify the removal. The shell owns the physical select gesture, so this grid can
     // be disposed and replaced without losing the hold. Other destinations keep their behavior.
-    var focusedKey by remember(destination) { mutableStateOf<String?>(null) }
     val previousContentKeys = remember(destination) { mutableStateOf(contentKeys) }
     val previousContentRowKey = remember(destination) { mutableStateOf(memoryRowKey) }
     DisposableEffect(focusMoveState) {
@@ -462,27 +489,53 @@ internal fun TvCatalogGrid(
         )
     }
 
+    suspend fun requestAttachedFocus(targetKey: String): Boolean {
+        repeat(3) {
+            val requester = focusRequesters.active(targetKey) ?: run {
+                // Real layout/attachment signal only: wait until the target card is composed and
+                // visible in the grid before requesting focus (never a timer or pre-attached request).
+                snapshotFlow {
+                    gridState.layoutInfo.visibleItemsInfo.any { it.key == targetKey } &&
+                        focusRequesters.active(targetKey) != null
+                }.first { it }
+                focusRequesters.active(targetKey)
+            } ?: return@repeat
+            val focused = runCatching { requester.requestFocus() }.getOrDefault(false)
+            if (focused) return true
+            // A request against a just-composed/off-frame item can fail before placement settles;
+            // retry on the next real frame a bounded number of times and report real failure.
+            withFrameNanos { }
+        }
+        return false
+    }
+
     suspend fun focusIndex(
         index: Int,
         columnCount: Int,
         ensureFullyVisible: Boolean,
-    ) {
-        val requester = focusRequesters.getOrNull(index) ?: return
+    ): Boolean {
+        val targetKey = contentKeys.getOrNull(index) ?: return false
         // Offscreen targets first get a bounded one-row reveal (nothing can be focused yet); the
         // attachment below comes from real layout, never from a timer. Once attached, apply the
         // one measured correction and grant focus immediately without waiting for an animation.
         if (currentIndexCorrection(index) == null) {
-            repeat(2) {
-                val visible = gridState.layoutInfo.visibleItemsInfo
-                if (visible.any { it.index == index }) return@repeat
-                val rowHeight = visible.firstOrNull()?.size?.height ?: return@repeat
+            val visible = gridState.layoutInfo.visibleItemsInfo
+            if (visible.isNotEmpty()) {
+                val rowHeight = visible.first().size.height
                 val step = rowHeight + with(density) { verticalSpacing.roundToPx() }
-                val firstVisible = visible.minOfOrNull { it.index } ?: return@repeat
-                val lastVisible = visible.maxOfOrNull { it.index } ?: return@repeat
-                when {
-                    index > lastVisible -> gridState.animateScrollBy(step.toFloat())
-                    index < firstVisible -> gridState.animateScrollBy(-step.toFloat())
-                    else -> return@repeat
+                val firstRow = visible.minOf { it.index } / columnCount
+                val lastRow = visible.maxOf { it.index } / columnCount
+                val targetRow = index / columnCount
+                val rowDelta = when {
+                    targetRow > lastRow -> targetRow - lastRow
+                    targetRow < firstRow -> -(firstRow - targetRow)
+                    else -> 0
+                }
+                if (rowDelta != 0) {
+                    // Synchronous bounded reveal for queued/held targets (not a timer/animation):
+                    // moves directly to the needed row band so requestAttachedFocus cannot wait
+                    // forever on a target that the old two-row animation cap never reached.
+                    gridState.scrollBy((rowDelta * step).toFloat())
                 }
             }
         }
@@ -491,7 +544,7 @@ internal fun TvCatalogGrid(
                 if (correction != 0) gridState.scrollBy(correction.toFloat())
             }
         }
-        runCatching { requester.requestFocus() }
+        return requestAttachedFocus(targetKey)
     }
 
     LaunchedEffect(contentKeys, remembered.itemKey, destination, restoreFocusedCard, memoryRowKey) {
@@ -505,14 +558,14 @@ internal fun TvCatalogGrid(
             currentKeys = contentKeys,
             previousRowKey = previousRowKey,
             currentRowKey = memoryRowKey,
-            focusedKey = focusedKey,
+            focusedKey = focusedKeyRef[0],
         )
         if (transition == FavoritesGridFocusTransition.REMOVAL) {
             // Single Favorites removal owner: the release guard was armed by the card long-press
             // before the toggle, so this path only moves focus/scroll. The next surviving stable
             // key wins, then the previous item; an emptied projection stays with the page-level
             // fallback that returns focus to the reachable type filter.
-            val removedKey = focusedKey ?: return@LaunchedEffect
+            val removedKey = focusedKeyRef[0] ?: return@LaunchedEffect
             val removedIndex = previousKeys.indexOf(removedKey)
             val nextIndex = favoritesRemovalFocusIndex(removedIndex, contentKeys.size)
                 ?: return@LaunchedEffect
@@ -525,21 +578,21 @@ internal fun TvCatalogGrid(
             currentIndexCorrection(nextIndex)?.let { correction ->
                 if (correction != 0) gridState.scrollBy(correction.toFloat())
             }
-            runCatching { focusRequesters[nextIndex].requestFocus() }
+            requestAttachedFocus(nextKey)
             return@LaunchedEffect
         }
         if (restoreFocusedCard && content.isNotEmpty() && targetKey != null) {
             // Accepted entry/return restoration only. After an ordinary focus change the saved
             // memory updates and restarts this effect; the grid already owns that transaction, so
             // restoring the same item again would scroll it a second time (the reported shake).
-            if (focusedIndex == targetIndex) {
+            if (focusedIndexRef[0] == targetIndex) {
                 return@LaunchedEffect
             }
             gridState.scrollToItem(targetIndex)
             snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex } }
                 .first { it }
             ensureIndexFullyVisible(targetIndex)
-            runCatching { focusRequesters[targetIndex].requestFocus() }
+            requestAttachedFocus(targetKey)
         }
     }
 
@@ -622,9 +675,8 @@ internal fun TvCatalogGrid(
         // Header growth/shrink changes the real viewport; re-evaluate the focused card's bounds
         // from actual layout without resetting identity or jumping to the first item. This is the
         // only viewport-change movement owner; ordinary focus changes never run it.
-        val latestFocusedIndex by rememberUpdatedState(focusedIndex)
         LaunchedEffect(usableGridHeightPx) {
-            val index = latestFocusedIndex
+            val index = focusedIndexRef[0]
             if (index >= 0) {
                 withFrameNanos { }
                 ensureIndexFullyVisible(index)
@@ -664,10 +716,15 @@ internal fun TvCatalogGrid(
         ) {
             itemsIndexed(content, key = { index, _ -> contentKeys[index] }) { index, item ->
                 val key = contentKeys[index]
+                val itemRequester = remember(key) { FocusRequester() }
+                DisposableEffect(key) {
+                    focusRequesters.register(key, itemRequester)
+                    onDispose { focusRequesters.release(key, itemRequester) }
+                }
                 val cardModifier = Modifier
                     .fillMaxWidth()
                     .then(if (v6Catalog) Modifier.testTag("v6-catalog-card") else Modifier)
-                    .focusRequester(focusRequesters[index])
+                    .focusRequester(itemRequester)
                     .onPreviewKeyEvent { event ->
                         val move = when (event.key) {
                             Key.DirectionLeft -> TvGridFocusMove.LEFT
@@ -704,8 +761,9 @@ internal fun TvCatalogGrid(
                             return@onPreviewKeyEvent move == TvGridFocusMove.LEFT
                         }
 
-                        val requester = focusRequesters.getOrNull(nextIndex)
+                        val nextKey = contentKeys.getOrNull(nextIndex)
                             ?: return@onPreviewKeyEvent false
+                        val requester = focusRequesters.active(nextKey)
                         val layoutInfo = gridState.layoutInfo
                         val targetInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == nextIndex }
                         val focusPath = tvCatalogFocusPath(
@@ -732,7 +790,7 @@ internal fun TvCatalogGrid(
 
                         focusMoveState.job?.cancel()
                         focusMoveState.job = null
-                        val focusedDirectly = if (focusPath == TvCatalogFocusPath.DIRECT) {
+                        val focusedDirectly = if (focusPath == TvCatalogFocusPath.DIRECT && requester != null) {
                             runCatching { requester.requestFocus() }.getOrDefault(false)
                         } else {
                             false
@@ -741,20 +799,26 @@ internal fun TvCatalogGrid(
                             focusMoveState.complete(nextIndex)
                         } else {
                             focusMoveState.job = focusScope.launch {
-                                focusIndex(
+                                val landed = focusIndex(
                                     index = nextIndex,
                                     columnCount = columnCount,
                                     ensureFullyVisible = true,
                                 )
-                                focusMoveState.complete(nextIndex)
+                                if (landed) {
+                                    focusMoveState.complete(nextIndex)
+                                } else {
+                                    // Never silently report a failed request as completion; clear
+                                    // only the queued target so the next key uses the actual focus.
+                                    focusMoveState.abandon(nextIndex)
+                                }
                             }
                         }
                         true
                     }
                 val onFocusedCard = {
                     focusMoveState.complete(index)
-                    focusedIndex = index
-                    focusedKey = key
+                    focusedIndexRef[0] = index
+                    focusedKeyRef[0] = key
                     navigationMemory.save(destination, key, index, rowKey = memoryRowKey)
                 }
                 val onCardLongClick = {

@@ -18,15 +18,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
+
+/** Shared measured metrics of the integrated remote hint strip (must match rendering below). */
+internal const val REMOTE_HINT_KEYCAP_HORIZONTAL_PADDING_DP = 5f
+internal const val REMOTE_HINT_ITEM_GAP_DP = 4f
+internal const val REMOTE_HINT_DIVIDER_WIDTH_DP = 1f
+internal const val REMOTE_HINT_DIVIDER_HORIZONTAL_PADDING_DP = 8f
+internal const val REMOTE_HINT_SEPARATOR_WIDTH_DP =
+    REMOTE_HINT_DIVIDER_WIDTH_DP + REMOTE_HINT_DIVIDER_HORIZONTAL_PADDING_DP * 2f
+internal const val REMOTE_HINT_TEXT_SIZE_SP = 10f
+internal const val REMOTE_HINT_LINE_HEIGHT_SP = 14f
 
 /**
  * One passive remote/touch hint.
@@ -43,6 +57,66 @@ internal data class RemoteHintItem(
     /** Optional qualifier between the keycap and the colon, e.g. `مطولا`. */
     val qualifier: String? = null,
 )
+
+/**
+ * Exact horizontal width required to place the complete hint strip on one line. Uses the same
+ * text/glyph widths, keycap padding, inside-group gap and separator padding as [RemoteHintStrip],
+ * so management-dialog width can reserve the wider ordinary/reorder strip before layout.
+ */
+internal fun remoteHintStripRequiredWidthDp(
+    items: List<RemoteHintItem>,
+    measureTextDp: (text: String, fontWeight: FontWeight) -> Float,
+): Float {
+    if (items.isEmpty()) return 0f
+    var groupsWidth = 0f
+    for (item in items) {
+        var contentWidth = measureTextDp(item.key, FontWeight.Bold) +
+            REMOTE_HINT_KEYCAP_HORIZONTAL_PADDING_DP * 2f
+        var children = 1
+        if (item.qualifier != null) {
+            contentWidth += measureTextDp(item.qualifier, FontWeight.Medium)
+            children += 1
+        }
+        contentWidth += measureTextDp(":", FontWeight.Medium)
+        contentWidth += measureTextDp(item.label, FontWeight.Medium)
+        children += 2
+        groupsWidth += contentWidth + REMOTE_HINT_ITEM_GAP_DP * (children - 1)
+    }
+    return groupsWidth + REMOTE_HINT_SEPARATOR_WIDTH_DP * (items.size - 1)
+}
+
+/**
+ * Compose-side measured required width for the current font family/size/scale and density.
+ * Called for both ordinary and reorder hints so the dialog width never changes across modes.
+ */
+@Composable
+internal fun rememberRemoteHintStripRequiredWidthDp(items: List<RemoteHintItem>): Float {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val baseStyle = LocalTextStyle.current
+    return remember(items, density, baseStyle) {
+        val boldStyle = baseStyle.copy(
+            fontSize = REMOTE_HINT_TEXT_SIZE_SP.sp,
+            lineHeight = REMOTE_HINT_LINE_HEIGHT_SP.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        val mediumStyle = baseStyle.copy(
+            fontSize = REMOTE_HINT_TEXT_SIZE_SP.sp,
+            lineHeight = REMOTE_HINT_LINE_HEIGHT_SP.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        val measureTextDp: (String, FontWeight) -> Float = { text, weight ->
+            val result = measurer.measure(
+                text = text,
+                style = if (weight == FontWeight.Bold) boldStyle else mediumStyle,
+                maxLines = 1,
+                softWrap = false,
+            )
+            with(density) { result.size.width.toDp().value }
+        }
+        remoteHintStripRequiredWidthDp(items, measureTextDp)
+    }
+}
 
 /**
  * Integrated hint strip: one centred line of 10sp / 14sp Medium tokens, groups separated by a thin
@@ -72,7 +146,9 @@ internal fun RemoteHintStrip(
         val children = subcompose(HintSlot.Content) {
             items.forEachIndexed { index, item ->
                 if (index > 0) {
-                    Box(Modifier.padding(horizontal = 8.dp)) { RemoteHintDivider() }
+                    Box(Modifier.padding(horizontal = REMOTE_HINT_DIVIDER_HORIZONTAL_PADDING_DP.dp)) {
+                        RemoteHintDivider()
+                    }
                 }
                 RemoteHintGroup(item, groupTestTag)
             }
@@ -116,7 +192,7 @@ private enum class HintSlot { Content }
 private fun RemoteHintDivider() {
     Box(
         Modifier
-            .width(1.dp)
+            .width(REMOTE_HINT_DIVIDER_WIDTH_DP.dp)
             .height(12.dp)
             .background(NeoNeutralSurfaces.stroke),
     )
@@ -131,7 +207,7 @@ private fun RemoteHintGroup(item: RemoteHintItem, groupTestTag: String) {
         Row(
             modifier = Modifier.testTag(groupTestTag),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(REMOTE_HINT_ITEM_GAP_DP.dp),
         ) {
             RemoteKeycap(item.key)
             if (item.qualifier != null) {
@@ -178,7 +254,7 @@ private fun RemoteKeycap(caption: String) {
             .clip(shape)
             .background(NeoNeutralSurfaces.control)
             .border(1.dp, NeoNeutralSurfaces.stroke, shape)
-            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .padding(horizontal = REMOTE_HINT_KEYCAP_HORIZONTAL_PADDING_DP.dp, vertical = 1.dp)
             .testTag("management-hint-keycap"),
     ) {
         Text(

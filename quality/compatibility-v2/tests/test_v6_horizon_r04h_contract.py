@@ -155,7 +155,7 @@ class V6HorizonR04hContractTest(unittest.TestCase):
         self.assertIn(".height(dialogHeight)", manager)
         self.assertIn("preferredWidth = (v6Metrics.unitDp * 31f).dp", manager)
         self.assertIn("homeSectionManagerTvPanelWidthDp(", manager)
-        self.assertIn("sharedTvWidth = managementDialogSharedTvWidthDp(", manager)
+        self.assertIn("sharedTvWidth = managementDialogTvWidthDp(", manager)
         self.assertIn("contentAlignment = if (tvFamily) Alignment.Center else AbsoluteAlignment.CenterRight", manager)
         self.assertIn("safeDrawingPadding()", manager)
         self.assertIn("ManagementDialogHeader(", manager)

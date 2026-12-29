@@ -228,12 +228,12 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertNotIn("لترتيب الفئات", manager)
         self.assertNotIn('"تم"', manager)
         chrome = MANAGEMENT_CHROME.read_text(encoding="utf-8")
-        self.assertIn('ManagementHint("OK", "إخفاء أو إظهار")', chrome)
-        self.assertIn('ManagementHint("OK", "ترتيب", qualifier = "مطولا")', chrome)
-        self.assertIn('ManagementHint("BACK", "خروج")', chrome)
-        self.assertIn('ManagementHint("OK", "حفظ")', chrome)
-        self.assertIn('ManagementHint("↑ ↓", "تحريك")', chrome)
-        self.assertIn('ManagementHint("BACK", "الغاء")', chrome)
+        self.assertIn('RemoteHintItem("OK", "اخفاء او اظهار")', chrome)
+        self.assertIn('RemoteHintItem("OK", "ترتيب", qualifier = "مطولا")', chrome)
+        self.assertIn('RemoteHintItem("BACK", "خروج")', chrome)
+        self.assertIn('RemoteHintItem("OK", "حفظ")', chrome)
+        self.assertIn('RemoteHintItem("↑ ↓", "تحريك")', chrome)
+        self.assertIn('RemoteHintItem("BACK", "الغاء")', chrome)
         self.assertIn("ManagementCloseButton(", chrome)
 
     def test_source_owned_handoffs_cover_search_live_and_catalog_content(self) -> None:

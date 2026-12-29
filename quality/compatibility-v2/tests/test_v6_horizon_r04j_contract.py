@@ -99,7 +99,7 @@ class V6HorizonR04jContractTest(unittest.TestCase):
         self.assertIn("(unitDp.coerceAtLeast(1f) * 2.2f).coerceIn(30f, 46f).dp", shell)
         # Shared first-row/first-category alignment gap and softened divider.
         self.assertIn("internal const val V6_CATALOG_CONTENT_TOP_GAP_U = 0.70f", shell)
-        self.assertIn("internal const val V6_CATALOG_DIVIDER_ALPHA = 0.35f", shell)
+        self.assertIn("internal const val V6_CATALOG_DIVIDER_ALPHA = 0.10f", shell)
         self.assertIn("v6.rule.copy(alpha = V6_CATALOG_DIVIDER_ALPHA)", shell)
         self.assertIn("top = (unit * (if (showHeader) V6_CATALOG_CONTENT_TOP_GAP_U else 0.35f)).dp", shell)
         # Results and category headings use the same measured row height.
@@ -121,10 +121,11 @@ class V6HorizonR04jContractTest(unittest.TestCase):
         provider = pane[pane.index("itemsIndexed(serverCategories"):]
         self.assertIn("V6CategoryRow(", provider)
         self.assertNotIn("iconRes", provider)
-        self.assertIn("rememberTextMeasurer()", pane)
-        self.assertIn("countColumnWidthDp", pane)
-        self.assertIn("v6BidiIsolate(formatCatalogCount(value))", pane)
-        self.assertIn("AbsoluteAlignment.CenterLeft", pane)
+        self.assertIn("v6CatalogBuiltInLabelWidthDp(", shell)
+        self.assertIn("v6CatalogCategoryPaneMinWidthDp(", shell)
+        self.assertIn("v6BidiIsolate(formatCatalogCount(count))", pane)
+        self.assertIn(".testTag(\"v6-category-count\")", pane)
+        self.assertNotIn("countColumnWidthDp", pane)
         self.assertIn("tightRowSpacing = isTv || v6Metrics.fontScale >= 1.5f", pane)
         self.assertIn("13.sp", pane)
         self.assertIn("lineHeight = 16.sp", pane)
@@ -144,8 +145,8 @@ class V6HorizonR04jContractTest(unittest.TestCase):
 
         components = self.read(COMPONENTS)
         row = components[components.index("internal fun V6CategoryRow("):]
-        self.assertIn("val horizontalPadding = if (tightSpacing) unit * 0.55f else unit * 1.0f", row)
-        self.assertIn("val contentGap = if (tightSpacing) unit * 0.42f else unit * 0.91f", row)
+        self.assertIn("val horizontalPadding = if (tightSpacing) unit * V6_CATEGORY_ROW_HORIZONTAL_PADDING_U else unit * 1.0f", row)
+        self.assertIn("val contentGap = if (tightSpacing) unit * V6_CATEGORY_ROW_CONTENT_GAP_U else unit * 0.91f", row)
         self.assertIn("if (selected) FontWeight.SemiBold else FontWeight.Medium", row)
         self.assertIn("lineHeight = 16.sp", row)
         self.assertIn("maxLines = Int.MAX_VALUE", row)
@@ -224,15 +225,18 @@ class V6HorizonR04jContractTest(unittest.TestCase):
     def test_shared_centered_tv_management_dialogs_and_live_opt_out(self) -> None:
         chrome = self.read(CHROME)
         self.assertIn("internal fun managementDialogOuterMarginDp(unitDp: Float): Float", chrome)
-        self.assertIn("internal fun managementDialogSharedTvWidthDp(", chrome)
-        self.assertIn("val homeWidth = homeSectionManagerTvPanelWidthDp(usableWidthDp, unit)", chrome)
-        self.assertIn("val categoryWidth = unit * 31f", chrome)
-        self.assertIn("val midpoint = (homeWidth + categoryWidth) * 0.5f", chrome)
-        self.assertIn("midpoint.coerceAtMost(availableSafeWidthDp.coerceAtLeast(1f))", chrome)
+        self.assertIn("internal fun managementDialogTvWidthDp(", chrome)
+        self.assertIn("internal fun managementDialogHorizontalPaddingDp(", chrome)
+        self.assertIn("measuredHintStripWidthDp: Float", chrome)
+        self.assertIn("val hintRequired = measuredHintStripWidthDp.coerceAtLeast(0f) +", chrome)
+        self.assertIn("val preferred = available * 0.5f", chrome)
+        self.assertIn("maxOf(preferred, hintRequired, compactFloor).coerceAtMost(available)", chrome)
+        self.assertIn("internal fun managementHintItems(", chrome)
         home = self.read(HOME_MANAGER)
         self.assertIn("managementDialogOuterMarginDp(v6Metrics.unitDp)", home)
         self.assertIn("homeSectionManagerTvVerticalMarginDp(", home)
-        self.assertIn("managementDialogSharedTvWidthDp(", home)
+        self.assertIn("managementDialogTvWidthDp(", home)
+        self.assertIn("rememberRemoteHintStripRequiredWidthDp(", home)
         self.assertIn("contentAlignment = if (tvFamily) Alignment.Center else AbsoluteAlignment.CenterRight", home)
         self.assertIn(".width(dialogWidth)", home)
         self.assertIn(".height(dialogHeight)", home)
@@ -246,7 +250,8 @@ class V6HorizonR04jContractTest(unittest.TestCase):
         shell = self.read(MAIN_SHELL)
         manager = self.section(shell, "internal fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
         self.assertIn("centeredTvPanel: Boolean = false", manager)
-        self.assertIn("managementDialogSharedTvWidthDp(", manager)
+        self.assertIn("managementDialogTvWidthDp(", manager)
+        self.assertIn("rememberRemoteHintStripRequiredWidthDp(", manager)
         self.assertIn("homeSectionManagerTvVerticalMarginDp(", manager)
         self.assertIn("contentAlignment = if (centeredTvPanel) Alignment.Center else AbsoluteAlignment.CenterRight", manager)
         self.assertIn("val listModifier", manager) if False else None
@@ -259,30 +264,42 @@ class V6HorizonR04jContractTest(unittest.TestCase):
         self.assertIn("liveStyle = true", live_call)
         self.assertNotIn("centeredTvPanel", live_call[: live_call.index("        )")])
 
-    def test_home_channel_cards_unified_surface_logos_badges_and_metadata(self) -> None:
+    def test_home_channel_cards_unified_surface_logos_and_raw_titles(self) -> None:
         components = self.read(COMPONENTS)
         live = self.section(components, "fun LiveChannelHomeCard(", "internal class RemoteSelectGestureLatch")
         self.assertIn("channelRowPresentation: Boolean = false", live)
-        self.assertIn("val channelDisplay = remember(name) { v6DisplayChannel(name) }", live)
-        self.assertIn("val visibleName = if (channelRowPresentation) {", live)
-        self.assertIn("channelDisplay.primaryText", live)
+        self.assertIn("val channelDisplay = remember(name, channelRowPresentation) {", live)
+        self.assertIn("if (channelRowPresentation) null else v6DisplayChannel(name)", live)
+        self.assertIn("val visibleName = if (channelRowPresentation) name else channelDisplay?.text.orEmpty()", live)
+        self.assertNotIn("channelDisplay.primaryText", live)
         self.assertIn("val channelLogoSurface = if (channelRowPresentation) v6.end else Color(0xFF15160F)", live)
         self.assertIn("val cardSurface = if (channelRowPresentation) v6.end else Color(0xFF10110C)", live)
         self.assertIn("val footerSurface = if (channelRowPresentation) v6.end else Color(0xFF12130E)", live)
         self.assertIn("contentAlignment = Alignment.Center", live)
         self.assertIn("ContentScale.Fit", live)
-        self.assertIn("contentDescription = channelDisplay.text", live)
-        self.assertIn("sourceTags.lastOrNull()", live)
-        self.assertIn('testTag("home-channel-source-badge")', live)
-        self.assertIn("qualityTags", live)
-        self.assertIn("channelNumbers", live)
-        self.assertIn('"بث مباشر • $secondaryInfo"', live)
+        self.assertIn("contentDescription = if (channelRowPresentation) null else channelDisplay?.text", live)
+        self.assertNotIn("sourceTags.lastOrNull()", live)
+        self.assertNotIn('testTag("home-channel-source-badge")', live)
+        self.assertNotIn("secondaryInfo", live)
+        self.assertNotIn("qualityTags", live)
+        self.assertNotIn("channelNumbers", live)
+        self.assertIn("home-channel-title-slot", live)
+        self.assertIn("home-channel-live-footer", live)
+        self.assertIn("home-channel-live-icon", live)
+        self.assertIn("R.drawable.v6_ic_broadcast", live)
+        self.assertIn("Color(0xFFFF4E55)", live)
+        self.assertIn('v6BidiIsolate("بث مباشر")', live)
+        self.assertNotIn("بث مباشر • ", live)
+        self.assertIn("clearAndSetSemantics { contentDescription = visibleName }", live)
+        self.assertIn("v6ChannelRowMotionEnabled(context)", live)
         self.assertIn("AbsoluteAlignment.TopRight", live)
         self.assertIn("Color.White.copy(alpha = if (channelRowPresentation) .06f else .10f)", live)
         self.assertNotIn("ContentScale.Crop", live)
         shell = self.read(MAIN_SHELL)
         home = self.section(shell, "private fun HomeBoxedSection(", "/**\n * Continue Watching keeps")
-        self.assertIn("channelRowPresentation = true", home)
+        self.assertIn("val channelRowPresentation = rowKey == \"favorite-live\" || rowKey == \"popular-live\"", home)
+        self.assertIn("channelRowPresentation = channelRowPresentation,", home)
+        self.assertIn("channelTitleLayout = channelTitleLayout,", home)
         self.assertIn("liveCardWidth", home)
         self.assertIn("homeLiveCardWidth(", shell)
 
@@ -407,7 +424,7 @@ class V6HorizonR04jContractTest(unittest.TestCase):
             "typeAwareFormatterReturnsChannelMetadataWithoutMutatingSource",
             "catalogCountsUseEnglishDigitsWithThousandsSeparators",
             "catalogHeaderReflowReservesToolsAndCountsWithoutTruncation",
-            "sharedTvOwnerDialogWidthIsMeasuredMidpointAndCenteredSafeClamp",
+            "sharedTvOwnerDialogWidthIsMeasuredHintReservedHalfAvailableSafeClamp",
             "regularAndHistoryCatalogGridsShareOneColumnAndSpacingPolicy",
             "bidiIsolateKeepsParentheticalLtrPhrasesTogetherInRtlParagraphs",
             "AR-AS-S: Live In This Moment (2026) (CN)",

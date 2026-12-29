@@ -65,21 +65,58 @@ import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 internal fun managementDialogOuterMarginDp(unitDp: Float): Float =
     (unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f).times(0.65f).coerceIn(8f, 18f)
 
+/** Shared horizontal panel padding for the centered management-dialog family. */
+internal fun managementDialogHorizontalPaddingDp(unitDp: Float, isTelevision: Boolean): Float {
+    val unit = unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f
+    return (unit * (if (isTelevision) 1.0f else 0.95f)).coerceIn(12f, 22f)
+}
+
 /**
- * Shared TV management-dialog width: midpoint between the current Home TV width and 31 design
- * units, clamped to the actually available safe width. Home, Movies and Series TV managers all
- * use this one measured width so the three dialogs stay consistent.
+ * Shared TV management-dialog width for Home, Movies and Series (r04k).
+ *
+ * Replaces the narrow midpoint policy with a measured, presence-preserving centered dialog:
+ * - half of the actually available safe width at reference TV sizes (noticeably wider),
+ * - never narrower than the wider complete ordinary/reorder hint strip plus its comfortable
+ *   gaps and panel horizontal padding (so hints stay on one horizontal line and do not jump
+ *   when entering reorder mode),
+ * - never narrower than the accepted compact Home panel floor,
+ * - always clamped to the real available safe width; extreme accessibility scales exhaust the
+ *   panel width before the accessible stacked-hint fallback can engage.
  */
-internal fun managementDialogSharedTvWidthDp(
+internal fun managementDialogTvWidthDp(
     usableWidthDp: Float,
     unitDp: Float,
     availableSafeWidthDp: Float,
+    measuredHintStripWidthDp: Float,
+    panelHorizontalPaddingDp: Float,
 ): Float {
     val unit = unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f
-    val homeWidth = homeSectionManagerTvPanelWidthDp(usableWidthDp, unit)
-    val categoryWidth = unit * 31f
-    val midpoint = (homeWidth + categoryWidth) * 0.5f
-    return midpoint.coerceAtMost(availableSafeWidthDp.coerceAtLeast(1f))
+    val available = availableSafeWidthDp.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val hintRequired = measuredHintStripWidthDp.coerceAtLeast(0f) +
+        panelHorizontalPaddingDp.coerceAtLeast(0f) * 2f +
+        unit * 1.6f
+    val compactFloor = homeSectionManagerTvPanelWidthDp(usableWidthDp, unit)
+    val preferred = available * 0.5f
+    return maxOf(preferred, hintRequired, compactFloor).coerceAtMost(available)
+}
+
+/** Shared TV hint groups for the three centered managers (ordinary and reorder modes). */
+internal fun managementHintItems(
+    isTv: Boolean,
+    moving: Boolean,
+    reorderEnabled: Boolean,
+): List<RemoteHintItem> = when {
+    isTv && moving -> listOf(
+        RemoteHintItem("OK", "حفظ"),
+        RemoteHintItem("↑ ↓", "تحريك"),
+        RemoteHintItem("BACK", "الغاء"),
+    )
+    isTv -> buildList {
+        add(RemoteHintItem("OK", "اخفاء او اظهار"))
+        if (reorderEnabled) add(RemoteHintItem("OK", "ترتيب", qualifier = "مطولا"))
+        add(RemoteHintItem("BACK", "خروج"))
+    }
+    else -> emptyList()
 }
 
 /** Stable mapping from the Home section registry key to an existing application icon. */
@@ -180,14 +217,6 @@ private fun ManagementCloseButton(
     }
 }
 
-private data class ManagementHint(
-    /** Keycap caption: `OK`, `BACK` or the arrows key. */
-    val key: String,
-    val label: String,
-    /** Optional qualifier between the keycap and the colon, e.g. `مطولا`. */
-    val qualifier: String? = null,
-)
-
 @Composable
 internal fun ManagementHintBar(
     isTv: Boolean,
@@ -197,19 +226,7 @@ internal fun ManagementHintBar(
     val v6 = LocalHulkV6Colors.current
     val metrics = LocalV6AdaptiveMetrics.current
     val unit = metrics.unitDp
-    val hints = when {
-        isTv && moving -> listOf(
-            ManagementHint("OK", "حفظ"),
-            ManagementHint("↑ ↓", "تحريك"),
-            ManagementHint("BACK", "الغاء"),
-        )
-        isTv -> buildList {
-            add(ManagementHint("OK", "إخفاء أو إظهار"))
-            if (reorderEnabled) add(ManagementHint("OK", "ترتيب", qualifier = "مطولا"))
-            add(ManagementHint("BACK", "خروج"))
-        }
-        else -> emptyList()
-    }
+    val hints = managementHintItems(isTv = isTv, moving = moving, reorderEnabled = reorderEnabled)
     Column(Modifier.fillMaxWidth()) {
         Spacer(Modifier.height((unit * 0.7f).dp))
         Box(
@@ -220,22 +237,14 @@ internal fun ManagementHintBar(
         )
         Spacer(Modifier.height((unit * 0.7f).dp))
         if (isTv) {
-            RemoteHintStrip(
-                items = hints.map { hint ->
-                    RemoteHintItem(
-                        key = hint.key,
-                        label = hint.label,
-                        qualifier = hint.qualifier,
-                    )
-                },
-            )
+            RemoteHintStrip(items = hints)
         } else {
             val touchText = if (moving) {
-                "أفلت للحفظ · اسحب للتحريك"
+                "افلت للحفظ · اسحب للتحريك"
             } else if (reorderEnabled) {
-                "لمسة للإخفاء أو الإظهار · اضغط مطولًا واسحب لتغيير الترتيب"
+                "لمسة للاخفاء او الاظهار · اضغط مطولا واسحب لتغيير الترتيب"
             } else {
-                "لمسة للإخفاء أو الإظهار"
+                "لمسة للاخفاء او الاظهار"
             }
             Text(
                 text = touchText,

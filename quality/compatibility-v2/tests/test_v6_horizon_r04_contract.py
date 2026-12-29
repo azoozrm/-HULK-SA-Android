@@ -158,7 +158,7 @@ class V6HorizonR04ContractTest(unittest.TestCase):
         poster = self.section(shell, "internal fun PosterCatalogScreen(", "private fun V6PaneContextSurface(")
         self.assertIn("V6CatalogHeader(", poster)
         self.assertIn("V6CategoryPane(", poster)
-        self.assertIn("deriveCatalogCategoryCounts(", poster)
+        self.assertIn("val categoryCounts = model?.counts", poster)
         self.assertIn("BackHandler(enabled = compactCategoryDrawerOpen)", poster)
         self.assertIn("if (compactCategoryDrawerOpen) {", poster)
         self.assertIn("drawerOverlay()", poster)
@@ -195,9 +195,9 @@ class V6HorizonR04ContractTest(unittest.TestCase):
         chrome = self.read(CHROME)
         self.assertIn("ManagementCloseButton(", chrome)
         self.assertIn("R.drawable.v6_ic_close", chrome)
-        self.assertIn('ManagementHint("OK", "إخفاء أو إظهار")', chrome)
-        self.assertIn('ManagementHint("BACK", "خروج")', chrome)
-        self.assertIn("لمسة للإخفاء أو الإظهار", chrome)
+        self.assertIn('RemoteHintItem("OK", "اخفاء او اظهار")', chrome)
+        self.assertIn('RemoteHintItem("BACK", "خروج")', chrome)
+        self.assertIn("لمسة للاخفاء او الاظهار", chrome)
 
     def test_safe_insets_phone_nav_and_fold_contract(self) -> None:
         app = self.read(HULK_APP)

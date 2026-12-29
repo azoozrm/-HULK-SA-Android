@@ -89,7 +89,7 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
         self.assertIn("currentTvDestinationFocusRequester.requestFocus()", handoff)
         self.assertIn("pendingTvContentFocusHandoff = null", handoff)
         grid = TV_GRID.read_text(encoding="utf-8")
-        self.assertIn("focusRequesters[targetIndex].requestFocus()", grid)
+        self.assertIn("requestAttachedFocus(targetKey)", grid)
 
     def test_initial_catalog_handoff_remains_available_without_remembered_content(self) -> None:
         shell = self.shell()
@@ -152,7 +152,7 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
             scroll,
         )
         placed = restore.index("ensureIndexFullyVisible(targetIndex)", visible)
-        focus = restore.index("focusRequesters[targetIndex].requestFocus()", placed)
+        focus = restore.index("requestAttachedFocus(targetKey)", placed)
         self.assertLess(scroll, visible)
         self.assertLess(visible, placed)
         self.assertLess(placed, focus)

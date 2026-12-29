@@ -95,6 +95,8 @@ internal data class CatalogScreenModel(
     val continueWatching: List<HistoryEntry>,
     val contentKeys: List<String>,
     val contentKeyIndex: Map<String, Int>,
+    /** Derived with the model on the store dispatcher; category switching never rescans on UI. */
+    val counts: CatalogCategoryCounts,
 )
 
 internal data class KeyedCatalogScreenModel(
@@ -112,18 +114,45 @@ internal class CatalogRevisionIndex(
     val newestItems: List<ContentItem>,
     val itemsByCategory: Map<String, List<ContentItem>>,
     val itemByKey: Map<String, ContentItem>,
+    val categoryItemCounts: Map<String, Int>,
 ) {
     companion object {
         fun build(catalog: Catalog?): CatalogRevisionIndex {
             val ordered = newest(catalog?.items.orEmpty())
+            val byCategory = ordered.groupBy(ContentItem::categoryId)
             return CatalogRevisionIndex(
                 catalog = catalog,
                 newestItems = ordered,
-                itemsByCategory = ordered.groupBy(ContentItem::categoryId),
+                itemsByCategory = byCategory,
                 itemByKey = ordered.associateBy { item -> "${item.type}:${item.id}" },
+                categoryItemCounts = byCategory.mapValues { (_, items) -> items.size },
             )
         }
     }
+}
+
+/**
+ * Favorites count for one catalog revision without rescanning every catalog row. Iterates only the
+ * persisted/optimistic favorite keys and confirms membership through the revision's key index,
+ * matching [CatalogFavoriteSnapshot.contains] semantics (optimistic false overrides persisted).
+ */
+internal fun countCatalogFavorites(
+    itemByKey: Map<String, ContentItem>,
+    favorites: CatalogFavoriteSnapshot,
+    type: ContentType,
+): Int {
+    val typePrefix = "${type.name}:"
+    var count = 0
+    for (key in favorites.persisted) {
+        if (!key.startsWith(typePrefix)) continue
+        if (favorites.optimistic[key] == false) continue
+        if (itemByKey.containsKey(key)) count += 1
+    }
+    for ((key, value) in favorites.optimistic) {
+        if (!value || !key.startsWith(typePrefix) || key in favorites.persisted) continue
+        if (itemByKey.containsKey(key)) count += 1
+    }
+    return count
 }
 
 internal class HomeContentModelInput(
@@ -280,33 +309,43 @@ internal fun deriveCatalogScreenModel(
     input: CatalogScreenModelInput,
     revisionIndex: CatalogRevisionIndex? = null,
 ): CatalogScreenModel {
-    val ordered = revisionIndex
-        ?.takeIf { it.catalog === input.catalog }
-        ?.newestItems
-        ?: newest(input.catalog?.items.orEmpty())
+    val matchingIndex = revisionIndex?.takeIf { it.catalog === input.catalog }
+    val ordered = matchingIndex?.newestItems ?: newest(input.catalog?.items.orEmpty())
     val categoryBase = when (input.categoryId) {
         null -> ordered
         FAVORITES_CATEGORY_ID -> ordered.filter { input.favorites.contains(it) }
         CONTINUE_CATEGORY_ID -> emptyList()
-        else -> revisionIndex
-            ?.takeIf { it.catalog === input.catalog }
-            ?.itemsByCategory
-            ?.get(input.categoryId)
+        else -> matchingIndex?.itemsByCategory?.get(input.categoryId)
             ?: ordered.filter { it.categoryId == input.categoryId }
     }
-    val visible = categoryBase.filter { item -> item.matchesSearch(input.query) }
+    val visible = if (input.query.isBlank()) {
+        categoryBase
+    } else {
+        categoryBase.filter { item -> item.matchesSearch(input.query) }
+    }
     val kind = if (input.type == ContentType.MOVIE) "movie" else "series"
     val normalizedQuery = input.query.trim()
     val continueWatching = input.history.filter { entry ->
         entry.streamKind == kind && entry.isResumable() &&
             (normalizedQuery.isBlank() || entry.title.contains(normalizedQuery, ignoreCase = true))
     }
-    val contentKeys = visible.map { item -> "${item.type}:${item.id}" }
+    val contentKeys = if (visible.isEmpty()) emptyList() else visible.map { item -> "${item.type}:${item.id}" }
+    val counts = if (matchingIndex != null) {
+        CatalogCategoryCounts(
+            all = matchingIndex.newestItems.size,
+            favorites = countCatalogFavorites(matchingIndex.itemByKey, input.favorites, input.type),
+            recent = input.history.count { it.streamKind == kind && it.isResumable() },
+            byCategory = matchingIndex.categoryItemCounts,
+        )
+    } else {
+        deriveCatalogCategoryCounts(input.catalog, input.favorites, input.history, input.type)
+    }
     return CatalogScreenModel(
         visible = visible,
         continueWatching = continueWatching,
         contentKeys = contentKeys,
         contentKeyIndex = indexContentKeys(contentKeys),
+        counts = counts,
     )
 }
 

@@ -387,6 +387,30 @@ internal fun homeTvRowRevealCorrection(
     }
 }
 
+/**
+ * True when the focused TV Home row is not yet attached or its measured row bounds would need a
+ * reveal correction. A row already safely inside the reveal window returns false so horizontal
+ * focus moves inside that row never rearm the row-reveal transaction/recomposition, while a
+ * not-yet-visible or still-offscreen row (including a second focus event during entry) still
+ * requests the accepted reveal.
+ */
+internal fun homeTvRowRevealNeeded(
+    rowTop: Int?,
+    rowBottom: Int?,
+    viewportStart: Int,
+    viewportEnd: Int,
+    marginPx: Int,
+): Boolean {
+    if (rowTop == null || rowBottom == null || rowBottom <= rowTop) return true
+    return homeTvRowRevealCorrection(
+        rowTop = rowTop,
+        rowBottom = rowBottom,
+        viewportStart = viewportStart,
+        viewportEnd = viewportEnd,
+        marginPx = marginPx,
+    ) != 0
+}
+
 /** End-of-list padding that keeps the final TV row heading/card fully inside the safe viewport. */
 internal fun homeTvEndOfListClearanceDp(
     unitDp: Float,
@@ -433,6 +457,7 @@ internal class HomeFocusRestoreOwner(
     initialEntryIntent: Boolean = remembered.rowKey.isNotBlank(),
     private val onFocusEvent: (() -> Unit)? = null,
     private val onContentRegionFocused: ((Boolean) -> Unit)? = null,
+    private val onContentPositionFocused: ((NavigationPosition?) -> Unit)? = null,
 ) {
     private val expected = remembered
     private var entryIntent = initialEntryIntent
@@ -461,6 +486,7 @@ internal class HomeFocusRestoreOwner(
 
     fun onContentFocused(position: NavigationPosition?) {
         onFocusEvent?.invoke()
+        onContentPositionFocused?.invoke(position)
         competingRestoreSuppressed = false
         chromeFocused = false
         contentFocusOutsideNavigation = position == null

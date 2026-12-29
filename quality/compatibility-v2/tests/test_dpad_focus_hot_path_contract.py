@@ -27,7 +27,7 @@ class DpadFocusHotPathContractTest(unittest.TestCase):
         )
         direct = self.section(
             handler,
-            "val focusedDirectly = if (focusPath == TvCatalogFocusPath.DIRECT)",
+            "val focusedDirectly = if (focusPath == TvCatalogFocusPath.DIRECT && requester != null) {",
             "if (focusedDirectly)",
         )
 
@@ -49,7 +49,8 @@ class DpadFocusHotPathContractTest(unittest.TestCase):
         self.assertIn("focusIndex(", handler)
         self.assertIn("ensureFullyVisible = true", handler)
         self.assertIn("focusMoveState.complete(nextIndex)", handler)
-        self.assertIn("focusRequesters.getOrNull(nextIndex)", handler)
+        self.assertIn("val nextKey = contentKeys.getOrNull(nextIndex)", handler)
+        self.assertIn("val requester = focusRequesters.active(nextKey)", handler)
         self.assertNotIn("mutableStateOf<Job?>", source)
         self.assertNotIn("mutableStateOf<Int?>", source)
 
@@ -81,11 +82,16 @@ class DpadFocusHotPathContractTest(unittest.TestCase):
         self.assertIn("previewState.value?.let(onOpen)", host)
         self.assertIn("previewState.value?.let(onToggleFavorite)", host)
 
-    def test_focus_requester_architecture_is_unchanged(self) -> None:
+    def test_focus_requester_architecture_is_bounded_per_composed_card(self) -> None:
         source = self.read(CATALOG_GRID)
 
-        self.assertIn("remember(contentKeys) { List(contentKeys.size) { FocusRequester() } }", source)
-        self.assertIn(".focusRequester(focusRequesters[index])", source)
+        self.assertIn("internal class TvCatalogFocusRequesters", source)
+        self.assertIn("val focusRequesters = remember(destination) { TvCatalogFocusRequesters() }", source)
+        self.assertIn("val itemRequester = remember(key) { FocusRequester() }", source)
+        self.assertIn(".focusRequester(itemRequester)", source)
+        self.assertIn("focusRequesters.register(key, itemRequester)", source)
+        self.assertIn("focusRequesters.release(key, itemRequester)", source)
+        self.assertNotIn("List(contentKeys.size) { FocusRequester() }", source)
 
 
 if __name__ == "__main__":
