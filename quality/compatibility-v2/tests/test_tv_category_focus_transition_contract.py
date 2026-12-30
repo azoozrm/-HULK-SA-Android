@@ -44,7 +44,8 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertIn("if (showingContinue) continueWatching.isNotEmpty() else visible.isNotEmpty()", poster)
         self.assertIn("withFrameNanos { }", poster)
         self.assertIn("armedCategoryContentFocusRequestId = request.requestId", poster)
-        self.assertIn("restoreFocusedCard = categoryContentFocusRequest?.let { request ->", poster)
+        self.assertIn("restoreFocusedCard = !catalogSearchSuppressRestore && (", poster)
+        self.assertIn("categoryContentFocusRequest?.let { request ->", poster)
         self.assertIn("armedCategoryContentFocusRequestId == request.requestId", poster)
         self.assertIn("} ?: state.searchQuery.isBlank()", poster)
 

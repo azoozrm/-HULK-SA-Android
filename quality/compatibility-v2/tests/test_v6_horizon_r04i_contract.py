@@ -226,8 +226,7 @@ class V6HorizonR04iContractTest(unittest.TestCase):
         provider = pane[pane.index("itemsIndexed(serverCategories"):]
         self.assertIn("V6CategoryRow(", provider)
         self.assertNotIn("iconRes", provider)
-        self.assertIn("internal const val V6_CATALOG_DIVIDER_ALPHA = 0.10f", shell)
-        self.assertIn("v6.rule.copy(alpha = V6_CATALOG_DIVIDER_ALPHA)", shell)
+        self.assertIn(".background(v6.utility)", shell)
         self.assertIn("internal fun v6CatalogHeaderMinHeightDp(unitDp: Float): Dp", shell)
         self.assertIn("heightIn(min = v6CatalogHeaderMinHeightDp(unit))", shell)
         self.assertIn(".testTag(\"v6-catalog-header-row\")", shell)
@@ -277,9 +276,11 @@ class V6HorizonR04iContractTest(unittest.TestCase):
         # split; all other callers keep the frozen build-78 channel formatter.
         live = self.section(components, "fun LiveChannelHomeCard(", "internal class RemoteSelectGestureLatch")
         self.assertIn("channelRowPresentation: Boolean = false", live)
+        self.assertIn("val homePresentation = remember(name, channelRowPresentation) {", live)
+        self.assertIn("if (channelRowPresentation) v6HomeChannelCardPresentation(name) else null", live)
         self.assertIn("val channelDisplay = remember(name, channelRowPresentation) {", live)
         self.assertIn("if (channelRowPresentation) null else v6DisplayChannel(name)", live)
-        self.assertIn("val visibleName = if (channelRowPresentation) name else channelDisplay?.text.orEmpty()", live)
+        self.assertIn("val visibleName = if (channelRowPresentation) {", live)
         self.assertNotIn("channelDisplay.primaryText", live)
         self.assertIn("v6.end", live)
         self.assertIn("contentScale = ContentScale.Fit", live)

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -51,6 +53,7 @@ import androidx.compose.ui.res.painterResource
 import sa.hulksa.player.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -75,12 +78,17 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
@@ -93,6 +101,69 @@ import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 
 /** Bounded frames used to reveal and refocus the moving row after one remote step. */
 private const val MOVING_ROW_REVEAL_ATTEMPTS = 3
+
+/** Reference TV Home manager shows six complete rows when the measured geometry allows. */
+internal const val HOME_SECTION_MANAGER_REFERENCE_VISIBLE_ROWS = 6
+
+internal fun homeSectionManagerPanelVerticalPaddingDp(unitDp: Float): Float =
+    ((unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f) * 0.45f).coerceIn(5f, 14f)
+
+internal fun homeSectionManagerRowVerticalPaddingDp(unitDp: Float): Float =
+    ((unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f) * 0.62f).coerceIn(7f, 14f)
+
+internal fun homeSectionManagerRowSpacingDp(unitDp: Float): Float =
+    ((unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f) * 0.45f).coerceIn(4f, 10f)
+
+/** Persistent clearance kept between the measured list viewport and the fixed hint footer. */
+internal fun homeSectionManagerListClearanceDp(unitDp: Float): Float =
+    ((unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f) * 0.5f).coerceIn(5f, 10f)
+
+/**
+ * Number of complete rows that fit inside the real list area using the measured complete row
+ * height and spacing, always reserving [clearanceDp] before the footer divider. Always returns at
+ * least one row so extreme text scales keep a readable, scrollable viewport.
+ */
+internal fun homeSectionManagerVisibleRowCount(
+    availableHeightDp: Float,
+    rowHeightDp: Float,
+    rowSpacingDp: Float,
+    clearanceDp: Float,
+): Int {
+    if (
+        !availableHeightDp.isFinite() || !rowHeightDp.isFinite() || !rowSpacingDp.isFinite() ||
+        !clearanceDp.isFinite() || availableHeightDp <= 0f || rowHeightDp <= 0f
+    ) {
+        return 1
+    }
+    val spacing = rowSpacingDp.coerceAtLeast(0f)
+    val usable = availableHeightDp - clearanceDp.coerceAtLeast(0f)
+    if (usable <= 0f) return 1
+    return (((usable + spacing) / (rowHeightDp + spacing)).toInt()).coerceAtLeast(1)
+}
+
+/** Exact viewport height for the complete row count selected by [homeSectionManagerVisibleRowCount]. */
+internal fun homeSectionManagerViewportHeightDp(
+    availableHeightDp: Float,
+    rowHeightDp: Float,
+    rowSpacingDp: Float,
+    clearanceDp: Float,
+): Float {
+    if (
+        !availableHeightDp.isFinite() || !rowHeightDp.isFinite() || !rowSpacingDp.isFinite() ||
+        !clearanceDp.isFinite() || availableHeightDp <= 0f || rowHeightDp <= 0f
+    ) {
+        return availableHeightDp.coerceAtLeast(1f)
+    }
+    val spacing = rowSpacingDp.coerceAtLeast(0f)
+    val rows = homeSectionManagerVisibleRowCount(
+        availableHeightDp = availableHeightDp,
+        rowHeightDp = rowHeightDp,
+        rowSpacingDp = spacing,
+        clearanceDp = clearanceDp,
+    )
+    val exact = rows * rowHeightDp + (rows - 1) * spacing
+    return exact.coerceAtMost(availableHeightDp.coerceAtLeast(1f))
+}
 
 /**
  * TV-only Home section manager panel geometry. The previous TV panel used 31 U width and the full
@@ -195,8 +266,9 @@ internal fun HomeSectionManagerDialog(
     val displayRows = remember(displayKeys, rowsByKey) {
         displayKeys.mapNotNull(rowsByKey::get)
     }
-    val rowFocusRequesters = remember(rows) {
-        rows.associate { it.key to FocusRequester() }
+    val rowKeys = remember(rows) { rows.map(HomeSectionRow::key) }
+    val rowFocusRequesters = remember(rowKeys) {
+        rowKeys.associateWith { FocusRequester() }
     }
     val listState = rememberLazyListState()
     val initialFocusRequester = remember { FocusRequester() }
@@ -242,17 +314,50 @@ internal fun HomeSectionManagerDialog(
         repeat(MOVING_ROW_REVEAL_ATTEMPTS) {
             val index = orderDraft.displayKeys.indexOf(key)
             if (index < 0) return
+            // Wait one real frame so the reordered draft has reached the LazyColumn layout, then
+            // require the item at its NEW index before measuring/scrolling/focusing.
+            withFrameNanos { }
+            val targetIndex = orderDraft.displayKeys.indexOf(key)
+            if (targetIndex < 0) return
+            if (listState.layoutInfo.visibleItemsInfo.none { it.key == key && it.index == targetIndex }) {
+                listState.scrollToItem(targetIndex)
+                snapshotFlow {
+                    val current = orderDraft.displayKeys.indexOf(key)
+                    current >= 0 &&
+                        listState.layoutInfo.visibleItemsInfo.any {
+                            it.key == key && it.index == current
+                        }
+                }.first { it }
+            }
             val delta = listState.movingRowRevealDelta(key)
             when {
-                delta == null -> listState.scrollToItem(index)
-                delta != 0 -> listState.scrollBy(delta.toFloat())
+                delta == null -> {
+                    listState.scrollToItem(targetIndex)
+                    snapshotFlow {
+                        val current = orderDraft.displayKeys.indexOf(key)
+                        current >= 0 &&
+                            listState.layoutInfo.visibleItemsInfo.any {
+                                it.key == key && it.index == current
+                            }
+                    }.first { it }
+                }
+                delta != 0 -> {
+                    listState.scrollBy(delta.toFloat())
+                    withFrameNanos { }
+                }
             }
             withFrameNanos { }
+            if (orderDraft.displayKeys.indexOf(key) < 0) return
             // Idempotent when the row already owns focus; recovers a row whose focus was dropped
             // while its item was clipped by the viewport.
             runCatching { rowFocusRequesters[key]?.requestFocus() }
             withFrameNanos { }
-            if (delta == 0 && focusedRowKey == key) return
+            if (
+                listState.movingRowRevealDelta(key) == 0 &&
+                focusedRowKey == key
+            ) {
+                return
+            }
         }
     }
 
@@ -377,7 +482,7 @@ internal fun HomeSectionManagerDialog(
                     .border(1.dp, v6.rule, shape)
                     .padding(
                         horizontal = panelHorizontalPaddingDp.dp,
-                        vertical = (v6Metrics.unitDp * 0.9f).coerceIn(10f, 20f).dp,
+                        vertical = homeSectionManagerPanelVerticalPaddingDp(v6Metrics.unitDp).dp,
                     )
                     .onPreviewKeyEvent { event ->
                         // While moving, consume the complete BACK sequence: the first press cancels
@@ -409,7 +514,6 @@ internal fun HomeSectionManagerDialog(
                         }
                     },
             ) {
-                val listModifier = Modifier.weight(1f).fillMaxWidth()
                 ManagementDialogHeader(
                     title = "ادارة الرئيسية",
                     closeDescription = if (movingKey != null) "الغاء الترتيب" else "اغلاق",
@@ -429,57 +533,155 @@ internal fun HomeSectionManagerDialog(
                     }
                 } else {
                     CompositionLocalProvider(LocalBringIntoViewSpec provides HomeFeedBringIntoViewSpec) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = listModifier
-                            .onGloballyPositioned { listWindowBounds = it.boundsInWindow() },
-                        verticalArrangement = Arrangement.spacedBy((v6Metrics.unitDp * 0.55f).coerceIn(5f, 10f).dp),
+                    BoxWithConstraints(
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                            .testTag("home-section-manager-list-area"),
                     ) {
-                        itemsIndexed(displayRows, key = { _, row -> row.key }) { index, row ->
-                            HomeSectionManagerRow(
-                                sectionKey = row.key,
-                                positionLabel = (index + 1).toString().padStart(2, '0'),
-                                label = row.label,
-                                hidden = row.hidden,
-                                moving = movingKey == row.key,
-                                canMoveUp = movingKey == row.key && movingIndex > 0,
-                                canMoveDown = movingKey == row.key &&
-                                    movingIndex in 0 until displayKeys.lastIndex,
-                                onToggle = { if (movingKey == null) onToggle(row.key) },
-                                onEnterMove = {
-                                    if (movingKey == null) {
-                                        orderDraft.start()
-                                        movingKey = row.key
-                                        remoteMoving = true
-                                    }
-                                },
-                                onCommitMove = { commitMove() },
-                                onFocusChange = { focused ->
-                                    if (focused) {
-                                        focusedRowKey = row.key
-                                    } else if (focusedRowKey == row.key) {
-                                        focusedRowKey = null
-                                    }
-                                },
-                                onDragStart = { pointerY ->
-                                    if (movingKey == null) {
-                                        dragPointerY = pointerY
-                                        orderDraft.start()
-                                        movingKey = row.key
-                                        remoteMoving = false
-                                        dragActive = true
-                                    }
-                                },
-                                onDragMove = applyDragPointer,
-                                onDrop = { commitMove() },
-                                onDragCancel = { cancelMove() },
-                                modifier = if (row.key == displayRows.firstOrNull()?.key) {
-                                    Modifier.focusRequester(initialFocusRequester)
-                                } else {
-                                    Modifier
-                                },
-                                focusRequester = rowFocusRequesters[row.key],
+                        val unit = v6Metrics.unitDp
+                        val rowVerticalPaddingDp = homeSectionManagerRowVerticalPaddingDp(unit)
+                        val rowSpacingDp = homeSectionManagerRowSpacingDp(unit)
+                        val listClearanceDp = homeSectionManagerListClearanceDp(unit)
+                        val rowHorizontalPaddingDp = (unit * 0.9f).coerceIn(12f, 20f)
+                        val contentGapDp = (unit * 0.68f).coerceIn(8f, 14f)
+                        val gripSizeDp = (unit * 1.25f).coerceIn(16f, 22f)
+                        val eyeSizeDp = (unit * 1.35f).coerceIn(18f, 26f)
+                        val textMeasurer = rememberTextMeasurer()
+                        val baseTextStyle = LocalTextStyle.current
+                        val labelStyle = baseTextStyle.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Right,
+                        )
+                        val positionStyle = baseTextStyle.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        val rowHeightDp = remember(
+                            displayRows,
+                            maxWidth,
+                            unit,
+                            density.fontScale,
+                            density.density,
+                            labelStyle,
+                            positionStyle,
+                            textMeasurer,
+                        ) {
+                            val availableWidthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
+                            val rowPaddingPx = with(density) { rowHorizontalPaddingDp.dp.roundToPx() }
+                            val gapPx = with(density) { contentGapDp.dp.roundToPx() }
+                            val gripPx = with(density) { gripSizeDp.dp.roundToPx() }
+                            val eyePx = with(density) { eyeSizeDp.dp.roundToPx() }
+                            val positionMeasured = textMeasurer.measure(
+                                text = AnnotatedString("00"),
+                                style = positionStyle,
+                                maxLines = 1,
+                                softWrap = false,
                             )
+                            val labelMaxWidthPx = (
+                                availableWidthPx - rowPaddingPx * 2 - gripPx -
+                                    positionMeasured.size.width - eyePx - gapPx * 3
+                                ).coerceAtLeast(1)
+                            var maxContentHeightPx = maxOf(
+                                gripPx,
+                                eyePx,
+                                positionMeasured.size.height,
+                            )
+                            for (row in displayRows) {
+                                val measured = textMeasurer.measure(
+                                    text = AnnotatedString(v6BidiIsolate(row.label)),
+                                    style = labelStyle,
+                                    maxLines = Int.MAX_VALUE,
+                                    softWrap = true,
+                                    constraints = Constraints(maxWidth = labelMaxWidthPx),
+                                )
+                                if (measured.size.height > maxContentHeightPx) {
+                                    maxContentHeightPx = measured.size.height
+                                }
+                            }
+                            val verticalPaddingPx = with(density) {
+                                rowVerticalPaddingDp.dp.roundToPx()
+                            }
+                            with(density) {
+                                (maxContentHeightPx + verticalPaddingPx * 2).toDp().value
+                            }
+                        }
+                        // Compose rounds dp geometry to physical pixels; measure the viewport with
+                        // the same rounded row/spacing/clearance values the layout actually uses so
+                        // the last complete row can never be clipped by a sub-pixel remainder.
+                        val rowHeightPx = with(density) { rowHeightDp.dp.roundToPx() }
+                        val rowSpacingPx = with(density) { rowSpacingDp.dp.roundToPx() }
+                        val clearancePx = with(density) { listClearanceDp.dp.roundToPx() }
+                        val rowHeightEffectiveDp = with(density) { rowHeightPx.toDp().value }
+                        val rowSpacingEffectiveDp = with(density) { rowSpacingPx.toDp().value }
+                        val clearanceEffectiveDp = with(density) { clearancePx.toDp().value }
+                        val availableHeightDp = maxHeight.value
+                        val viewportHeightDp = homeSectionManagerViewportHeightDp(
+                            availableHeightDp = availableHeightDp,
+                            rowHeightDp = rowHeightEffectiveDp,
+                            rowSpacingDp = rowSpacingEffectiveDp,
+                            clearanceDp = clearanceEffectiveDp,
+                        )
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(viewportHeightDp.dp)
+                                .clipToBounds()
+                                .testTag("home-section-manager-list")
+                                .onGloballyPositioned { listWindowBounds = it.boundsInWindow() },
+                            verticalArrangement = Arrangement.spacedBy(rowSpacingEffectiveDp.dp),
+                        ) {
+                            itemsIndexed(displayRows, key = { _, row -> row.key }) { index, row ->
+                                HomeSectionManagerRow(
+                                    sectionKey = row.key,
+                                    positionLabel = (index + 1).toString().padStart(2, '0'),
+                                    label = row.label,
+                                    hidden = row.hidden,
+                                    moving = movingKey == row.key,
+                                    canMoveUp = movingKey == row.key && movingIndex > 0,
+                                    canMoveDown = movingKey == row.key &&
+                                        movingIndex in 0 until displayKeys.lastIndex,
+                                    minHeight = rowHeightEffectiveDp.dp,
+                                    rowHorizontalPaddingDp = rowHorizontalPaddingDp,
+                                    contentGapDp = contentGapDp,
+                                    rowVerticalPaddingDp = rowVerticalPaddingDp,
+                                    onToggle = { if (movingKey == null) onToggle(row.key) },
+                                    onEnterMove = {
+                                        if (movingKey == null) {
+                                            orderDraft.start()
+                                            movingKey = row.key
+                                            remoteMoving = true
+                                        }
+                                    },
+                                    onCommitMove = { commitMove() },
+                                    onFocusChange = { focused ->
+                                        if (focused) {
+                                            focusedRowKey = row.key
+                                        } else if (focusedRowKey == row.key) {
+                                            focusedRowKey = null
+                                        }
+                                    },
+                                    onDragStart = { pointerY ->
+                                        if (movingKey == null) {
+                                            dragPointerY = pointerY
+                                            orderDraft.start()
+                                            movingKey = row.key
+                                            remoteMoving = false
+                                            dragActive = true
+                                        }
+                                    },
+                                    onDragMove = applyDragPointer,
+                                    onDrop = { commitMove() },
+                                    onDragCancel = { cancelMove() },
+                                    modifier = if (row.key == displayRows.firstOrNull()?.key) {
+                                        Modifier.focusRequester(initialFocusRequester)
+                                    } else {
+                                        Modifier
+                                    },
+                                    focusRequester = rowFocusRequesters[row.key],
+                                )
+                            }
                         }
                     }
                     }
@@ -511,6 +713,10 @@ private fun HomeSectionManagerRow(
     onDragMove: (Float) -> Unit,
     onDrop: () -> Unit,
     onDragCancel: () -> Unit,
+    minHeight: Dp,
+    rowHorizontalPaddingDp: Float,
+    contentGapDp: Float,
+    rowVerticalPaddingDp: Float,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
 ) {
@@ -534,6 +740,7 @@ private fun HomeSectionManagerRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .testTag("home-section-manager-row-$sectionKey")
             .clip(shape)
             .background(if (moving) v6.selectedFocusFill else v6.raised)
             .v6FocusEdge(
@@ -701,14 +908,13 @@ private fun HomeSectionManagerRow(
                     }
                 }
             }
+            .heightIn(min = minHeight)
             .padding(
-                horizontal = (v6Metrics.unitDp * 0.9f).coerceIn(12f, 20f).dp,
-                vertical = (v6Metrics.unitDp * 0.62f).coerceIn(8f, 14f).dp,
+                horizontal = rowHorizontalPaddingDp.dp,
+                vertical = rowVerticalPaddingDp.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(
-            (v6Metrics.unitDp * 0.68f).coerceIn(8f, 14f).dp,
-        ),
+        horizontalArrangement = Arrangement.spacedBy(contentGapDp.dp),
     ) {
         // V6 row anatomy: drag grip physical RIGHT, position number, flexible full label, eye LEFT.
         Icon(

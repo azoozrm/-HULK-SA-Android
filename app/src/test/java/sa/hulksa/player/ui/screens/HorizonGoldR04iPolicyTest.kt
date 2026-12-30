@@ -199,7 +199,7 @@ class HorizonGoldR04iPolicyTest {
     @Test
     fun categoryHeaderAlignmentDividerAndDisplayOnlyChannelCleaning() {
         assertEquals(47.637f, v6CatalogHeaderMinHeightDp(14.22f).value, 0.01f)
-        assertTrue(V6_CATALOG_DIVIDER_ALPHA in 0.1f..0.75f)
+        assertEquals(14.22f * 1.5f, v6CatalogSearchFieldToGridGapDp(14.22f), 0.01f)
 
         assertEquals("101 beIN 4K HD RAW 25FPS", v6DisplayChannelName("AR: 101 beIN 4K HD RAW 25FPS"))
         assertEquals("202 EVENT ONLY", v6DisplayChannelName("SS: 202 EVENT ONLY"))

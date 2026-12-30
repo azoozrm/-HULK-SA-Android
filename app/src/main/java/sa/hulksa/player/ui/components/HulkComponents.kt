@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -133,6 +134,7 @@ import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayChannel
 import sa.hulksa.player.ui.theme.v6DisplayChannelName
 import sa.hulksa.player.ui.theme.v6DisplayRating
+import sa.hulksa.player.ui.theme.v6HomeChannelCardPresentation
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 import kotlin.math.sqrt
@@ -632,6 +634,9 @@ fun HulkTextField(
     leadingIconTint: Color? = null,
     endActionSpace: Dp = 0.dp,
     v6Style: Boolean = false,
+    // Opt-in inline clear action for migrated fields; unrelated callers keep their layout/semantics.
+    onClear: (() -> Unit)? = null,
+    clearContentDescription: String = "مسح النص",
 ) {
     val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
@@ -699,6 +704,33 @@ fun HulkTextField(
                         tint = leadingIconTint ?: if (v6Style) v6.secondary else colors.textMuted,
                         modifier = Modifier.size(if (v6Style) (v6Metrics.unitDp * 1.15f).coerceIn(16f, 24f).dp else 18.dp),
                     )
+                }
+                if (onClear != null && value.isNotEmpty()) {
+                    val clearSize = if (v6Style) {
+                        (v6Metrics.unitDp * 1.55f).coerceIn(22f, 32f).dp
+                    } else {
+                        28.dp
+                    }
+                    Spacer(Modifier.width(if (v6Style) 6.dp else 4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(clearSize)
+                            // Inline clear keeps the text field's editing focus and keyboard
+                            // ownership: it is clickable for touch/accessibility but not a
+                            // separate D-pad focus target.
+                            .focusProperties { canFocus = false }
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onClear)
+                            .semantics { contentDescription = clearContentDescription },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.v6_header_ic_close),
+                            contentDescription = null,
+                            tint = if (v6Style) v6.secondary else colors.textMuted,
+                            modifier = Modifier.size(if (v6Style) 16.dp else 15.dp),
+                        )
+                    }
                 }
                 if (endActionSpace > 0.dp) {
                     Spacer(Modifier.width(endActionSpace))
@@ -2567,7 +2599,18 @@ fun BoxedHistoryCard(
 data class V6ChannelRowTitleLayout(
     val maxLines: Int,
     val slotHeight: Dp,
+    val footerSingleLine: Boolean = true,
 )
+
+internal fun homeChannelTitleFontSizeSp(isTv: Boolean): Float = if (isTv) 12f else 11f
+internal fun homeChannelTitleLineHeightSp(isTv: Boolean): Float = if (isTv) 15f else 14f
+internal fun homeChannelLiveFontSizeSp(isTv: Boolean): Float = if (isTv) 10f else 9f
+internal fun homeChannelLiveLineHeightSp(isTv: Boolean): Float = if (isTv) 12f else 11f
+internal fun homeChannelLiveIconDp(isTv: Boolean): Float = if (isTv) 12f else 11f
+internal const val HOME_CHANNEL_TITLE_FOOTER_GAP_DP = 3f
+internal const val HOME_CHANNEL_LIVE_ICON_GAP_DP = 4f
+internal const val HOME_CHANNEL_QUALITY_GAP_DP = 2.5f
+internal const val HOME_CHANNEL_FOOTER_WRAP_GAP_DP = 2f
 
 /**
  * Home channel-row live-icon pulse: one short focus/touch pulse only when system animations are
@@ -2615,13 +2658,21 @@ fun LiveChannelHomeCard(
     val v6 = LocalHulkV6Colors.current
     val adaptiveUi = LocalAdaptiveUi.current
     val context = LocalContext.current
-    // Home favorite-live/popular-live use the supplied original string verbatim, once, centered
-    // and bidi-safe, and do not even invoke the channel formatter; all other callers retain the
-    // frozen build-78 channel display formatter.
+    // Home favorite-live/popular-live use the opt-in display-only card formatter (leading provider
+    // tags and standalone RAW/resolution markers cleaned, explicit quality kept for the footer);
+    // all other callers retain the frozen build-78 channel display formatter and raw Live TV data.
+    val homePresentation = remember(name, channelRowPresentation) {
+        if (channelRowPresentation) v6HomeChannelCardPresentation(name) else null
+    }
     val channelDisplay = remember(name, channelRowPresentation) {
         if (channelRowPresentation) null else v6DisplayChannel(name)
     }
-    val visibleName = if (channelRowPresentation) name else channelDisplay?.text.orEmpty()
+    val visibleName = if (channelRowPresentation) {
+        homePresentation?.title.orEmpty()
+    } else {
+        channelDisplay?.text.orEmpty()
+    }
+    val homeQuality = if (channelRowPresentation) homePresentation?.quality else null
     val channelPulseNode = remember { ChannelLivePulseNode() }
     val channelRowMotionEnabled = remember(channelRowPresentation) {
         channelRowPresentation && v6ChannelRowMotionEnabled(context)
@@ -2749,7 +2800,7 @@ fun LiveChannelHomeCard(
                         .padding(9.dp)
                         .clip(wellShape)
                         .background(v6.underlay.copy(alpha = 0.55f))
-                        .border(1.dp, v6.rule, wellShape)
+                        .border(1.dp, v6.utility, wellShape)
                         .testTag("home-channel-logo-well"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2831,9 +2882,14 @@ fun LiveChannelHomeCard(
         ) {
             if (channelRowPresentation) {
                 val layout = channelTitleLayout
-                val titleLineHeight = if (adaptiveUi.isTelevision) 15.sp else 14.sp
+                val isTvCard = adaptiveUi.isTelevision
+                val titleLineHeight = homeChannelTitleLineHeightSp(isTvCard).sp
                 val slot = layout?.slotHeight ?: Dp.Unspecified
                 val maxTitleLines = layout?.maxLines ?: Int.MAX_VALUE
+                val liveFontSize = homeChannelLiveFontSizeSp(isTvCard).sp
+                val liveLineHeight = homeChannelLiveLineHeightSp(isTvCard).sp
+                val liveIconSize = homeChannelLiveIconDp(isTvCard).dp
+                val footerSingleLine = layout?.footerSingleLine ?: true
                 val footerContent: @Composable () -> Unit = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
@@ -2845,7 +2901,7 @@ fun LiveChannelHomeCard(
                                 text = v6BidiIsolate(visibleName),
                                 color = v6.text,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
+                                fontSize = homeChannelTitleFontSizeSp(isTvCard).sp,
                                 lineHeight = titleLineHeight,
                                 maxLines = maxTitleLines,
                                 softWrap = true,
@@ -2856,34 +2912,119 @@ fun LiveChannelHomeCard(
                                     .testTag("home-channel-title"),
                             )
                         }
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.height(HOME_CHANNEL_TITLE_FOOTER_GAP_DP.dp))
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("home-channel-live-footer"),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.v6_ic_broadcast),
-                                    contentDescription = null,
-                                    tint = Color(0xFFFF4E55),
+                            if (footerSingleLine) {
+                                Row(
                                     modifier = Modifier
-                                        .size(if (adaptiveUi.isTelevision) 12.dp else 11.dp)
-                                        .then(Modifier.channelLivePulse(channelPulseNode))
-                                        .testTag("home-channel-live-icon"),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = v6BidiIsolate("بث مباشر"),
-                                    color = v6.secondary,
-                                    fontSize = if (adaptiveUi.isTelevision) 10.sp else 9.sp,
-                                    lineHeight = if (adaptiveUi.isTelevision) 12.sp else 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    modifier = Modifier.testTag("home-channel-live-label"),
-                                )
+                                        .fillMaxWidth()
+                                        .testTag("home-channel-live-footer"),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.v6_ic_broadcast),
+                                        contentDescription = null,
+                                        tint = Color(0xFFFF4E55),
+                                        modifier = Modifier
+                                            .size(liveIconSize)
+                                            .then(Modifier.channelLivePulse(channelPulseNode))
+                                            .testTag("home-channel-live-icon"),
+                                    )
+                                    Spacer(Modifier.width(HOME_CHANNEL_LIVE_ICON_GAP_DP.dp))
+                                    Text(
+                                        text = v6BidiIsolate("بث مباشر"),
+                                        color = v6.secondary,
+                                        fontSize = liveFontSize,
+                                        lineHeight = liveLineHeight,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        modifier = Modifier.testTag("home-channel-live-label"),
+                                    )
+                                    if (homeQuality != null) {
+                                        Spacer(Modifier.width(HOME_CHANNEL_QUALITY_GAP_DP.dp))
+                                        Text(
+                                            text = "·",
+                                            color = v6.hint,
+                                            fontSize = liveFontSize,
+                                            lineHeight = liveLineHeight,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            modifier = Modifier.testTag("home-channel-quality-dot"),
+                                        )
+                                        Spacer(Modifier.width(HOME_CHANNEL_QUALITY_GAP_DP.dp))
+                                        Text(
+                                            text = v6BidiIsolate(homeQuality),
+                                            color = v6.secondary,
+                                            fontSize = liveFontSize,
+                                            lineHeight = liveLineHeight,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            modifier = Modifier.testTag("home-channel-quality"),
+                                        )
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("home-channel-live-footer"),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.v6_ic_broadcast),
+                                            contentDescription = null,
+                                            tint = Color(0xFFFF4E55),
+                                            modifier = Modifier
+                                                .size(liveIconSize)
+                                                .then(Modifier.channelLivePulse(channelPulseNode))
+                                                .testTag("home-channel-live-icon"),
+                                        )
+                                        Spacer(Modifier.width(HOME_CHANNEL_LIVE_ICON_GAP_DP.dp))
+                                        Text(
+                                            text = v6BidiIsolate("بث مباشر"),
+                                            color = v6.secondary,
+                                            fontSize = liveFontSize,
+                                            lineHeight = liveLineHeight,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            modifier = Modifier.testTag("home-channel-live-label"),
+                                        )
+                                    }
+                                    if (homeQuality != null) {
+                                        Spacer(Modifier.height(HOME_CHANNEL_FOOTER_WRAP_GAP_DP.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                        ) {
+                                            // RTL Row: first child sits physically right, so dot then
+                                            // quality keeps quality physically left, matching single-line.
+                                            Text(
+                                                text = "·",
+                                                color = v6.hint,
+                                                fontSize = liveFontSize,
+                                                lineHeight = liveLineHeight,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                modifier = Modifier.testTag("home-channel-quality-dot"),
+                                            )
+                                            Spacer(Modifier.width(HOME_CHANNEL_QUALITY_GAP_DP.dp))
+                                            Text(
+                                                text = v6BidiIsolate(homeQuality),
+                                                color = v6.secondary,
+                                                fontSize = liveFontSize,
+                                                lineHeight = liveLineHeight,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                modifier = Modifier.testTag("home-channel-quality"),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

@@ -125,7 +125,8 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
         self.assertIn("val categoryChanged = state.selectedCategoryId != categoryId", poster)
         self.assertIn("focusFirstItem = categoryChanged", poster)
         self.assertIn("withFrameNanos { }", poster)
-        self.assertIn("restoreFocusedCard = categoryContentFocusRequest?.let { request ->", poster)
+        self.assertIn("restoreFocusedCard = !catalogSearchSuppressRestore && (", poster)
+        self.assertIn("categoryContentFocusRequest?.let { request ->", poster)
         self.assertIn("armedCategoryContentFocusRequestId == request.requestId", poster)
 
     def test_offscreen_remembered_grid_target_keeps_identity_visibility_then_focus_order(self) -> None:
@@ -136,19 +137,20 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
             grid,
         )
         owner_start = grid.index(
-            "LaunchedEffect(contentKeys, remembered.itemKey, destination, restoreFocusedCard, memoryRowKey)"
+            "LaunchedEffect(\n        contentKeys,\n        remembered.itemKey,\n        destination,\n        restoreFocusedCard,\n        memoryRowKey,\n        restoreFocusedCardRequestId,"
         )
         transition = grid[owner_start : grid.index("BoxWithConstraints", owner_start)]
+        normalized = " ".join(transition.split())
         # The single Favorites transition owner handles removal first; the accepted entry/return
         # restoration below it keeps identity -> visibility -> reveal -> focus without timing.
-        restore = transition[
-            transition.index(
-                "if (restoreFocusedCard && content.isNotEmpty() && targetKey != null)"
+        restore = normalized[
+            normalized.index(
+                "if ( restoreFocusedCard && !editingState.value && content.isNotEmpty() && targetKey != null )"
             ) :
         ]
         scroll = restore.index("gridState.scrollToItem(targetIndex)")
         visible = restore.index(
-            "snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex } }",
+            "snapshotFlow { !editingState.value && gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex } }",
             scroll,
         )
         placed = restore.index("ensureIndexFullyVisible(targetIndex)", visible)

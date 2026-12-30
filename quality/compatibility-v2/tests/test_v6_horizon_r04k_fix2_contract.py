@@ -66,7 +66,9 @@ class V6HorizonR04kFix2ContractTest(unittest.TestCase):
         self.assertIn("maxLines = Int.MAX_VALUE", home)
         self.assertIn("if (measured.lineCount > maxLines) maxLines = measured.lineCount", home)
         self.assertIn("if (measured.size.height > maxTitleHeightPx) maxTitleHeightPx = measured.size.height", home)
-        self.assertIn("slotHeightPx = maxTitleHeightPx + gapPx + maxOf(labelHeightPx, iconHeightPx)", home)
+        self.assertIn("val presentation = v6HomeChannelCardPresentation(item.name)", home)
+        self.assertIn("slotHeightPx = maxTitleHeightPx + gapPx + maxFooterHeightPx", home)
+        self.assertIn("footerSingleLine = footerSingleLine,", home)
         self.assertIn("slotHeight = with(density) { slotHeightPx.toDp() }", home)
         self.assertIn("density.fontScale", home)
         self.assertIn("channelTitleLayout = channelTitleLayout,", home)
@@ -133,7 +135,7 @@ class V6HorizonR04kFix2ContractTest(unittest.TestCase):
             "homeRowRevealSkipsOnlyWhenMeasuredRowAlreadySafelyVisible",
             "featuredRankingIsBoundedExactlyAndDifferentiallyTested",
             "homeTvRowRevealNeeded(",
-            "slotHeightPx = maxTitleHeightPx + gapPx + maxOf(labelHeightPx, iconHeightPx)",
+            "slotHeightPx = maxTitleHeightPx + gapPx + maxFooterHeightPx",
         ):
             self.assertIn(needle, policy)
 

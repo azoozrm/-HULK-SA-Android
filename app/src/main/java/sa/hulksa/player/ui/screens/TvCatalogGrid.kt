@@ -20,10 +20,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -39,6 +41,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -304,6 +307,10 @@ internal class TvCatalogFocusMoveState {
     }
 
     fun pendingTargetIndex(): Int? = pendingTargetIndex
+
+    fun cancelPending() {
+        pendingTargetIndex = null
+    }
 }
 
 /**
@@ -385,6 +392,12 @@ internal fun TvCatalogGrid(
     onOpen: (ContentItem) -> Unit,
     onToggleFavorite: (ContentItem) -> Unit,
     restoreFocusedCard: Boolean,
+    restoreFocusedCardRequestId: Long = 0L,
+    onRestoreFocusApplied: (Long) -> Unit = {},
+    searchEditing: Boolean = false,
+    searchDoneFocusRequestId: Long = 0L,
+    searchDoneFocusKey: String = "",
+    onSearchDoneFocusApplied: (Long) -> Unit = {},
     onMoveToCategories: (() -> Boolean)? = null,
     memoryRowKey: String = "",
     onFavoritesRemovalStarted: () -> Unit = {},
@@ -456,6 +469,9 @@ internal fun TvCatalogGrid(
     // focusedIndex resets with each key set; focusedKey survives list updates for removal handoff.
     val focusedIndexRef = remember(contentKeys) { intArrayOf(-1) }
     val focusedKeyRef = remember(destination) { arrayOfNulls<String>(1) }
+    val editingState = rememberUpdatedState(searchEditing)
+    val restoreJobRef = remember { arrayOfNulls<Job>(1) }
+    var lastHandledSearchDoneRequestId by remember(destination) { mutableLongStateOf(0L) }
     // Favorites removal focus ownership: the last focused card key and the previous key/row
     // state identify the removal. The shell owns the physical select gesture, so this grid can
     // be disposed and replaced without losing the hold. Other destinations keep their behavior.
@@ -463,6 +479,20 @@ internal fun TvCatalogGrid(
     val previousContentRowKey = remember(destination) { mutableStateOf(memoryRowKey) }
     DisposableEffect(focusMoveState) {
         onDispose { focusMoveState.job?.cancel() }
+    }
+    DisposableEffect(Unit) {
+        onDispose { restoreJobRef[0]?.cancel() }
+    }
+    // Entering TV search editing cancels every queued/restoration focus owner; result updates are
+    // then pure query input until the explicit Search/Done action requests a fresh handoff.
+    LaunchedEffect(searchEditing) {
+        if (searchEditing) {
+            restoreJobRef[0]?.cancel()
+            restoreJobRef[0] = null
+            focusMoveState.job?.cancel()
+            focusMoveState.job = null
+            focusMoveState.cancelPending()
+        }
     }
 
     /** Null when the item is not attached; otherwise the unified-usable-bounds correction. */
@@ -489,17 +519,23 @@ internal fun TvCatalogGrid(
         )
     }
 
-    suspend fun requestAttachedFocus(targetKey: String): Boolean {
+    suspend fun requestAttachedFocus(
+        targetKey: String,
+        canProceed: () -> Boolean = { true },
+    ): Boolean {
         repeat(3) {
+            if (!canProceed()) return false
             val requester = focusRequesters.active(targetKey) ?: run {
                 // Real layout/attachment signal only: wait until the target card is composed and
                 // visible in the grid before requesting focus (never a timer or pre-attached request).
                 snapshotFlow {
-                    gridState.layoutInfo.visibleItemsInfo.any { it.key == targetKey } &&
+                    canProceed() &&
+                        gridState.layoutInfo.visibleItemsInfo.any { it.key == targetKey } &&
                         focusRequesters.active(targetKey) != null
                 }.first { it }
                 focusRequesters.active(targetKey)
             } ?: return@repeat
+            if (!canProceed()) return false
             val focused = runCatching { requester.requestFocus() }.getOrDefault(false)
             if (focused) return true
             // A request against a just-composed/off-frame item can fail before placement settles;
@@ -514,6 +550,7 @@ internal fun TvCatalogGrid(
         columnCount: Int,
         ensureFullyVisible: Boolean,
     ): Boolean {
+        if (editingState.value) return false
         val targetKey = contentKeys.getOrNull(index) ?: return false
         // Offscreen targets first get a bounded one-row reveal (nothing can be focused yet); the
         // attachment below comes from real layout, never from a timer. Once attached, apply the
@@ -544,10 +581,21 @@ internal fun TvCatalogGrid(
                 if (correction != 0) gridState.scrollBy(correction.toFloat())
             }
         }
-        return requestAttachedFocus(targetKey)
+        return requestAttachedFocus(targetKey) { !editingState.value }
     }
 
-    LaunchedEffect(contentKeys, remembered.itemKey, destination, restoreFocusedCard, memoryRowKey) {
+    LaunchedEffect(
+        contentKeys,
+        remembered.itemKey,
+        destination,
+        restoreFocusedCard,
+        memoryRowKey,
+        restoreFocusedCardRequestId,
+        searchDoneFocusRequestId,
+    ) {
+        val job = coroutineContext[Job]
+        restoreJobRef[0] = job
+        if (editingState.value || searchDoneFocusRequestId != 0L) return@LaunchedEffect
         val previousKeys = previousContentKeys.value
         previousContentKeys.value = contentKeys
         val previousRowKey = previousContentRowKey.value
@@ -572,28 +620,86 @@ internal fun TvCatalogGrid(
             val nextKey = contentKeys[nextIndex]
             // Real attachment from layout, not a frame: focus is granted only once the replacement
             // card is actually composed.
-            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.key == nextKey } }
-                .first { it }
+            snapshotFlow {
+                !editingState.value &&
+                    gridState.layoutInfo.visibleItemsInfo.any { it.key == nextKey }
+            }.first { it }
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
             // The viewport is preserved when the replacement already sits inside the usable bounds.
             currentIndexCorrection(nextIndex)?.let { correction ->
-                if (correction != 0) gridState.scrollBy(correction.toFloat())
+                if (correction != 0 && !editingState.value) {
+                    gridState.scrollBy(correction.toFloat())
+                }
             }
-            requestAttachedFocus(nextKey)
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
+            requestAttachedFocus(nextKey) { !editingState.value && restoreJobRef[0] === job }
             return@LaunchedEffect
         }
-        if (restoreFocusedCard && content.isNotEmpty() && targetKey != null) {
+        if (
+            restoreFocusedCard && !editingState.value && content.isNotEmpty() && targetKey != null
+        ) {
             // Accepted entry/return restoration only. After an ordinary focus change the saved
             // memory updates and restarts this effect; the grid already owns that transaction, so
             // restoring the same item again would scroll it a second time (the reported shake).
             if (focusedIndexRef[0] == targetIndex) {
+                if (restoreFocusedCardRequestId != 0L) {
+                    onRestoreFocusApplied(restoreFocusedCardRequestId)
+                }
                 return@LaunchedEffect
             }
             gridState.scrollToItem(targetIndex)
-            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex } }
-                .first { it }
+            snapshotFlow {
+                !editingState.value &&
+                    gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
+            }.first { it }
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
             ensureIndexFullyVisible(targetIndex)
-            requestAttachedFocus(targetKey)
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
+            val focused = requestAttachedFocus(targetKey) {
+                !editingState.value && restoreJobRef[0] === job
+            }
+            if (focused) {
+                focusedIndexRef[0] = targetIndex
+                focusedKeyRef[0] = targetKey
+                navigationMemory.save(destination, targetKey, targetIndex, rowKey = memoryRowKey)
+                if (restoreFocusedCardRequestId != 0L) {
+                    onRestoreFocusApplied(restoreFocusedCardRequestId)
+                }
+            }
         }
+    }
+
+    LaunchedEffect(searchDoneFocusRequestId, searchDoneFocusKey, contentKeys, searchEditing) {
+        val requestId = searchDoneFocusRequestId
+        if (requestId == 0L || requestId == lastHandledSearchDoneRequestId) {
+            return@LaunchedEffect
+        }
+        if (searchEditing) return@LaunchedEffect
+        val firstKey = contentKeys.firstOrNull()
+        val expectedKey = searchDoneFocusKey.ifBlank { firstKey.orEmpty() }
+        if (firstKey == null || expectedKey.isEmpty() || firstKey != expectedKey || expectedKey !in contentKeyIndex) {
+            lastHandledSearchDoneRequestId = requestId
+            onSearchDoneFocusApplied(requestId)
+            return@LaunchedEffect
+        }
+        gridState.scrollToItem(0)
+        snapshotFlow {
+            !editingState.value && contentKeys.firstOrNull() == expectedKey &&
+                gridState.layoutInfo.visibleItemsInfo.any { it.index == 0 }
+        }.first { it }
+        if (editingState.value || contentKeys.firstOrNull() != expectedKey) return@LaunchedEffect
+        withFrameNanos { }
+        if (editingState.value || contentKeys.firstOrNull() != expectedKey) return@LaunchedEffect
+        val focused = requestAttachedFocus(expectedKey) {
+            !editingState.value && contentKeys.firstOrNull() == expectedKey
+        }
+        lastHandledSearchDoneRequestId = requestId
+        if (focused && !editingState.value && contentKeys.firstOrNull() == expectedKey) {
+            focusedIndexRef[0] = 0
+            focusedKeyRef[0] = expectedKey
+            navigationMemory.save(destination, expectedKey, 0, rowKey = memoryRowKey)
+        }
+        onSearchDoneFocusApplied(requestId)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -676,10 +782,11 @@ internal fun TvCatalogGrid(
         // from actual layout without resetting identity or jumping to the first item. This is the
         // only viewport-change movement owner; ordinary focus changes never run it.
         LaunchedEffect(usableGridHeightPx) {
+            if (editingState.value) return@LaunchedEffect
             val index = focusedIndexRef[0]
             if (index >= 0) {
                 withFrameNanos { }
-                ensureIndexFullyVisible(index)
+                if (!editingState.value) ensureIndexFullyVisible(index)
             }
         }
 

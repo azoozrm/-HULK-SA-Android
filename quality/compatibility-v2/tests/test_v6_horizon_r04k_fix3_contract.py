@@ -91,17 +91,19 @@ class V6HorizonR04kFix3ContractTest(unittest.TestCase):
         for needle in (
             "homeRowRevealAndDeferredModelRevealRevalidateFocusOwnershipAfterEverySuspension",
             "r04kFix3ContractRecordsPerformanceFocusVisualAndFreezeCorrections",
-            "approvedChannelDesignAndNoBadgeNoCleaningPoliciesRemainIntact",
+            "approvedChannelDesignAndNoBadgePoliciesRemainIntactWithHomeQualityPresentation",
             "stillOwnsReveal()",
             "stillOwnsRow()",
         ):
             self.assertIn(needle, policy)
 
-    def test_channel_design_remains_raw_no_badge_no_cleaning(self) -> None:
+    def test_channel_design_keeps_no_badge_and_r04l_home_quality_presentation(self) -> None:
         components = self.read(COMPONENTS)
         live = self.section(components, "fun LiveChannelHomeCard(", "internal class RemoteSelectGestureLatch")
-        self.assertIn("val visibleName = if (channelRowPresentation) name else channelDisplay?.text.orEmpty()", live)
+        self.assertIn("val homePresentation = remember(name, channelRowPresentation) {", live)
+        self.assertIn("if (channelRowPresentation) v6HomeChannelCardPresentation(name) else null", live)
         self.assertIn("if (channelRowPresentation) null else v6DisplayChannel(name)", live)
+        self.assertIn("val homeQuality = if (channelRowPresentation) homePresentation?.quality else null", live)
         for banned in (
             "home-channel-source-badge",
             "sourceTags.lastOrNull()",

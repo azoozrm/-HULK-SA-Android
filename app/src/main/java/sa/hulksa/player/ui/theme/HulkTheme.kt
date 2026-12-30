@@ -238,11 +238,13 @@ private const val V6_DISPLAY_NOISE_CLASS = "\\s$V6_DISPLAY_BIDI_MARKS"
  * stripped. All prior r04/r04g/r04i tags remain supported.
  */
 internal val V6_PROVIDER_TAGS: List<String> = listOf(
-    "AR-IN-S", "KRD-S", "AR-TR-D", "AR-TR-S", "AR-AS-S", "AR-DOC-S", "4K-FR-HDR",
+    "AR-ANM-S", "AR-IN-S", "AR-007", "AR-SHAM", "AR-POD", "AR-MA", "KRD-S",
+    "AR-TR-D", "AR-TR-S", "AR-AS-S", "AR-DOC-S", "4K-FR-HDR",
     "AR-SUBS", "AR-CAM", "AR-PTV", "AR-DUB", "AR-EG", "AR-DE", "AR-KH", "AR-TR",
     "4K-AR", "4K-EN", "4K-FR", "4K-TR", "4K-ES", "IN-PI", "8K-AR", "8K-EN",
-    "AR", "DE", "EN", "FHD", "FR", "TR", "UHD", "8K", "HD", "4K", "IN", "NM", "SA", "SH", "SS", "WIT",
+    "AR", "DE", "EN", "FHD", "FR", "TR", "UHD", "8K", "HD", "4K", "IN", "NM", "SA", "SH", "SS", "WIT", "NF",
 ).sortedByDescending { it.length }
+private val V6_TITLE_PROVIDER_TAGS: Set<String> = V6_PROVIDER_TAGS.toSet()
 
 // Frozen channel-prefix grammar (build 78 behavior must remain byte-identical).
 private const val V6_LEADING_PROVIDER_TAG_PATTERN =
@@ -257,10 +259,11 @@ private val V6_LEADING_PROVIDER_TAG = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-// Type-aware movie/series title extension: adds the verified AR-IN-S: and KRD-S: prefixes while
-// keeping the channel grammar above completely unchanged.
+// Type-aware movie/series title extension: adds the verified AR-ANM-S/AR-007/AR-MA/AR-POD/AR-SHAM/NF
+// plus AR-IN-S/KRD-S prefixes while keeping the channel grammar above completely unchanged.
 private const val V6_TITLE_LEADING_PROVIDER_TAG_PATTERN =
-    "^[$V6_DISPLAY_NOISE_CLASS]*(AR-IN-S|KRD-S|" + "AR-TR-D|AR-TR-S|AR-AS-S|AR-DOC-S|4K-FR-HDR|" +
+    "^[$V6_DISPLAY_NOISE_CLASS]*(AR-ANM-S|AR-IN-S|KRD-S|AR-007|AR-SHAM|AR-POD|AR-MA|NF|" +
+        "AR-TR-D|AR-TR-S|AR-AS-S|AR-DOC-S|4K-FR-HDR|" +
         "AR-SUBS|AR-CAM|AR-PTV|AR-DUB|AR-EG|AR-DE|AR-KH|AR-TR|" +
         "4K-AR|4K-EN|4K-FR|4K-TR|4K-ES|IN-PI|8K-AR|8K-EN|" +
         "AR|DE|EN|FHD|FR|TR|UHD|8K|HD|4K|IN|NM|SA|SH|SS|WIT" +
@@ -271,10 +274,27 @@ private val V6_TITLE_LEADING_PROVIDER_TAG = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+// Home favorite/recommended channel cards additionally recognize verified country/language source
+// tags present in the live catalog aliases. Other Live TV channel formatting stays frozen.
+private const val V6_HOME_CHANNEL_LEADING_PROVIDER_TAG_PATTERN =
+    "^[$V6_DISPLAY_NOISE_CLASS]*(AR-ANM-S|AR-IN-S|KRD-S|AR-007|AR-SHAM|AR-POD|AR-MA|NF|" +
+        "AR-TR-D|AR-TR-S|AR-AS-S|AR-DOC-S|4K-FR-HDR|" +
+        "AR-SUBS|AR-CAM|AR-PTV|AR-DUB|AR-EG|AR-DE|AR-KH|AR-TR|" +
+        "4K-AR|4K-EN|4K-FR|4K-TR|4K-ES|IN-PI|8K-AR|8K-EN|" +
+        "AR|DE|EN|FHD|FR|TR|UHD|8K|HD|4K|IN|NM|SA|SH|SS|WIT|" +
+        "BE|ES|NL|PL|PT|RO|RS|AZ|UK" +
+        ")[$V6_DISPLAY_NOISE_CLASS]*:[$V6_DISPLAY_NOISE_CLASS]*"
+
+private val V6_HOME_CHANNEL_LEADING_PROVIDER_TAG = Regex(
+    V6_HOME_CHANNEL_LEADING_PROVIDER_TAG_PATTERN,
+    RegexOption.IGNORE_CASE,
+)
+
 private val V6_SOURCE_TAG_SET = setOf(
     "AR", "AR-TR", "AR-TR-D", "AR-TR-S", "AR-DUB", "AR-EG", "AR-CAM", "AR-DOC-S",
     "AR-AS-S", "AR-DE", "AR-SUBS", "AR-PTV", "AR-KH", "IN", "IN-PI", "DE", "SH",
-    "WIT", "SS", "SA", "NM", "AR-IN-S", "KRD-S",
+    "WIT", "SS", "SA", "NM", "AR-IN-S", "AR-ANM-S", "AR-007", "AR-MA", "AR-POD",
+    "AR-SHAM", "KRD-S", "NF",
 )
 
 private val V6_QUALITY_TAG_SET = setOf(
@@ -333,14 +353,26 @@ internal fun v6DisplayText(raw: String, type: V6DisplayTextType): V6DisplayText 
     }
     val stripped = mutableListOf<String>()
     var current = raw
-    while (true) {
-        val match = leadingProviderTag.find(current) ?: break
-        val next = current.substring(match.range.last + 1)
-        if (next.isBlank()) {
-            return V6DisplayText(text = raw, primaryText = raw)
+    if (type == V6DisplayTextType.TITLE) {
+        while (true) {
+            val matched = v6StripProviderTag(current, V6_TITLE_PROVIDER_TAGS) ?: break
+            val next = current.substring(matched.second)
+            if (next.isBlank()) {
+                return V6DisplayText(text = raw, primaryText = raw)
+            }
+            stripped += matched.first
+            current = next
         }
-        stripped += match.groupValues[1].uppercase(Locale.ROOT)
-        current = next
+    } else {
+        while (true) {
+            val match = leadingProviderTag.find(current) ?: break
+            val next = current.substring(match.range.last + 1)
+            if (next.isBlank()) {
+                return V6DisplayText(text = raw, primaryText = raw)
+            }
+            stripped += match.groupValues[1].uppercase(Locale.ROOT)
+            current = next
+        }
     }
     val cleaned = current.ifEmpty { raw }
     val sourceTags = stripped.filter { it in V6_SOURCE_TAG_SET }
@@ -370,6 +402,183 @@ internal fun v6DisplayChannel(raw: String): V6DisplayText =
 /** Complete cleaned channel display name (source/quality cues preserved in the text). */
 fun v6DisplayChannelName(raw: String): String =
     v6DisplayText(raw, V6DisplayTextType.CHANNEL).text
+
+/**
+ * Home `favorite-live` / `popular-live` card presentation only. The raw provider string is never
+ * modified; this returns a display title with recognized leading provider/country/language tags and
+ * standalone resolution/RAW markers removed, plus the explicit provider-supplied quality label.
+ * Quality tokens are canonicalized only within their explicit resolution equivalence group;
+ * duplicate equivalents collapse, conflicting resolution groups omit the quality label, and RAW,
+ * language codes, FPS and EVENT ONLY are never treated as resolution labels.
+ */
+internal data class V6HomeChannelCardPresentation(
+    val title: String,
+    val quality: String?,
+)
+
+private val V6_SUPERSCRIPT_EQUIVALENTS: Map<Char, Char> = mapOf(
+    '\u1D2C' to 'A', '\u1D2E' to 'B', '\u1D30' to 'D', '\u1D31' to 'E', '\u1DA0' to 'F',
+    '\u1D33' to 'G', '\u1D34' to 'H', '\u1D35' to 'I', '\u1D36' to 'J', '\u1D37' to 'K',
+    '\u1D38' to 'L', '\u1D39' to 'M', '\u1D3A' to 'N', '\u1D3C' to 'O', '\u1D3E' to 'P',
+    '\u1D3F' to 'R', '\u02E2' to 'S', '\u1D40' to 'T', '\u1D41' to 'U', '\u1D42' to 'W',
+    '\u02E3' to 'X', '\u1D56' to 'p', '\u2070' to '0', '\u00B9' to '1', '\u00B2' to '2',
+    '\u00B3' to '3', '\u2074' to '4', '\u2075' to '5', '\u2076' to '6', '\u2077' to '7',
+    '\u2078' to '8', '\u2079' to '9',
+)
+
+private val V6_HOME_CHANNEL_MARKER = Regex(
+    "(?i)(?<![A-Za-z0-9])(?:RAW|SD|HD|FHD|UHD|4K|8K|4320P|3840P|2160P|1080P|720P|480P)(?![A-Za-z0-9])",
+)
+
+private fun v6NormalizeChannelSuperscripts(text: String): String {
+    if (text.isEmpty()) return text
+    val out = StringBuilder(text.length)
+    for (c in text) out.append(V6_SUPERSCRIPT_EQUIVALENTS[c] ?: c)
+    return out.toString()
+}
+
+private fun v6HomeChannelQualityGroup(token: String): String? {
+    val clean = token.uppercase(Locale.ROOT)
+    return when (clean) {
+        "SD", "480P" -> "SD"
+        "HD", "720P" -> "HD"
+        "FHD", "1080P" -> "FHD"
+        "UHD", "4K", "2160P", "3840P" -> "4K"
+        "8K", "4320P" -> "8K"
+        else -> when {
+            clean.startsWith("4K-") || clean == "4K" -> "4K"
+            clean.startsWith("8K-") || clean == "8K" -> "8K"
+            clean.startsWith("FHD-") -> "FHD"
+            clean.startsWith("UHD-") -> "4K"
+            clean.startsWith("HD-") -> "HD"
+            clean.startsWith("SD-") -> "SD"
+            else -> null
+        }
+    }
+}
+
+private fun v6HomeChannelResolvedQuality(tokens: List<String>): String? {
+    if (tokens.isEmpty()) return null
+    val byGroup = linkedMapOf<String, MutableList<String>>()
+    for (token in tokens) {
+        val group = v6HomeChannelQualityGroup(token) ?: continue
+        byGroup.getOrPut(group) { mutableListOf() } += token.uppercase(Locale.ROOT)
+    }
+    if (byGroup.size != 1) return null
+    val (group, values) = byGroup.entries.first()
+    return when (group) {
+        "4K" -> when {
+            values.any { it == "4K" } -> "4K"
+            values.any { it == "UHD" } -> "UHD"
+            else -> "4K"
+        }
+        else -> group
+    }
+}
+
+private val V6_HOME_CHANNEL_PROVIDER_TAGS: Set<String> =
+    (V6_PROVIDER_TAGS + listOf("BE", "ES", "NL", "PL", "PT", "RO", "RS", "AZ", "UK")).toSet()
+
+private val V6_HOME_CHANNEL_MARKER_TOKENS: Set<String> = setOf(
+    "RAW", "SD", "HD", "FHD", "UHD", "4K", "8K",
+    "4320P", "3840P", "2160P", "1080P", "720P", "480P",
+)
+
+private fun v6HomeDisplayNoise(c: Char): Boolean =
+    c.isWhitespace() || c in V6_DISPLAY_BIDI_MARKS
+
+private fun v6HomeAsciiAlnum(c: Char): Boolean =
+    c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9'
+
+private fun v6StripProviderTag(text: String, tags: Set<String>): Pair<String, Int>? {
+    var i = 0
+    while (i < text.length && v6HomeDisplayNoise(text[i])) i++
+    val start = i
+    while (i < text.length && (v6HomeAsciiAlnum(text[i]) || text[i] == '-')) i++
+    if (i == start) return null
+    val tag = text.substring(start, i).uppercase(Locale.ROOT)
+    if (tag !in tags) return null
+    var colon = i
+    while (colon < text.length && v6HomeDisplayNoise(text[colon])) colon++
+    if (colon >= text.length || text[colon] != ':') return null
+    colon += 1
+    while (colon < text.length && v6HomeDisplayNoise(text[colon])) colon++
+    return tag to colon
+}
+
+internal fun v6HomeChannelCardPresentation(raw: String): V6HomeChannelCardPresentation {
+    var current = raw
+    val prefixQuality = mutableListOf<String>()
+    while (true) {
+        val matched = v6StripProviderTag(current, V6_HOME_CHANNEL_PROVIDER_TAGS) ?: break
+        val next = current.substring(matched.second)
+        if (next.isBlank()) {
+            return V6HomeChannelCardPresentation(
+                title = raw.trim().ifEmpty { raw },
+                quality = null,
+            )
+        }
+        prefixQuality += matched.first
+        current = next
+    }
+    val body = current.ifEmpty { raw }
+    val normalized = v6NormalizeChannelSuperscripts(body)
+    val qualityTokens = mutableListOf<String>()
+    val markerRanges = mutableListOf<IntRange>()
+    var scan = 0
+    while (scan < normalized.length) {
+        if (v6HomeAsciiAlnum(normalized[scan])) {
+            val start = scan
+            var end = scan + 1
+            while (end < normalized.length && v6HomeAsciiAlnum(normalized[end])) end++
+            val token = normalized.substring(start, end).uppercase(Locale.ROOT)
+            if (token in V6_HOME_CHANNEL_MARKER_TOKENS) {
+                markerRanges += start until end
+                if (token != "RAW") qualityTokens += token
+            }
+            scan = end
+        } else {
+            scan += 1
+        }
+    }
+    val removeRanges = mutableListOf<IntRange>()
+    for (range in markerRanges) {
+        if (removeRanges.isNotEmpty()) {
+            val prev = removeRanges.last()
+            val gapStart = prev.last + 1
+            if (gapStart <= range.first) {
+                val gap = normalized.substring(gapStart, range.first)
+                // Markers separated only by quality punctuation/whitespace (e.g. 4K/UHD)
+                // collapse as one metadata span so no orphan slash remains in the title.
+                if (gap.isEmpty() || gap.all { it.isWhitespace() || it in "/|·,-_" }) {
+                    removeRanges[removeRanges.lastIndex] = prev.first..range.last
+                    continue
+                }
+            }
+        }
+        removeRanges += range
+    }
+    val titleBuilder = StringBuilder(body.length)
+    var cursor = 0
+    for (range in removeRanges) {
+        if (range.first > cursor) titleBuilder.append(body, cursor, range.first)
+        cursor = range.last + 1
+    }
+    if (cursor < body.length) titleBuilder.append(body, cursor, body.length)
+    val cleanedTitle = titleBuilder.toString()
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    if (cleanedTitle.isBlank()) {
+        return V6HomeChannelCardPresentation(
+            title = raw.trim().ifEmpty { raw },
+            quality = null,
+        )
+    }
+    return V6HomeChannelCardPresentation(
+        title = cleanedTitle,
+        quality = v6HomeChannelResolvedQuality(prefixQuality + qualityTokens),
+    )
+}
 
 /**
  * Display formatter for provider ratings in their documented source units. Xtream `rating` is a

@@ -2662,6 +2662,134 @@ on the frozen final candidate, prior originals are preserved, and no records are
 is recorded under `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04k-fix3/`; owner visual/live
 acceptance and Sol independent review remain PENDING.
 
+r04l owner live corrections (recorded 2026-12-29; LOCAL_ROUND correction on published signed
+owner-test 79 / 1.0.4, PR #393 MERGE HOLD; all valid r04k/r04k-fix1/r04k-fix2/r04k-fix3 work
+preserved): the owner approved five bounded live corrections observed on MIBOX4:
+
+1. TV Home Section Manager complete rows: at the reference MIBOX4 960x540 dp layout, opening
+   «ادارة الرئيسية» shows six complete rows when available, reserving comfortable clearance before
+   the fixed hint divider. The internal list viewport is calculated from the actual measured
+   complete row height/spacing and the real remaining list area with a persistent clearance outside
+   the scrolling viewport, while panel/row internal spacing is tuned without reducing typography,
+   header, horizontal hint strip or controls. Focused rows and complete focus frames remain visible
+   during scrolling and reordering by stable section key regardless of custom order or visibility;
+   extreme text scales and constrained heights keep complete readable rows and accessible scrolling.
+   Show/hide, long-OK reorder, arrows, OK commit, BACK draft cancellation and trigger focus
+   restoration remain.
+2. Home channel-card clean presentation (`favorite-live` and `popular-live` only): this supersedes
+   the raw-title/no-cleaning and no-quality requirements of r04k-fix1/r04k-fix2/r04k-fix3 for these
+   two Home rows only. Displayed titles strip recognized leading provider/country/language tags
+   (including AR:, SA:, NM:, SS:, verified channel-source equivalents such as BE:, ES:, NL:, PL:,
+   PT:, RO:, RS:, AZ:, UK: and the verified provider allowlist, handling stacked prefixes, case
+   variants, whitespace, direction marks and Unicode superscripts) and hide standalone RAW/ᴿᴬᵂ
+   markers. Actual names, channel numbers, distinguishing text, numbers, punctuation and source
+   distinctions stay; never show source badges or detached source labels; never merge identical
+   cleaned names; never mutate raw provider data, IDs, search, sorting, favorites, URLs or stream
+   selection; Live TV source/category names stay exact and the shared channel formatter stays
+   frozen. Explicit provider-supplied resolution quality tokens (SD, HD, FHD, UHD, 4K, 8K and
+   explicit numeric/superscript equivalents) appear alongside «بث مباشر» separated by a restrained
+   dot, with the red broadcast icon physically right of «بث مباشر» and quality physically left;
+   duplicate equivalents collapse, conflicting resolution groups conservatively omit quality, and
+   RAW, language codes, FPS and EVENT ONLY are not resolution labels; no quality supplied shows
+   «بث مباشر» alone and no quality is inferred or probed. The unified charcoal card keeps a softened
+   inner logo-well outline using the lighter V6 neutral utility opacity, centered ContentScale.Fit
+   logo with fallback artwork, centered clean white name, physical upper-right favorite heart,
+   single short draw-only focus/touch broadcast pulse with reduced-motion behavior and complete
+   gold focus frame. `LiveChannelHomeCard` and `V6ChannelRowTitleLayout` measure the actual cleaned
+   title and complete footer including icon, gap, dot and quality, preserving full wrapping,
+   accessibility and original font sizes through 200% without clipping or ellipsis.
+3. Movies/Series category header and scroll clearance: «الفئات» stays physically right while
+   «ادارة الفئات» moves to the far physical left inside the category pane, aligned with the count
+   column and safely inset from the divider; both stay vertically centered in one fixed header.
+   Persistent clearance using V6_CATALOG_CONTENT_TOP_GAP_U sits outside the scrolling LazyColumn
+   (not only in scroll-away contentPadding), with clipping so visible rows/focus frames never enter
+   the protected header; complete focused rows remain visible through UP/DOWN navigation. Pane
+   width, single-line built-in labels, real counts, provider names, typography, selection and
+   separate D-pad focus remain; only «كل الافلام»/«كل المسلسلات», «المفضلة» and «متابعة المشاهدة»
+   retain category icons.
+4. Movies/Series final visual polish and search presentation: the vertical category/grid separator
+   uses the existing lighter V6 neutral utility opacity (`v6.utility`) instead of
+   `V6_CATALOG_DIVIDER_ALPHA = 0.10f`; headings, counts, controls and content gutters align
+   consistently with approved typography. Display-only VOD title cleaning extends to AR-MA: and
+   verified remaining provider prefixes AR-ANM-S:, AR-007:, AR-POD:, AR-SHAM: and NF: across
+   applicable Movie/Series renderers, preserving genuine titles, punctuation, years, internal
+   colons, unknown-prefix fallback, `Mission: Impossible`, `IT: Chapter Two`, `AR-IN-S:` and
+   `KRD-S:`. The catalog search field keeps a restrained charcoal background with gold outline only
+   when focused, increases expanded search-field-to-first-grid-row clearance using the existing
+   catalog grid vertical spacing reference, adds an accessible opt-in inline clear-text action that
+   retains editing focus and keyboard ownership, preserves the separate close-search action,
+   displays the actual filtered result count while search never changes category totals, and keeps
+   Search physically left of Refresh; unrelated shared-field callers stay unchanged. The accepted
+   four-column reference TV grid, poster dimensions, original card families, adaptive layouts and
+   Continue Watching geometry remain.
+5. High-priority TV search editing ownership: `PosterCatalogScreen` owns one hoisted catalog search
+   presentation/editing owner. Armed category handoff requests are consumed on actual grid focus
+   and cleared/cancelled when editing begins; request arming and grid/history/content restoration
+   revalidate editing ownership after every suspension, cancel obsolete focus jobs and never
+   request automatic card/category focus during editing (including `focusedIndexRef` resets,
+   empty-result repopulation, rapid typing, Backspace and clear-text). Live filtering remains
+   enabled; the input field retains editing ownership, cursor and software keyboard. Explicit
+   IME Search/Done ends editing once and safely hands focus to a composed result (or ends safely
+   when none); BACK first ends editing while keeping query/page without activation, then follows
+   existing close/navigation behavior; transient IME blur is distinguished from real app focus
+   transfer. No arbitrary delays, forced keyboard-reopen loops, repeated forced focus or disabled
+   live search are used; global Search, voice search and unaffected fields stay unchanged. Host
+   focus assertions are distinguished from physical IME behavior.
+6. Performance and evidence preservation: the candidate is compared with published owner-test 79
+   (`c2abb5e9634b37dde0f2eb57ca1358f4bc1aed8b`) using the existing matched alternating host harness
+   covering Home channel navigation and rapid repeated D-pad input, Movies category-to-grid entry,
+   Series LEFT first-hit and stable latency, search typing/filtering/category transitions,
+   favorite-channel removal with deterministic attached fallback, Details→BACK stable
+   key/position/complete bounds, hero horizontal 0.0px stability and full 0/0 return, and large
+   representative catalogs with cold/warm paths; raw samples, median/p95, CPU, allocation,
+   first-hit/stable, strict thresholds and separate WATCH classifications are preserved. Host
+   measurements are never physical FPS. Capture remains OFF; non-capture technical assertions cover
+   applicable TV 720p/1080p/4K, phone, tablet, foldable, RTL, long text, 100/150/200% scaling and
+   normal/focused/selected bounds. Evidence is recorded under
+   `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04l/`; owner visual/behavior/performance
+   acceptance and Sol independent review remain PENDING; SECTION_PUBLISH requires separate
+   authorization and PR #393 remains MERGE HOLD.
+
+r04l-fix1 bounded Sol independent-review correction (recorded 2026-12-30; LOCAL_ROUND correction on
+PR #393 MERGE HOLD; all valid r04l work, the five corrections and every protected product field
+remain): TV catalog search editing ownership is narrowed without changing accepted presentation,
+VOD formatting, category, Home or Live behavior. IME visibility dropping after being visible does
+not by itself end editing: temporary IME/window transitions are distinguished from intentional
+BACK/Done/close dismissal and genuine in-window focus transfer, so typing, rapid query changes,
+projection replacement, empty results and repopulation keep editing ownership and cursor without
+forced reopen loops, repeated focus requests or arbitrary delays. Explicit IME Search/Done binds
+submission to the exact current query, category, destination and model input identity; focus moves
+to the first attached matching result only after that exact projection is available (or completes
+safely with no focus transfer when empty), cancelling obsolete requests on query/category/close/
+renewed editing for Movies/Series All/provider categories and Continue Watching. A physical Back
+KeyDown that ends editing owns its matching KeyUp so the latter cannot escape into close/navigation
+ownership; first BACK ends editing while keeping the query/page with no activation, and subsequent
+BACK follows the accepted close behavior. The Home manager geometry report counts only full
+unclipped rows using row layout size: build-79 at tv960-100 has five full 40px rows plus a clipped
+25px sixth row, while the r04l-fix1 candidate has six full 38px rows; original r04l measurements
+remain preserved and corrected before/after counts are reported under
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04l-fix1/`. Host assertions remain separate from
+physical IME qualification; capture remains OFF and owner/Sol acceptance remains PENDING.
+
+r04l-fix2 bounded Sol independent-review correction (recorded 2026-12-30; LOCAL_ROUND correction on
+PR #393 MERGE HOLD; all valid r04l-fix1 work, the five r04l owner corrections, the four permanent
+original content-card families, original application typography and every protected product field
+remain): TV catalog `V6CatalogHeader` binds both the explicit IME Search action
+(`KeyboardActions.onSearch`) and the explicit IME Done action (`KeyboardActions.onDone`) to the same
+existing exact-submission behavior (hide keyboard and call the existing `onSearchDone`), preserving
+live filtering, cursor and editing ownership, physical BACK KeyDown/KeyUp handling, hardware
+Enter/Center re-entry, cancellation and obsolete-request rejection. Submission synchronously captures
+the current final query even when the IME action follows the final character before recomposition or
+projection completion, guards duplicate submission, and binds focus handoff to the exact projection
+identity without stale result focus or activation. Continue Watching regression evidence observes the
+actual `v6-history-card` focus rather than `v6-catalog-card`, uses a query whose expected history
+result differs from the previously displayed first history item, proves no stale history focus while
+the projection is suspended and exact attached history-key focus after release with no activation for
+both Movies and Series; production Continue Watching focus behavior requires no change. Evidence is
+recorded under `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04l-fix2/`. Host assertions remain
+separate from physical IME qualification; capture remains OFF and owner/Sol acceptance remains
+PENDING.
+
 ### 21.7 Preservation, assets and licensing
 
 Preserve protected product fields and behavior: application ID/namespace `sa.hulksa.player`, version
@@ -2863,6 +2991,40 @@ title-fit assertions including 200% coverage across TV/phone/tablet/foldable wit
 captures where a card cannot physically fit, and records an attributable pre-verification source
 freeze with contemporaneous rerun evidence under
 `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04k-fix3/`; owner visual/behavior/physical
+acceptance and Sol independent review remain PENDING.
+
+r04l owner live correction (recorded 2026-12-29): all valid r04k-fix3 work, the permanent
+original content-card families, original application typography and every protected product field
+remain; the r04l amendment in §21.6 applies the five owner-approved MIBOX4 live corrections:
+measured six-row TV Home manager viewport and clearance, cleaned Home favorite/recommended channel
+card titles with explicit provider resolution quality and visual polish superseding raw
+no-cleaning for those two rows only, category-pane header management placement with persistent
+scroll clearance, lighter V6 utility divider plus extended verified VOD prefixes AR-MA/AR-ANM-S/
+AR-007/AR-POD/AR-SHAM/NF and catalog search presentation, and single-owner TV catalog search
+editing focus protection with matched build-79 host performance evidence. Evidence is recorded
+under `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04l/`; owner visual/behavior/performance
+acceptance and Sol independent review remain PENDING and SECTION_PUBLISH requires separate
+authorization.
+
+r04l-fix1 bounded Sol independent-review correction (recorded 2026-12-30): all valid r04l work,
+the five owner corrections, the four permanent original content-card families, original application
+typography and every protected product field remain. The r04l-fix1 amendment in §21.6 closes TV
+search IME/focus ownership races, binds explicit search submission to exact current projection
+identity, preserves physical Back KeyDown/KeyUp gesture ownership, and corrects Home manager
+complete-row geometry counting while preserving original measurements. Evidence is recorded under
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04l-fix1/`; owner visual/behavior/physical
+acceptance and Sol independent review remain PENDING.
+
+r04l-fix2 bounded Sol independent-review correction (recorded 2026-12-30): all valid r04l-fix1
+work, the five owner corrections, the four permanent original content-card families, original
+application typography and every protected product field remain. The r04l-fix2 amendment in §21.6
+binds both explicit IME Search (`KeyboardActions.onSearch`) and Done (`KeyboardActions.onDone`)
+actions to the same exact submission handler, captures the immediate final query before
+recomposition or projection completion, preserves editing/BACK/hardware re-entry/cancellation and
+guards duplicate submission, and corrects Continue Watching regression evidence to observe actual
+`v6-history-card` focus with a distinguishing query for both Movies and Series without stale focus
+or activation. Evidence is recorded under
+`reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04l-fix2/`; owner visual/behavior/physical
 acceptance and Sol independent review remain PENDING.
 
 Status: design direction owner-approved; repository V6 r04h owner physical-review correction candidate

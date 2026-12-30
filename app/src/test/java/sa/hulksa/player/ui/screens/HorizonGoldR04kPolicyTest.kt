@@ -189,11 +189,11 @@ class HorizonGoldR04kPolicyTest {
         val shell = shellFile("app/src/main/java/sa/hulksa/player/ui/screens/MainShellScreen.kt")
         assertFalse(shell.contains("countColumnWidthDp"))
         assertFalse(shell.contains("countColumnWidth = "))
-        assertTrue(shell.contains("internal const val V6_CATALOG_DIVIDER_ALPHA = 0.10f"))
+        assertFalse(shell.contains("V6_CATALOG_DIVIDER_ALPHA"))
         assertTrue(shell.contains("v6CatalogBuiltInLabelWidthDp("))
         assertTrue(shell.contains("v6CatalogCategoryPaneMinWidthDp("))
         assertTrue(shell.contains("fontWeight = FontWeight.SemiBold"))
-        assertTrue(shell.contains("v6.rule.copy(alpha = V6_CATALOG_DIVIDER_ALPHA)"))
+        assertTrue(shell.contains(".background(v6.utility)"))
         assertTrue(shell.contains("(if (isTv) catalogSafeHorizontalDp else catalogHorizontalPadDp).dp"))
         val pane = shell.substring(
             shell.indexOf("private fun V6CategoryPane("),

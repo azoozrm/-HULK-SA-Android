@@ -196,6 +196,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -315,16 +316,27 @@ import sa.hulksa.player.ui.components.goldFocusEdge
 import sa.hulksa.player.ui.components.HulkTextField
 import sa.hulksa.player.ui.components.LiveChannelHomeCard
 import sa.hulksa.player.ui.components.V6ChannelRowTitleLayout
+import sa.hulksa.player.ui.components.HOME_CHANNEL_FOOTER_WRAP_GAP_DP
+import sa.hulksa.player.ui.components.HOME_CHANNEL_LIVE_ICON_GAP_DP
+import sa.hulksa.player.ui.components.HOME_CHANNEL_QUALITY_GAP_DP
+import sa.hulksa.player.ui.components.HOME_CHANNEL_TITLE_FOOTER_GAP_DP
+import sa.hulksa.player.ui.components.homeChannelLiveFontSizeSp
+import sa.hulksa.player.ui.components.homeChannelLiveIconDp
+import sa.hulksa.player.ui.components.homeChannelLiveLineHeightSp
+import sa.hulksa.player.ui.components.homeChannelTitleFontSizeSp
+import sa.hulksa.player.ui.components.homeChannelTitleLineHeightSp
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayChannelName
 import sa.hulksa.player.ui.theme.v6DisplayTitle
+import sa.hulksa.player.ui.theme.v6HomeChannelCardPresentation
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.navigationBarsPadding
 
@@ -414,6 +426,11 @@ internal data class CategoryContentFocusRequest(
     val categoryId: String?,
     val requestId: Long,
     val focusFirstItem: Boolean,
+)
+
+private data class CatalogSearchDoneRequest(
+    val requestId: Long,
+    val input: CatalogScreenModelInput,
 )
 
 internal data class CategoryFocusTarget(
@@ -657,6 +674,7 @@ private fun Modifier.categoryChipFocus(
     requester: FocusRequester,
     controller: CategoryFocusRestoreController,
     allowInitialEntry: Boolean = false,
+    categoryBarHasFocusProvider: (() -> Boolean)? = null,
 ): Modifier {
     val retainedOriginId = controller.retainedOriginCategoryId
     val retainedOriginActive = controller.hasRetainedOrigin
@@ -664,7 +682,7 @@ private fun Modifier.categoryChipFocus(
         .focusProperties {
             canFocus = allowInitialEntry || canCategoryChipReceiveFocus(
                 isTv = isTv,
-                categoryBarHasFocus = categoryBarHasFocus,
+                categoryBarHasFocus = categoryBarHasFocusProvider?.invoke() ?: categoryBarHasFocus,
                 restorePending = controller.pendingRequest != null,
                 selectedId = selectedId,
                 chipId = categoryId,
@@ -5309,6 +5327,15 @@ private fun HomeNewEpisodeMetadata(label: String) {
  * [itemMetadata] and [itemBadge] are opt-in decorations used only by `new-episodes`: metadata
  * replaces the series card's single metadata line and the badge is a passive artwork mark.
  */
+private const val HOME_CHANNEL_MEASUREMENT_CACHE_LIMIT = 256
+
+private data class V6HomeChannelTitleMeasurement(
+    val lineCount: Int,
+    val size: androidx.compose.ui.unit.IntSize,
+    val footerHeightPx: Int,
+    val footerSingleLine: Boolean,
+)
+
 @Composable
 private fun HomeBoxedSection(
     title: String,
@@ -5354,16 +5381,26 @@ private fun HomeBoxedSection(
         val textMeasurer = rememberTextMeasurer()
         val titleStyle = LocalTextStyle.current.copy(
             fontWeight = FontWeight.Bold,
-            fontSize = if (isTv) 12.sp else 11.sp,
-            lineHeight = if (isTv) 15.sp else 14.sp,
+            fontSize = homeChannelTitleFontSizeSp(isTv).sp,
+            lineHeight = homeChannelTitleLineHeightSp(isTv).sp,
             textAlign = TextAlign.Center,
         )
         val liveLabelStyle = LocalTextStyle.current.copy(
-            fontSize = if (isTv) 10.sp else 9.sp,
-            lineHeight = if (isTv) 12.sp else 11.sp,
+            fontSize = homeChannelLiveFontSizeSp(isTv).sp,
+            lineHeight = homeChannelLiveLineHeightSp(isTv).sp,
             fontWeight = FontWeight.Medium,
         )
         val innerWidthPx = with(density) { (liveCardWidth - 16.dp).roundToPx() }.coerceAtLeast(1)
+        val measurementCache = remember(
+            liveCardWidth,
+            density.fontScale,
+            density.density,
+            titleStyle,
+            liveLabelStyle,
+            textMeasurer,
+        ) {
+            mutableMapOf<String, V6HomeChannelTitleMeasurement>()
+        }
         remember(
             content,
             liveCardWidth,
@@ -5375,30 +5412,94 @@ private fun HomeBoxedSection(
         ) {
             var maxLines = 1
             var maxTitleHeightPx = 0
-            for (item in content) {
-                if (item.type != ContentType.LIVE) continue
-                val measured = textMeasurer.measure(
-                    text = AnnotatedString(v6BidiIsolate(item.name)),
-                    style = titleStyle,
-                    maxLines = Int.MAX_VALUE,
-                    softWrap = true,
-                    constraints = Constraints(maxWidth = innerWidthPx),
-                )
-                if (measured.lineCount > maxLines) maxLines = measured.lineCount
-                if (measured.size.height > maxTitleHeightPx) maxTitleHeightPx = measured.size.height
-            }
-            val labelHeightPx = textMeasurer.measure(
+            var maxFooterHeightPx = 0
+            var footerSingleLine = true
+            val iconHeightPx = with(density) { homeChannelLiveIconDp(isTv).dp.roundToPx() }
+            val iconGapPx = with(density) { HOME_CHANNEL_LIVE_ICON_GAP_DP.dp.roundToPx() }
+            val qualityGapPx = with(density) { HOME_CHANNEL_QUALITY_GAP_DP.dp.roundToPx() }
+            val wrapGapPx = with(density) { HOME_CHANNEL_FOOTER_WRAP_GAP_DP.dp.roundToPx() }
+            val liveLabelMeasured = textMeasurer.measure(
                 text = AnnotatedString(v6BidiIsolate("بث مباشر")),
                 style = liveLabelStyle,
                 maxLines = 1,
                 softWrap = false,
-            ).size.height
-            val iconHeightPx = with(density) { (if (isTv) 12.dp else 11.dp).roundToPx() }
-            val gapPx = with(density) { 3.dp.roundToPx() }
-            val slotHeightPx = maxTitleHeightPx + gapPx + maxOf(labelHeightPx, iconHeightPx)
+            )
+            val dotMeasured = textMeasurer.measure(
+                text = AnnotatedString("·"),
+                style = liveLabelStyle,
+                maxLines = 1,
+                softWrap = false,
+            )
+            if (measurementCache.size > HOME_CHANNEL_MEASUREMENT_CACHE_LIMIT) {
+                measurementCache.clear()
+            }
+            for (item in content) {
+                if (item.type != ContentType.LIVE) continue
+                val cacheKey = "${item.type.name}:${item.id}:${item.name}"
+                val measurement = measurementCache.getOrPut(cacheKey) {
+                    val presentation = v6HomeChannelCardPresentation(item.name)
+                    val measured = textMeasurer.measure(
+                        text = AnnotatedString(v6BidiIsolate(presentation.title)),
+                        style = titleStyle,
+                        maxLines = Int.MAX_VALUE,
+                        softWrap = true,
+                        constraints = Constraints(maxWidth = innerWidthPx),
+                    )
+                    val quality = presentation.quality
+                    if (quality != null) {
+                        val qualityMeasured = textMeasurer.measure(
+                            text = AnnotatedString(v6BidiIsolate(quality)),
+                            style = liveLabelStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        val singleLineWidthPx = iconHeightPx + iconGapPx +
+                            liveLabelMeasured.size.width + qualityGapPx + dotMeasured.size.width +
+                            qualityGapPx + qualityMeasured.size.width
+                        val singleLineHeightPx = maxOf(
+                            iconHeightPx,
+                            liveLabelMeasured.size.height,
+                            dotMeasured.size.height,
+                            qualityMeasured.size.height,
+                        )
+                        if (singleLineWidthPx <= innerWidthPx - 2) {
+                            V6HomeChannelTitleMeasurement(
+                                lineCount = measured.lineCount,
+                                size = measured.size,
+                                footerHeightPx = singleLineHeightPx,
+                                footerSingleLine = true,
+                            )
+                        } else {
+                            val stackedHeightPx = maxOf(iconHeightPx, liveLabelMeasured.size.height) +
+                                wrapGapPx + qualityMeasured.size.height
+                            V6HomeChannelTitleMeasurement(
+                                lineCount = measured.lineCount,
+                                size = measured.size,
+                                footerHeightPx = stackedHeightPx,
+                                footerSingleLine = false,
+                            )
+                        }
+                    } else {
+                        V6HomeChannelTitleMeasurement(
+                            lineCount = measured.lineCount,
+                            size = measured.size,
+                            footerHeightPx = maxOf(iconHeightPx, liveLabelMeasured.size.height),
+                            footerSingleLine = true,
+                        )
+                    }
+                }
+                val measured = measurement
+                if (measured.lineCount > maxLines) maxLines = measured.lineCount
+                if (measured.size.height > maxTitleHeightPx) maxTitleHeightPx = measured.size.height
+                if (measurement.footerHeightPx > maxFooterHeightPx) maxFooterHeightPx = measurement.footerHeightPx
+                if (!measurement.footerSingleLine) footerSingleLine = false
+            }
+            val gapPx = with(density) { HOME_CHANNEL_TITLE_FOOTER_GAP_DP.dp.roundToPx() }
+            val slotHeightPx = maxTitleHeightPx + gapPx + maxFooterHeightPx
             V6ChannelRowTitleLayout(
                 maxLines = maxLines.coerceAtLeast(1),
                 slotHeight = with(density) { slotHeightPx.toDp() },
+                footerSingleLine = footerSingleLine,
             )
         }
     } else {
@@ -5954,6 +6055,139 @@ internal fun PosterCatalogScreen(
     var categoryContentFocusRequest by remember(destination) { mutableStateOf<CategoryContentFocusRequest?>(null) }
     var armedCategoryContentFocusRequestId by remember(destination) { mutableLongStateOf(0L) }
     val categoryFocusRestoreController = remember(destination) { CategoryFocusRestoreController() }
+    // One authoritative search presentation/editing owner for this catalog screen. On TV the
+    // editing state owns the keyboard/query input; projection changes are typing, not navigation.
+    var catalogSearchExpanded by remember(title, selectedCategoryLabel) {
+        mutableStateOf(state.searchQuery.isNotBlank())
+    }
+    var tvCatalogSearchEditing by remember(destination) { mutableStateOf(false) }
+    var latestSearchQuery by remember(destination) { mutableStateOf(state.searchQuery) }
+    var nextSearchDoneFocusRequestId by remember(destination) { mutableLongStateOf(0L) }
+    var pendingSearchDoneFocusRequest by remember(destination) {
+        mutableStateOf<CatalogSearchDoneRequest?>(null)
+    }
+    SideEffect {
+        if (latestSearchQuery != state.searchQuery) latestSearchQuery = state.searchQuery
+    }
+    val catalogSearchSuppressRestore = if (isTv) tvCatalogSearchEditing else catalogSearchExpanded
+    val onCatalogSearchEditingChange: (Boolean) -> Unit = { editing ->
+        if (isTv && editing) pendingSearchDoneFocusRequest = null
+        tvCatalogSearchEditing = isTv && editing
+    }
+    val onCatalogSearchExpandedChange: (Boolean) -> Unit = { expanded ->
+        catalogSearchExpanded = expanded
+        pendingSearchDoneFocusRequest = null
+        if (!expanded) {
+            tvCatalogSearchEditing = false
+        } else if (isTv) {
+            tvCatalogSearchEditing = true
+        }
+    }
+    val onCatalogSearchQueryChange: (String) -> Unit = { query ->
+        latestSearchQuery = query
+        if (query != state.searchQuery) pendingSearchDoneFocusRequest = null
+        onSearch(query)
+    }
+    val finishCatalogSearchEditing: () -> Unit = {
+        if (!isTv || tvCatalogSearchEditing) {
+            tvCatalogSearchEditing = false
+            if (isTv) {
+                nextSearchDoneFocusRequestId += 1L
+                if (latestSearchQuery == modelInput.query) {
+                    pendingSearchDoneFocusRequest = CatalogSearchDoneRequest(
+                        requestId = nextSearchDoneFocusRequestId,
+                        input = modelInput,
+                    )
+                } else {
+                    pendingSearchDoneFocusRequest = CatalogSearchDoneRequest(
+                        requestId = nextSearchDoneFocusRequestId,
+                        input = CatalogScreenModelInput(
+                            catalog = modelInput.catalog,
+                            history = modelInput.history,
+                            favorites = modelInput.favorites,
+                            type = modelInput.type,
+                            destination = modelInput.destination,
+                            categoryId = modelInput.categoryId,
+                            query = latestSearchQuery,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+    val clearCompletedSearchDoneFocus: (Long) -> Unit = { requestId ->
+        if (pendingSearchDoneFocusRequest?.requestId == requestId) {
+            pendingSearchDoneFocusRequest = null
+        }
+    }
+    val clearCompletedCategoryFocus: (Long) -> Unit = { requestId ->
+        if (categoryContentFocusRequest?.requestId == requestId) {
+            categoryContentFocusRequest = null
+            armedCategoryContentFocusRequestId = 0L
+        }
+    }
+    LaunchedEffect(catalogSearchSuppressRestore, tvCatalogSearchEditing, catalogSearchExpanded) {
+        if (!catalogSearchExpanded) {
+            tvCatalogSearchEditing = false
+            pendingSearchDoneFocusRequest = null
+        }
+        if (catalogSearchSuppressRestore || tvCatalogSearchEditing) {
+            // Editing/query ownership supersedes every pending automatic card/category focus
+            // handoff and queued grid relocation. Explicit Search/Done may request a fresh handoff.
+            categoryContentFocusRequest = null
+            armedCategoryContentFocusRequestId = 0L
+            categoryFocusRestoreController.cancel()
+            pendingSearchDoneFocusRequest = null
+        }
+    }
+    val exactSearchModel = keyedModel?.takeIf { it.input == modelInput }
+    val pendingSearchDoneProjection = pendingSearchDoneFocusRequest?.takeIf { request ->
+        isTv && !catalogSearchSuppressRestore && !tvCatalogSearchEditing &&
+            request.input == modelInput && exactSearchModel?.input == request.input
+    }
+    val activeSearchDoneRequest = pendingSearchDoneProjection?.takeIf { request ->
+        val exact = exactSearchModel?.takeIf { it.input == request.input }
+        exact != null && (if (showingContinue) {
+            exact.model.continueWatching.isNotEmpty()
+        } else {
+            exact.model.visible.isNotEmpty()
+        })
+    }
+    val activeSearchDoneFocusKey = activeSearchDoneRequest?.let { request ->
+        val exact = exactSearchModel?.takeIf { it.input == request.input } ?: return@let ""
+        if (showingContinue) {
+            exact.model.continueWatching.firstOrNull()?.key.orEmpty()
+        } else {
+            exact.model.contentKeys.firstOrNull().orEmpty()
+        }
+    }.orEmpty()
+    LaunchedEffect(
+        pendingSearchDoneFocusRequest,
+        modelInput,
+        exactSearchModel?.input,
+        showingContinue,
+        catalogSearchSuppressRestore,
+        tvCatalogSearchEditing,
+    ) {
+        val request = pendingSearchDoneFocusRequest ?: return@LaunchedEffect
+        if (catalogSearchSuppressRestore || tvCatalogSearchEditing) return@LaunchedEffect
+        if (request.input != modelInput) {
+            if (pendingSearchDoneFocusRequest?.requestId == request.requestId) {
+                pendingSearchDoneFocusRequest = null
+            }
+            return@LaunchedEffect
+        }
+        val exact = exactSearchModel ?: return@LaunchedEffect
+        if (exact.input != request.input) return@LaunchedEffect
+        val count = if (showingContinue) {
+            exact.model.continueWatching.size
+        } else {
+            exact.model.visible.size
+        }
+        if (count == 0 && pendingSearchDoneFocusRequest?.requestId == request.requestId) {
+            pendingSearchDoneFocusRequest = null
+        }
+    }
     // Movies/Series Recent share the proven Home removal transaction: the screen owns the
     // captured key/order and survives grid disposal, while the shell owns the physical select
     // gesture guard. The success notice is posted only from the authoritative result callback.
@@ -6008,6 +6242,7 @@ internal fun PosterCatalogScreen(
             // a search-clear can reveal a later card.
             logRecentFocus("empty handoff mobile completion request=$requestId")
             categoryContentFocusRequest = null
+            armedCategoryContentFocusRequestId = 0L
             pendingRecentEmptyFocus = null
             emptyRecentFocusRetry = 0
             recentHistoryFocusLock.clear()
@@ -6032,6 +6267,7 @@ internal fun PosterCatalogScreen(
         if (focused) {
             logRecentFocus("empty handoff confirmed request=$requestId")
             categoryContentFocusRequest = null
+            armedCategoryContentFocusRequestId = 0L
             pendingRecentEmptyFocus = null
             emptyRecentFocusRetry = 0
             recentHistoryFocusLock.clear()
@@ -6055,9 +6291,11 @@ internal fun PosterCatalogScreen(
         noticeWasVisible.value = visible
     }
     val selectCategoryAndEnterContent: (String?) -> Unit = { categoryId ->
+        pendingSearchDoneFocusRequest = null
         if (isTv) {
             nextCategoryContentFocusRequestId += 1L
             val categoryChanged = state.selectedCategoryId != categoryId
+            armedCategoryContentFocusRequestId = 0L
             categoryContentFocusRequest = CategoryContentFocusRequest(
                 categoryId = categoryId,
                 requestId = nextCategoryContentFocusRequestId,
@@ -6081,11 +6319,20 @@ internal fun PosterCatalogScreen(
         keyedModel?.input,
         resultCount,
         state.loadingTypes,
+        catalogSearchSuppressRestore,
     ) {
         val request = categoryContentFocusRequest ?: return@LaunchedEffect
+        if (catalogSearchSuppressRestore || tvCatalogSearchEditing) return@LaunchedEffect
         val exactCategoryApplied = request.categoryId == state.selectedCategoryId && keyedModel?.input == modelInput
         if (categoryContentFocusReady && request.requestId != armedCategoryContentFocusRequestId) {
             withFrameNanos { }
+            if (
+                catalogSearchSuppressRestore ||
+                tvCatalogSearchEditing ||
+                categoryContentFocusRequest?.requestId != request.requestId
+            ) {
+                return@LaunchedEffect
+            }
             armedCategoryContentFocusRequestId = request.requestId
         } else if (
             exactCategoryApplied &&
@@ -6094,6 +6341,7 @@ internal fun PosterCatalogScreen(
             categoryContentFocusRequest?.requestId == request.requestId
         ) {
             categoryContentFocusRequest = null
+            armedCategoryContentFocusRequestId = 0L
         }
     }
     LaunchedEffect(categoryManagement, hiddenCategoryIds, state.selectedCategoryId, catalog) {
@@ -6265,11 +6513,7 @@ internal fun PosterCatalogScreen(
                     focusRequesterCache = recentHistoryFocusRequesterCache,
                     focusLock = recentHistoryFocusLock,
                     onRemoteRemovalStarted = onRecentRemovalStarted,
-                    onCategoryEntryFocusApplied = { requestId ->
-                        if (categoryContentFocusRequest?.requestId == requestId) {
-                            categoryContentFocusRequest = null
-                        }
-                    },
+                    onCategoryEntryFocusApplied = clearCompletedCategoryFocus,
                     focusFirstItemRequestId = categoryContentFocusRequest
                         ?.takeIf { categoryContentFocusReady && it.focusFirstItem }
                         ?.requestId
@@ -6281,6 +6525,10 @@ internal fun PosterCatalogScreen(
                     onMoveToCategories = categoryFocusRestoreController::requestFromSource,
                     seriesCards = destination == MainDestination.SERIES,
                     v6PaneConstrained = paneConstrainedLayout,
+                    searchEditing = isTv && tvCatalogSearchEditing,
+                    searchDoneFocusRequestId = activeSearchDoneRequest?.requestId ?: 0L,
+                    searchDoneFocusKey = activeSearchDoneFocusKey,
+                    onSearchDoneFocusApplied = clearCompletedSearchDoneFocus,
                 )
             } else if (showingContinue) {
                 if (moviesOfflineEmpty) {
@@ -6320,9 +6568,23 @@ internal fun PosterCatalogScreen(
                     isFavorite = isFavorite,
                     onOpen = onOpen,
                     onToggleFavorite = onToggleFavorite,
-                    restoreFocusedCard = categoryContentFocusRequest?.let { request ->
-                        armedCategoryContentFocusRequestId == request.requestId
-                    } ?: state.searchQuery.isBlank(),
+                    restoreFocusedCard = !catalogSearchSuppressRestore && (
+                        categoryContentFocusRequest?.let { request ->
+                            armedCategoryContentFocusRequestId == request.requestId
+                        } ?: state.searchQuery.isBlank()
+                    ),
+                    restoreFocusedCardRequestId = categoryContentFocusRequest
+                        ?.takeIf {
+                            armedCategoryContentFocusRequestId == it.requestId &&
+                                !catalogSearchSuppressRestore
+                        }
+                        ?.requestId
+                        ?: 0L,
+                    onRestoreFocusApplied = clearCompletedCategoryFocus,
+                    searchEditing = isTv && tvCatalogSearchEditing,
+                    searchDoneFocusRequestId = activeSearchDoneRequest?.requestId ?: 0L,
+                    searchDoneFocusKey = activeSearchDoneFocusKey,
+                    onSearchDoneFocusApplied = clearCompletedSearchDoneFocus,
                     onMoveToCategories = categoryFocusRestoreController::requestFromSource,
                     v6PaneConstrained = paneConstrained,
                 )
@@ -6333,6 +6595,7 @@ internal fun PosterCatalogScreen(
                     preparedContentKeys = model.contentKeys,
                     preparedContentKeyIndex = model.contentKeyIndex,
                     v6PaneConstrained = paneConstrained,
+                    restoreSuppressed = catalogSearchSuppressRestore,
                 )
             }
         }
@@ -6355,7 +6618,12 @@ internal fun PosterCatalogScreen(
                 resultsLabel = selectedCategoryLabel,
                 resultCount = resultCount,
                 query = state.searchQuery,
-                onSearch = onSearch,
+                onSearch = onCatalogSearchQueryChange,
+                searchExpanded = catalogSearchExpanded,
+                onSearchExpandedChange = onCatalogSearchExpandedChange,
+                searchEditing = tvCatalogSearchEditing,
+                onSearchEditingChange = onCatalogSearchEditingChange,
+                onSearchDone = finishCatalogSearchEditing,
                 onRefresh = onRefresh,
                 isTv = headerIsTv,
                 refreshRequester = refreshRequester.takeIf { categoryManagement },
@@ -6385,7 +6653,12 @@ internal fun PosterCatalogScreen(
                     onRetryDown = { categoryFocusRestoreController.requestFromSource() },
                 )
             }
-            Spacer(Modifier.height((v6Metrics.unitDp * V6_CATALOG_CONTENT_TOP_GAP_U).dp))
+            val headerContentGapDp = if (catalogSearchExpanded) {
+                v6CatalogSearchFieldToGridGapDp(v6Metrics.unitDp)
+            } else {
+                v6Metrics.unitDp * V6_CATALOG_CONTENT_TOP_GAP_U
+            }
+            Spacer(Modifier.height(headerContentGapDp.dp))
         }
     }
     val categoryPane: @Composable (Modifier, (String?) -> Unit) -> Unit = { modifier, onSelect ->
@@ -6596,7 +6869,7 @@ internal fun PosterCatalogScreen(
                                 Modifier
                                     .width(1.dp)
                                     .fillMaxHeight()
-                                    .background(v6.rule.copy(alpha = V6_CATALOG_DIVIDER_ALPHA)),
+                                    .background(v6.utility),
                             )
                             Column(
                                 Modifier
@@ -6700,7 +6973,6 @@ internal fun v6CatalogLocalControlOuterSizeDp(unitDp: Float, isTv: Boolean): Dp 
 internal fun formatCatalogCount(count: Int): String =
     String.format(Locale.US, "%,d", count.coerceAtLeast(0))
 
-internal const val V6_CATALOG_DIVIDER_ALPHA = 0.10f
 internal const val V6_CATALOG_TV_DESIGN_INSET_U = 3.25f
 internal const val V6_CATALOG_TV_PANE_BASE_WIDTH_U = 17f
 internal const val V6_CATALOG_PANE_GAP_U = 0.55f
@@ -6708,6 +6980,12 @@ internal const val V6_CATALOG_LEGACY_COLUMN_START_GAP_U = 1.15f
 internal const val V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U = 0.25f
 internal const val V6_CATALOG_PANE_ROW_HORIZONTAL_PADDING_U = V6_CATEGORY_ROW_HORIZONTAL_PADDING_U
 internal const val V6_CATALOG_PANE_ROW_CONTENT_GAP_U = V6_CATEGORY_ROW_CONTENT_GAP_U
+/** Category pane header content aligns with the row label / count column inner edge. */
+internal const val V6_CATALOG_PANE_HEADER_INSET_U =
+    V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U + V6_CATALOG_PANE_ROW_HORIZONTAL_PADDING_U
+/** Expanded catalog search keeps the existing grid vertical spacing before the first row. */
+internal fun v6CatalogSearchFieldToGridGapDp(unitDp: Float): Float =
+    v6CatalogGridVerticalSpacingDp(unitDp)
 
 /**
  * TV category-pane width that reclaims the physical-right design inset down to the genuine safe
@@ -6810,6 +7088,7 @@ internal fun v6CatalogTitleLayout(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun V6CatalogHeader(
     title: String,
@@ -6817,6 +7096,11 @@ private fun V6CatalogHeader(
     resultCount: Int,
     query: String,
     onSearch: (String) -> Unit,
+    searchExpanded: Boolean,
+    onSearchExpandedChange: (Boolean) -> Unit,
+    searchEditing: Boolean,
+    onSearchEditingChange: (Boolean) -> Unit,
+    onSearchDone: () -> Unit,
     onRefresh: () -> Unit,
     isTv: Boolean,
     refreshRequester: FocusRequester?,
@@ -6833,8 +7117,11 @@ private fun V6CatalogHeader(
     val unit = metrics.unitDp
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
-    var searchExpanded by remember(title, resultsLabel) { mutableStateOf(query.isNotBlank()) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val windowInfo = LocalWindowInfo.current
     var restoreSearchFocus by remember { mutableStateOf(false) }
+    var backSequenceConsumed by remember { mutableStateOf(false) }
+    var searchFieldHadFocus by remember { mutableStateOf(false) }
     val searchTriggerRequester = remember { FocusRequester() }
     val searchFieldRequester = remember { FocusRequester() }
     var pickCategoryFocused by remember { mutableStateOf(false) }
@@ -6867,22 +7154,34 @@ private fun V6CatalogHeader(
     LaunchedEffect(searchExpanded) {
         if (searchExpanded) {
             withFrameNanos { }
-            runCatching { searchFieldRequester.requestFocus() }
-        } else if (restoreSearchFocus) {
-            restoreSearchFocus = false
-            withFrameNanos { }
-            runCatching { searchTriggerRequester.requestFocus() }
+            if (searchExpanded) runCatching { searchFieldRequester.requestFocus() }
+        } else {
+            backSequenceConsumed = false
+            searchFieldHadFocus = false
+            if (restoreSearchFocus) {
+                restoreSearchFocus = false
+                withFrameNanos { }
+                if (!searchExpanded) runCatching { searchTriggerRequester.requestFocus() }
+            }
         }
     }
     BackHandler(enabled = searchExpanded) {
-        searchExpanded = false
-        restoreSearchFocus = true
+        if (isTv && searchEditing) {
+            // First Back ends editing only; query, field and results stay in place without
+            // activating or dismissing the page.
+            onSearchEditingChange(false)
+            keyboardController?.hide()
+        } else {
+            onSearchExpandedChange(false)
+            onSearchEditingChange(false)
+            restoreSearchFocus = true
+        }
     }
     Column(
         Modifier
             .fillMaxWidth()
             .then(
-                if (isTv && onMoveToCategories != null) {
+                if (isTv && onMoveToCategories != null && !searchEditing) {
                     Modifier.onPreviewKeyEvent { event ->
                         val downPressed = event.type == KeyEventType.KeyDown &&
                             event.key == Key.DirectionDown
@@ -7014,10 +7313,13 @@ private fun V6CatalogHeader(
                         selected = searchExpanded,
                         onClick = {
                             if (searchExpanded) {
-                                searchExpanded = false
+                                keyboardController?.hide()
+                                onSearchExpandedChange(false)
+                                onSearchEditingChange(false)
                                 restoreSearchFocus = true
                             } else {
-                                searchExpanded = true
+                                onSearchExpandedChange(true)
+                                if (isTv) onSearchEditingChange(true)
                             }
                         },
                         modifier = Modifier
@@ -7176,14 +7478,101 @@ private fun V6CatalogHeader(
         }
         if (searchExpanded) {
             Spacer(Modifier.height((unit * 0.55f).dp))
+            val tvFieldModifier = if (isTv) {
+                Modifier
+                    .fillMaxWidth()
+                    .focusRequester(searchFieldRequester)
+                    .testTag("v6-catalog-search-field")
+                    .onFocusChanged { focusState ->
+                        if (focusState.isFocused) {
+                            searchFieldHadFocus = true
+                            if (searchExpanded && !searchEditing) onSearchEditingChange(true)
+                        } else if (
+                            searchFieldHadFocus && searchEditing && windowInfo.isWindowFocused
+                        ) {
+                            // A real in-app focus transfer ends editing; temporary IME/window
+                            // transitions keep the field's editing ownership.
+                            searchFieldHadFocus = false
+                            onSearchEditingChange(false)
+                            keyboardController?.hide()
+                        } else if (!searchExpanded) {
+                            searchFieldHadFocus = false
+                        }
+                    }
+                    .onPreviewKeyEvent { event ->
+                        if (
+                            event.key == Key.Back && isTv &&
+                            (backSequenceConsumed || searchEditing)
+                        ) {
+                            when (event.type) {
+                                KeyEventType.KeyDown -> {
+                                    if (!backSequenceConsumed) {
+                                        backSequenceConsumed = true
+                                        onSearchEditingChange(false)
+                                        keyboardController?.hide()
+                                    }
+                                    true
+                                }
+                                KeyEventType.KeyUp -> {
+                                    if (!backSequenceConsumed) {
+                                        // Symmetric ownership when only the matching KeyUp is seen.
+                                        onSearchEditingChange(false)
+                                        keyboardController?.hide()
+                                    }
+                                    backSequenceConsumed = false
+                                    true
+                                }
+                                else -> true
+                            }
+                        } else if (
+                            event.type == KeyEventType.KeyDown && !searchEditing &&
+                            (event.key == Key.Enter || event.key == Key.DirectionCenter)
+                        ) {
+                            onSearchEditingChange(true)
+                            keyboardController?.show()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .focusRequester(searchFieldRequester)
+                    .testTag("v6-catalog-search-field")
+            }
             HulkTextField(
                 value = query,
                 onValueChange = onSearch,
                 label = "بحث في $title…",
-                modifier = Modifier.fillMaxWidth().focusRequester(searchFieldRequester),
+                modifier = tvFieldModifier,
+                readOnly = isTv && !searchEditing,
+                keyboardOptions = if (isTv) {
+                    KeyboardOptions(imeAction = ImeAction.Search)
+                } else {
+                    KeyboardOptions.Default
+                },
+                keyboardActions = if (isTv) {
+                    val submitSearch: () -> Unit = {
+                        keyboardController?.hide()
+                        onSearchDone()
+                    }
+                    KeyboardActions(
+                        onSearch = { submitSearch() },
+                        onDone = { submitSearch() },
+                    )
+                } else {
+                    KeyboardActions.Default
+                },
                 leadingIcon = Icons.Rounded.Search,
                 leadingIconTint = v6.action,
                 v6Style = true,
+                onClear = if (query.isNotEmpty()) {
+                    { onSearch("") }
+                } else {
+                    null
+                },
+                clearContentDescription = "مسح النص",
             )
         }
     }
@@ -7318,7 +7707,7 @@ private fun V6CategoryPane(
                     .fillMaxWidth()
                     .testTag("v6-category-pane-header-row")
                     .heightIn(min = v6CatalogHeaderMinHeightDp(unit))
-                    .padding(horizontal = (unit * V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U).dp),
+                    .padding(horizontal = (unit * V6_CATALOG_PANE_HEADER_INSET_U).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -7328,8 +7717,8 @@ private fun V6CategoryPane(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.testTag("v6-category-heading"),
                 )
+                Spacer(Modifier.weight(1f))
                 if (onManageCategories != null) {
-                    Spacer(Modifier.width((unit * 0.42f).coerceIn(4f, 10f).dp))
                     V6ShellGlyphButton(
                         painterRes = R.drawable.v6_header_ic_arrange,
                         label = "ادارة الفئات",
@@ -7347,12 +7736,17 @@ private fun V6CategoryPane(
                     )
                 }
             }
+            // Persistent protected clearance outside the scrolling LazyColumn viewport so rows and
+            // focus frames can never enter the fixed header region after scrolling.
+            Spacer(Modifier.height((unit * V6_CATALOG_CONTENT_TOP_GAP_U).dp))
         }
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .clipToBounds()
+                .testTag("v6-category-list")
                 .focusRequester(paneSaveFocusRequester)
                 .focusProperties {
                     onEnter = {
@@ -7400,7 +7794,7 @@ private fun V6CategoryPane(
             contentPadding = PaddingValues(
                 start = (unit * V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U).dp,
                 end = (unit * V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U).dp,
-                top = (unit * (if (showHeader) V6_CATALOG_CONTENT_TOP_GAP_U else 0.35f)).dp,
+                top = if (showHeader) 0.dp else (unit * 0.35f).dp,
                 bottom = (unit * 0.35f).dp,
             ),
             verticalArrangement = Arrangement.spacedBy((unit * 0.4f).dp),
@@ -7419,6 +7813,7 @@ private fun V6CategoryPane(
                         isTv, null, selectedId, paneHasFocus,
                         allFocusRequester, focusRestoreController,
                         allowInitialEntry = initialAllFocusPending,
+                        categoryBarHasFocusProvider = { paneHasFocus },
                     ),
                 )
             }
@@ -7435,6 +7830,7 @@ private fun V6CategoryPane(
                     modifier = Modifier.categoryChipFocus(
                         isTv, FAVORITES_CATEGORY_ID, selectedId, paneHasFocus,
                         favoritesFocusRequester, focusRestoreController,
+                        categoryBarHasFocusProvider = { paneHasFocus },
                     ),
                 )
             }
@@ -7451,6 +7847,7 @@ private fun V6CategoryPane(
                     modifier = Modifier.categoryChipFocus(
                         isTv, CONTINUE_CATEGORY_ID, selectedId, paneHasFocus,
                         recentFocusRequester, focusRestoreController,
+                        categoryBarHasFocusProvider = { paneHasFocus },
                     ),
                 )
             }
@@ -7473,6 +7870,7 @@ private fun V6CategoryPane(
                     modifier = Modifier.categoryChipFocus(
                         isTv, category.id, selectedId, paneHasFocus,
                         categoryFocusRequesters.getValue(category.id), focusRestoreController,
+                        categoryBarHasFocusProvider = { paneHasFocus },
                     ),
                 )
             }
@@ -10163,6 +10561,7 @@ private fun ContentGrid(
     preparedContentKeys: List<String>? = null,
     preparedContentKeyIndex: Map<String, Int>? = null,
     v6PaneConstrained: Boolean = false,
+    restoreSuppressed: Boolean = false,
 ) {
     val contentIdentity = preparedContentKeys ?: content
     val contentKeys = remember(contentIdentity) {
@@ -10188,16 +10587,31 @@ private fun ContentGrid(
         }
     }
     val targetRequester = remember { FocusRequester() }
-    LaunchedEffect(contentKeys, remembered.itemKey, destination, restoreFocusedCard) {
+    val suppressState = rememberUpdatedState(restoreSuppressed)
+    val restoreJobRef = remember { arrayOfNulls<Job>(1) }
+    DisposableEffect(Unit) {
+        onDispose { restoreJobRef[0]?.cancel() }
+    }
+    LaunchedEffect(restoreSuppressed) {
+        if (restoreSuppressed) {
+            restoreJobRef[0]?.cancel()
+            restoreJobRef[0] = null
+        }
+    }
+    LaunchedEffect(contentKeys, remembered.itemKey, destination) {
+        val job = coroutineContext[Job]
+        restoreJobRef[0] = job
         if (destination == MainDestination.SEARCH) {
             if (content.isNotEmpty()) gridState.scrollToItem(0)
             navigationMemory.save(destination, contentKeys.firstOrNull().orEmpty(), 0)
-        } else if (restoreFocusedCard && content.isNotEmpty()) {
+        } else if (restoreFocusedCard && !suppressState.value && content.isNotEmpty()) {
             if (destination == MainDestination.FAVORITES && targetKey.isNotBlank() && targetKey != remembered.itemKey) {
                 navigationMemory.save(destination, targetKey, targetIndex)
             }
             gridState.scrollToItem(targetIndex)
+            if (suppressState.value || restoreJobRef[0] !== job) return@LaunchedEffect
             delay(90)
+            if (suppressState.value || restoreJobRef[0] !== job) return@LaunchedEffect
             runCatching { targetRequester.requestFocus() }
         }
     }
@@ -10341,6 +10755,10 @@ private fun BoxedHistoryGrid(
     onMoveToCategories: (() -> Boolean)? = null,
     seriesCards: Boolean = false,
     v6PaneConstrained: Boolean = false,
+    searchEditing: Boolean = false,
+    searchDoneFocusRequestId: Long = 0L,
+    searchDoneFocusKey: String = "",
+    onSearchDoneFocusApplied: (Long) -> Unit = {},
 ) {
     val adaptiveUi = LocalAdaptiveUi.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
@@ -10371,6 +10789,18 @@ private fun BoxedHistoryGrid(
     var removalFocusRetry by remember(destination) { mutableStateOf(0) }
     var restoreFocusRetry by remember(destination) { mutableStateOf(0) }
     var lastExplicitFocusContentRequestId by remember(destination) { mutableLongStateOf(0L) }
+    var lastHandledSearchDoneRequestId by remember(destination) { mutableLongStateOf(0L) }
+    val editingState = rememberUpdatedState(searchEditing)
+    val restoreJobRef = remember { arrayOfNulls<Job>(1) }
+    DisposableEffect(Unit) {
+        onDispose { restoreJobRef[0]?.cancel() }
+    }
+    LaunchedEffect(searchEditing) {
+        if (searchEditing) {
+            restoreJobRef[0]?.cancel()
+            restoreJobRef[0] = null
+        }
+    }
     LaunchedEffect(gridState, entries) {
         snapshotFlow { gridState.firstVisibleItemIndex }.collect { index ->
             if (
@@ -10404,7 +10834,11 @@ private fun BoxedHistoryGrid(
         removalController.pendingKey,
         removalController.succeeded,
         restoreFocusRetry,
+        searchDoneFocusRequestId,
     ) {
+        val job = coroutineContext[Job]
+        restoreJobRef[0] = job
+        if (editingState.value || searchDoneFocusRequestId != 0L) return@LaunchedEffect
         // A new explicit entry request supersedes completed removal ownership, including a
         // same-category re-entry where focusFirstItemRequestId is zero.
         if (focusContentRequestId != 0L && focusContentRequestId != lastExplicitFocusContentRequestId) {
@@ -10427,19 +10861,25 @@ private fun BoxedHistoryGrid(
         }
         val shouldRestore = focusContentRequestId != 0L || remembered.itemKey.isNotBlank()
         val targetEntry = entries.getOrNull(targetIndex)
-        if (shouldRestore && targetEntry != null) {
+        if (shouldRestore && targetEntry != null && !editingState.value) {
             logRecentFocus(
                 "restore start first=$focusFirstItemRequestId content=$focusContentRequestId " +
                     "remembered=${remembered.itemKey} index=$targetIndex key=${targetEntry.key}",
             )
             gridState.scrollToItem(targetIndex)
-            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex } }
-                .first { it }
+            snapshotFlow {
+                !editingState.value &&
+                    gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
+            }.first { it }
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
             withFrameNanos { }
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
             var focused = focusedEntryKey == targetEntry.key
             if (!focused) {
                 for (attempt in 0 until 8) {
+                    if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
                     withFrameNanos { }
+                    if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
                     val requestResult = runCatching {
                         focusRequesters[targetEntry.key]?.requestFocus()
                     }.getOrDefault(false)
@@ -10454,6 +10894,7 @@ private fun BoxedHistoryGrid(
                     }
                 }
             }
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
             if (focused) {
                 logRecentFocus(
                     "restore focused key=${targetEntry.key} first=$focusFirstItemRequestId content=$focusContentRequestId",
@@ -10470,6 +10911,54 @@ private fun BoxedHistoryGrid(
                 if (restoreFocusRetry < 8) restoreFocusRetry += 1
             }
         }
+    }
+    LaunchedEffect(searchDoneFocusRequestId, searchDoneFocusKey, entries, searchEditing) {
+        val requestId = searchDoneFocusRequestId
+        if (requestId == 0L || requestId == lastHandledSearchDoneRequestId) {
+            return@LaunchedEffect
+        }
+        if (searchEditing) return@LaunchedEffect
+        val firstEntry = entries.firstOrNull()
+        val expectedKey = searchDoneFocusKey.ifBlank { firstEntry?.key.orEmpty() }
+        if (
+            firstEntry == null || expectedKey.isEmpty() || firstEntry.key != expectedKey ||
+            entries.none { it.key == expectedKey }
+        ) {
+            lastHandledSearchDoneRequestId = requestId
+            onSearchDoneFocusApplied(requestId)
+            return@LaunchedEffect
+        }
+        gridState.scrollToItem(0)
+        snapshotFlow {
+            !editingState.value && entries.firstOrNull()?.key == expectedKey &&
+                gridState.layoutInfo.visibleItemsInfo.any { it.index == 0 }
+        }.first { it }
+        if (editingState.value || entries.firstOrNull()?.key != expectedKey) return@LaunchedEffect
+        withFrameNanos { }
+        if (editingState.value || entries.firstOrNull()?.key != expectedKey) return@LaunchedEffect
+        var focused = focusedEntryKey == expectedKey
+        if (!focused) {
+            for (attempt in 0 until 8) {
+                if (editingState.value || entries.firstOrNull()?.key != expectedKey) {
+                    return@LaunchedEffect
+                }
+                withFrameNanos { }
+                if (editingState.value || entries.firstOrNull()?.key != expectedKey) {
+                    return@LaunchedEffect
+                }
+                runCatching { focusRequesters[expectedKey]?.requestFocus() }
+                withFrameNanos { }
+                if (focusedEntryKey == expectedKey) {
+                    focused = true
+                    break
+                }
+            }
+        }
+        lastHandledSearchDoneRequestId = requestId
+        if (focused && !editingState.value && entries.firstOrNull()?.key == expectedKey) {
+            navigationMemory.save(destination, expectedKey, 0)
+        }
+        onSearchDoneFocusApplied(requestId)
     }
     val focusRevealScope = rememberCoroutineScope()
     val focusRevealState = remember { MovieHistoryFocusRevealState() }
@@ -10526,20 +11015,24 @@ private fun BoxedHistoryGrid(
             removalController.pendingKey,
             removalController.succeeded,
             focusLock.ownedKey,
+            searchEditing,
         ) {
+            if (searchEditing) return@LaunchedEffect
             val index = latestFocusedEntryIndex
             if (
                 isTv && index >= 0 && focusLock.ownedKey == null &&
                 removalController.pendingKey == null && !removalController.succeeded
             ) {
                 withFrameNanos { }
-                revealFocusedGridItem(
-                    gridState = gridState,
-                    index = index,
-                    focusInsetPx = focusInsetPx,
-                    safeBottomInsetPx = safeBottomInsetPx,
-                    extraMarginPx = focusInsetPx,
-                )
+                if (!editingState.value) {
+                    revealFocusedGridItem(
+                        gridState = gridState,
+                        index = index,
+                        focusInsetPx = focusInsetPx,
+                        safeBottomInsetPx = safeBottomInsetPx,
+                        extraMarginPx = focusInsetPx,
+                    )
+                }
             }
         }
         LaunchedEffect(
@@ -10547,7 +11040,9 @@ private fun BoxedHistoryGrid(
             removalController.pendingKey,
             entries,
             removalFocusRetry,
+            searchEditing,
         ) {
+            if (searchEditing) return@LaunchedEffect
             if (!removalController.succeeded) return@LaunchedEffect
             val removedKey = removalController.pendingKey ?: return@LaunchedEffect
             // The old list remains presented until the owner-guarded model update lands.
@@ -10572,12 +11067,15 @@ private fun BoxedHistoryGrid(
                 logRecentFocus("removal target missing from presented list key=$targetKey")
                 return@LaunchedEffect
             }
+            if (editingState.value) return@LaunchedEffect
             if (gridState.layoutInfo.visibleItemsInfo.none { it.index == targetIndexAfterRemoval }) {
                 gridState.scrollToItem(targetIndexAfterRemoval)
             }
             snapshotFlow {
-                gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndexAfterRemoval }
+                !editingState.value &&
+                    gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndexAfterRemoval }
             }.first { it }
+            if (editingState.value) return@LaunchedEffect
             revealFocusedGridItem(
                 gridState = gridState,
                 index = targetIndexAfterRemoval,
@@ -10586,13 +11084,16 @@ private fun BoxedHistoryGrid(
                 extraMarginPx = focusInsetPx,
             )
             withFrameNanos { }
+            if (editingState.value) return@LaunchedEffect
             // Own the surviving key before requesting focus. The navigation observer and the
             // ordinary restore effect both yield until a real different card receives focus.
             focusLock.own(targetKey)
             var focused = focusedEntryKey == targetKey
             if (!focused) {
                 for (attempt in 0 until 8) {
+                    if (editingState.value) return@LaunchedEffect
                     withFrameNanos { }
+                    if (editingState.value) return@LaunchedEffect
                     val requestResult = runCatching {
                         focusRequesters[targetKey]?.requestFocus()
                     }.getOrDefault(false)
@@ -10672,18 +11173,22 @@ private fun BoxedHistoryGrid(
                                 ?: return@onPreviewKeyEvent false
                             val requester = focusRequesters[nextEntry.key]
                                 ?: return@onPreviewKeyEvent false
+                            if (searchEditing) return@onPreviewKeyEvent true
                             if (gridState.layoutInfo.visibleItemsInfo.any { it.index == nextIndex }) {
                                 runCatching { requester.requestFocus() }
                             } else {
                                 focusRevealScope.launch {
                                     gridState.scrollToItem(nextIndex)
                                     snapshotFlow {
-                                        gridState.layoutInfo.visibleItemsInfo.any {
-                                            it.index == nextIndex
-                                        }
+                                        !editingState.value &&
+                                            gridState.layoutInfo.visibleItemsInfo.any {
+                                                it.index == nextIndex
+                                            }
                                     }.first { it }
                                     withFrameNanos { }
-                                    runCatching { requester.requestFocus() }
+                                    if (!editingState.value) {
+                                        runCatching { requester.requestFocus() }
+                                    }
                                 }
                             }
                             true
@@ -10722,13 +11227,15 @@ private fun BoxedHistoryGrid(
                             focusRevealState.job?.cancel()
                             focusRevealState.job = focusRevealScope.launch {
                                 withFrameNanos { }
-                                revealFocusedGridItem(
-                                    gridState = gridState,
-                                    index = index,
-                                    focusInsetPx = focusInsetPx,
-                                    safeBottomInsetPx = safeBottomInsetPx,
-                                    extraMarginPx = focusInsetPx,
-                                )
+                                if (!editingState.value) {
+                                    revealFocusedGridItem(
+                                        gridState = gridState,
+                                        index = index,
+                                        focusInsetPx = focusInsetPx,
+                                        safeBottomInsetPx = safeBottomInsetPx,
+                                        extraMarginPx = focusInsetPx,
+                                    )
+                                }
                             }
                         }
                     },

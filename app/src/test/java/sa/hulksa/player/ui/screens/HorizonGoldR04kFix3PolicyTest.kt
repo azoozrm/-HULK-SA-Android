@@ -92,11 +92,13 @@ class HorizonGoldR04kFix3PolicyTest {
     }
 
     @Test
-    fun approvedChannelDesignAndNoBadgeNoCleaningPoliciesRemainIntact() {
+    fun approvedChannelDesignAndNoBadgePoliciesRemainIntactWithHomeQualityPresentation() {
         val components = source("app/src/main/java/sa/hulksa/player/ui/components/HulkComponents.kt")
         val live = section(components, "fun LiveChannelHomeCard(", "internal class RemoteSelectGestureLatch")
-        assertTrue(live.contains("val visibleName = if (channelRowPresentation) name else channelDisplay?.text.orEmpty()"))
+        assertTrue(live.contains("val homePresentation = remember(name, channelRowPresentation) {"))
+        assertTrue(live.contains("if (channelRowPresentation) v6HomeChannelCardPresentation(name) else null"))
         assertTrue(live.contains("if (channelRowPresentation) null else v6DisplayChannel(name)"))
+        assertTrue(live.contains("val homeQuality = if (channelRowPresentation) homePresentation?.quality else null"))
         assertFalse(live.contains("home-channel-source-badge"))
         assertFalse(live.contains("sourceTags.lastOrNull()"))
         assertFalse(live.contains("secondaryInfo"))
