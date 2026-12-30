@@ -1,5 +1,6 @@
 package sa.hulksa.player.ui.screens
 
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.layout.Box
@@ -101,7 +102,7 @@ internal fun playerProEpisodeNeighbors(
 }
 
 internal fun playerProEpisodeLabel(episode: Episode): String =
-    "الموسم ${episode.season} • الحلقة ${episode.episodeNumber} • ${episode.title}"
+    "الموسم ${episode.season} • الحلقة ${episode.episodeNumber} • ${v6DisplayTitle(episode.title)}"
 
 /**
  * Series parent MEDIA_PREVIOUS/MEDIA_NEXT episode shortcuts are eligible only while no foreground

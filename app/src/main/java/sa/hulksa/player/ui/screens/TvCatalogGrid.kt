@@ -2,7 +2,6 @@ package sa.hulksa.player.ui.screens
 
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +20,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,8 +38,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -47,6 +50,12 @@ import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
 import sa.hulksa.player.ui.adaptive.HulkWindowWidthClass
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import sa.hulksa.player.ui.adaptive.v6CatalogGridColumnCount
+import sa.hulksa.player.ui.adaptive.v6ContentGridColumns
+import sa.hulksa.player.ui.adaptive.astraFamily
+import sa.hulksa.player.ui.adaptive.AstraDeviceFamily
+import sa.hulksa.player.ui.adaptive.astraContentPaddingU
 import sa.hulksa.player.ui.adaptive.tvPremiumWindowPolicy
 import sa.hulksa.player.ui.components.LiveChannelHomeCard
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
@@ -292,7 +301,84 @@ internal class TvCatalogFocusMoveState {
         if (pendingTargetIndex == targetIndex) pendingTargetIndex = null
     }
 
+    /** Clears a queued target after a focus request proved unable to land; never reports success. */
+    fun abandon(targetIndex: Int) {
+        if (pendingTargetIndex == targetIndex) pendingTargetIndex = null
+    }
+
     fun pendingTargetIndex(): Int? = pendingTargetIndex
+
+    fun cancelPending() {
+        pendingTargetIndex = null
+    }
+}
+
+/**
+ * Bounded focus-requester ownership for the TV catalog grid: requesters exist only for currently
+ * composed cards (registration/release tied to item composition), never one per catalog key.
+ */
+internal class TvCatalogFocusRequesters {
+    // Snapshot-observable so requestAttachedFocus's snapshotFlow re-evaluates when an item's
+    // DisposableEffect registers/releases its requester; a plain HashMap could miss the first
+    // layout emission and leave a focus request waiting forever.
+    private val active = mutableStateMapOf<String, FocusRequester>()
+
+    fun active(key: String): FocusRequester? = active[key]
+
+    fun register(key: String, requester: FocusRequester) {
+        active[key] = requester
+    }
+
+    fun release(key: String, requester: FocusRequester) {
+        if (active[key] === requester) active.remove(key)
+    }
+}
+
+/** Shared V6 catalog grid spacing roles used by Movies/Series and Continue Watching. */
+internal fun v6CatalogGridHorizontalSpacingDp(family: AstraDeviceFamily, unitDp: Float): Float =
+    when (family) {
+        AstraDeviceFamily.PHONE, AstraDeviceFamily.PHONE_FLAT -> unitDp * 0.85f
+        AstraDeviceFamily.FOLD -> unitDp * 1.0f
+        AstraDeviceFamily.TABLET -> unitDp * 1.3f
+        AstraDeviceFamily.TV -> unitDp * 1.1f
+    }
+
+internal fun v6CatalogGridVerticalSpacingDp(unitDp: Float): Float = unitDp * 1.5f
+
+/** One authoritative V6 catalog column calculation shared by the regular and history grids. */
+internal fun v6CatalogGridColumns(
+    viewportWidthDp: Float,
+    viewportHeightDp: Float,
+    gridWidthDp: Float,
+    gridHeightDp: Float,
+    fontScale: Float,
+    isTelevision: Boolean,
+    paneConstrained: Boolean,
+    horizontalSpacingDp: Float,
+    homePreferredCardWidthDp: Float?,
+): Int {
+    if (paneConstrained) {
+        return v6CatalogGridColumnCount(
+            paneWidthDp = gridWidthDp,
+            paneHeightDp = gridHeightDp,
+            fontScale = fontScale,
+            isTelevision = isTelevision,
+            bookOrUnusualPane = true,
+        )
+    }
+    return v6ContentGridColumns(
+        viewportWidthDp = viewportWidthDp,
+        viewportHeightDp = viewportHeightDp,
+        gridWidthDp = gridWidthDp,
+        gridHeightDp = gridHeightDp,
+        fontScale = fontScale,
+        isTelevision = isTelevision,
+        paneConstrained = false,
+        horizontalPaddingDp = 0f,
+        horizontalSpacingDp = horizontalSpacingDp,
+        minCellWidthDp = 100f,
+        preferredCardWidthDp = if (isTelevision) homePreferredCardWidthDp else null,
+    )
 }
 
 @Composable
@@ -306,9 +392,16 @@ internal fun TvCatalogGrid(
     onOpen: (ContentItem) -> Unit,
     onToggleFavorite: (ContentItem) -> Unit,
     restoreFocusedCard: Boolean,
+    restoreFocusedCardRequestId: Long = 0L,
+    onRestoreFocusApplied: (Long) -> Unit = {},
+    searchEditing: Boolean = false,
+    searchDoneFocusRequestId: Long = 0L,
+    searchDoneFocusKey: String = "",
+    onSearchDoneFocusApplied: (Long) -> Unit = {},
     onMoveToCategories: (() -> Boolean)? = null,
     memoryRowKey: String = "",
     onFavoritesRemovalStarted: () -> Unit = {},
+    v6PaneConstrained: Boolean = false,
 ) {
     require(
         destination == MainDestination.MOVIES ||
@@ -337,6 +430,20 @@ internal fun TvCatalogGrid(
     val bottomContentPadding = metrics.bottomContentPaddingDp.dp
     val focusViewportInset = metrics.focusViewportInsetDp.dp
     val focusSafeBottomInset = metrics.focusSafeBottomInsetDp.dp
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val v6Catalog = destination == MainDestination.MOVIES || destination == MainDestination.SERIES
+    val v6Family = astraFamily(
+        v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, isTelevision, v6Metrics.hasFeatureData,
+    )
+    val v6VerticalSpacing = v6CatalogGridVerticalSpacingDp(v6Metrics.unitDp).dp
+    val v6HorizontalSpacing = v6CatalogGridHorizontalSpacingDp(v6Family, v6Metrics.unitDp).dp
+    val gridHorizontalSpacing = if (v6Catalog) v6HorizontalSpacing else horizontalSpacing
+    val gridVerticalSpacing = if (v6Catalog) v6VerticalSpacing else verticalSpacing
+    val gridStartPadding = if (v6Catalog) 0.dp else horizontalContentPadding
+    val gridEndPadding = if (v6Catalog) 0.dp else focusSafeEndPadding
+    val gridBottomPadding = if (v6Catalog) {
+        (v6Metrics.unitDp * 1.65f).dp
+    } else bottomContentPadding
 
     val remembered = navigationMemory.position(destination)
     val rememberedKeyIndex = contentKeyIndex[remembered.itemKey] ?: -1
@@ -345,26 +452,47 @@ internal fun TvCatalogGrid(
     val targetKey = contentKeys.getOrNull(targetIndex)
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = targetIndex)
     val gridSaveFocusRequester = remember { FocusRequester() }
-    val focusRequesters = remember(contentKeys) { List(contentKeys.size) { FocusRequester() } }
+    val focusRequesters = remember(destination) { TvCatalogFocusRequesters() }
     val focusScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val focusViewportInsetPx = with(density) { focusViewportInset.roundToPx() }
     val focusSafeBottomInsetPx = with(density) { focusSafeBottomInset.roundToPx() }
+    val gridFocusInsetPx = if (v6Catalog) 0 else focusViewportInsetPx
+    val gridFocusSafeBottomPx = if (v6Catalog) 0 else focusSafeBottomInsetPx
     val focusMoveState = remember(contentKeys, destination) { TvCatalogFocusMoveState() }
     // The Movies TV D-pad transaction is the sole vertical scroll owner: framework BringIntoView
     // relocation must not move the viewport after focus (Downloads uses the same pattern).
     val inheritedBringIntoViewSpec = LocalBringIntoViewSpec.current
     val moviesBringIntoViewSpec = remember { moviesNoBringIntoViewSpec() }
     val gridBringIntoViewSpec = if (boxedCards) moviesBringIntoViewSpec else inheritedBringIntoViewSpec
-    var focusedIndex by remember(contentKeys) { mutableIntStateOf(-1) }
+    // Plain ownership refs: focus changes must not recompose the grid (or any per-key list).
+    // focusedIndex resets with each key set; focusedKey survives list updates for removal handoff.
+    val focusedIndexRef = remember(contentKeys) { intArrayOf(-1) }
+    val focusedKeyRef = remember(destination) { arrayOfNulls<String>(1) }
+    val editingState = rememberUpdatedState(searchEditing)
+    val restoreJobRef = remember { arrayOfNulls<Job>(1) }
+    var lastHandledSearchDoneRequestId by remember(destination) { mutableLongStateOf(0L) }
     // Favorites removal focus ownership: the last focused card key and the previous key/row
     // state identify the removal. The shell owns the physical select gesture, so this grid can
     // be disposed and replaced without losing the hold. Other destinations keep their behavior.
-    var focusedKey by remember(destination) { mutableStateOf<String?>(null) }
     val previousContentKeys = remember(destination) { mutableStateOf(contentKeys) }
     val previousContentRowKey = remember(destination) { mutableStateOf(memoryRowKey) }
     DisposableEffect(focusMoveState) {
         onDispose { focusMoveState.job?.cancel() }
+    }
+    DisposableEffect(Unit) {
+        onDispose { restoreJobRef[0]?.cancel() }
+    }
+    // Entering TV search editing cancels every queued/restoration focus owner; result updates are
+    // then pure query input until the explicit Search/Done action requests a fresh handoff.
+    LaunchedEffect(searchEditing) {
+        if (searchEditing) {
+            restoreJobRef[0]?.cancel()
+            restoreJobRef[0] = null
+            focusMoveState.job?.cancel()
+            focusMoveState.job = null
+            focusMoveState.cancelPending()
+        }
     }
 
     /** Null when the item is not attached; otherwise the unified-usable-bounds correction. */
@@ -374,9 +502,9 @@ internal fun TvCatalogGrid(
         return focusedCardScrollCorrection(
             itemTop = targetInfo.offset.y,
             itemBottom = targetInfo.offset.y + targetInfo.size.height,
-            usableStart = layoutInfo.viewportStartOffset + focusViewportInsetPx,
-            usableEnd = layoutInfo.viewportEndOffset - focusSafeBottomInsetPx - focusViewportInsetPx,
-            marginPx = if (boxedCards) focusViewportInsetPx else 0,
+            usableStart = layoutInfo.viewportStartOffset + gridFocusInsetPx,
+            usableEnd = layoutInfo.viewportEndOffset - gridFocusSafeBottomPx - gridFocusInsetPx,
+            marginPx = if (boxedCards) gridFocusInsetPx else 0,
         )
     }
 
@@ -384,34 +512,67 @@ internal fun TvCatalogGrid(
         revealFocusedGridItem(
             gridState = gridState,
             index = index,
-            focusInsetPx = focusViewportInsetPx,
-            safeBottomInsetPx = focusSafeBottomInsetPx,
+            focusInsetPx = gridFocusInsetPx,
+            safeBottomInsetPx = gridFocusSafeBottomPx,
             // Movies add the extra focus margin; Series keeps its historical single-inset bound.
-            extraMarginPx = if (boxedCards) focusViewportInsetPx else 0,
+            extraMarginPx = if (boxedCards) gridFocusInsetPx else 0,
         )
+    }
+
+    suspend fun requestAttachedFocus(
+        targetKey: String,
+        canProceed: () -> Boolean = { true },
+    ): Boolean {
+        repeat(3) {
+            if (!canProceed()) return false
+            val requester = focusRequesters.active(targetKey) ?: run {
+                // Real layout/attachment signal only: wait until the target card is composed and
+                // visible in the grid before requesting focus (never a timer or pre-attached request).
+                snapshotFlow {
+                    canProceed() &&
+                        gridState.layoutInfo.visibleItemsInfo.any { it.key == targetKey } &&
+                        focusRequesters.active(targetKey) != null
+                }.first { it }
+                focusRequesters.active(targetKey)
+            } ?: return@repeat
+            if (!canProceed()) return false
+            val focused = runCatching { requester.requestFocus() }.getOrDefault(false)
+            if (focused) return true
+            // A request against a just-composed/off-frame item can fail before placement settles;
+            // retry on the next real frame a bounded number of times and report real failure.
+            withFrameNanos { }
+        }
+        return false
     }
 
     suspend fun focusIndex(
         index: Int,
         columnCount: Int,
         ensureFullyVisible: Boolean,
-    ) {
-        val requester = focusRequesters.getOrNull(index) ?: return
+    ): Boolean {
+        if (editingState.value) return false
+        val targetKey = contentKeys.getOrNull(index) ?: return false
         // Offscreen targets first get a bounded one-row reveal (nothing can be focused yet); the
         // attachment below comes from real layout, never from a timer. Once attached, apply the
         // one measured correction and grant focus immediately without waiting for an animation.
         if (currentIndexCorrection(index) == null) {
-            repeat(2) {
-                val visible = gridState.layoutInfo.visibleItemsInfo
-                if (visible.any { it.index == index }) return@repeat
-                val rowHeight = visible.firstOrNull()?.size?.height ?: return@repeat
+            val visible = gridState.layoutInfo.visibleItemsInfo
+            if (visible.isNotEmpty()) {
+                val rowHeight = visible.first().size.height
                 val step = rowHeight + with(density) { verticalSpacing.roundToPx() }
-                val firstVisible = visible.minOfOrNull { it.index } ?: return@repeat
-                val lastVisible = visible.maxOfOrNull { it.index } ?: return@repeat
-                when {
-                    index > lastVisible -> gridState.animateScrollBy(step.toFloat())
-                    index < firstVisible -> gridState.animateScrollBy(-step.toFloat())
-                    else -> return@repeat
+                val firstRow = visible.minOf { it.index } / columnCount
+                val lastRow = visible.maxOf { it.index } / columnCount
+                val targetRow = index / columnCount
+                val rowDelta = when {
+                    targetRow > lastRow -> targetRow - lastRow
+                    targetRow < firstRow -> -(firstRow - targetRow)
+                    else -> 0
+                }
+                if (rowDelta != 0) {
+                    // Synchronous bounded reveal for queued/held targets (not a timer/animation):
+                    // moves directly to the needed row band so requestAttachedFocus cannot wait
+                    // forever on a target that the old two-row animation cap never reached.
+                    gridState.scrollBy((rowDelta * step).toFloat())
                 }
             }
         }
@@ -420,10 +581,21 @@ internal fun TvCatalogGrid(
                 if (correction != 0) gridState.scrollBy(correction.toFloat())
             }
         }
-        runCatching { requester.requestFocus() }
+        return requestAttachedFocus(targetKey) { !editingState.value }
     }
 
-    LaunchedEffect(contentKeys, remembered.itemKey, destination, restoreFocusedCard, memoryRowKey) {
+    LaunchedEffect(
+        contentKeys,
+        remembered.itemKey,
+        destination,
+        restoreFocusedCard,
+        memoryRowKey,
+        restoreFocusedCardRequestId,
+        searchDoneFocusRequestId,
+    ) {
+        val job = coroutineContext[Job]
+        restoreJobRef[0] = job
+        if (editingState.value || searchDoneFocusRequestId != 0L) return@LaunchedEffect
         val previousKeys = previousContentKeys.value
         previousContentKeys.value = contentKeys
         val previousRowKey = previousContentRowKey.value
@@ -434,49 +606,130 @@ internal fun TvCatalogGrid(
             currentKeys = contentKeys,
             previousRowKey = previousRowKey,
             currentRowKey = memoryRowKey,
-            focusedKey = focusedKey,
+            focusedKey = focusedKeyRef[0],
         )
         if (transition == FavoritesGridFocusTransition.REMOVAL) {
             // Single Favorites removal owner: the release guard was armed by the card long-press
             // before the toggle, so this path only moves focus/scroll. The next surviving stable
             // key wins, then the previous item; an emptied projection stays with the page-level
             // fallback that returns focus to the reachable type filter.
-            val removedKey = focusedKey ?: return@LaunchedEffect
+            val removedKey = focusedKeyRef[0] ?: return@LaunchedEffect
             val removedIndex = previousKeys.indexOf(removedKey)
             val nextIndex = favoritesRemovalFocusIndex(removedIndex, contentKeys.size)
                 ?: return@LaunchedEffect
             val nextKey = contentKeys[nextIndex]
             // Real attachment from layout, not a frame: focus is granted only once the replacement
             // card is actually composed.
-            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.key == nextKey } }
-                .first { it }
+            snapshotFlow {
+                !editingState.value &&
+                    gridState.layoutInfo.visibleItemsInfo.any { it.key == nextKey }
+            }.first { it }
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
             // The viewport is preserved when the replacement already sits inside the usable bounds.
             currentIndexCorrection(nextIndex)?.let { correction ->
-                if (correction != 0) gridState.scrollBy(correction.toFloat())
+                if (correction != 0 && !editingState.value) {
+                    gridState.scrollBy(correction.toFloat())
+                }
             }
-            runCatching { focusRequesters[nextIndex].requestFocus() }
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
+            requestAttachedFocus(nextKey) { !editingState.value && restoreJobRef[0] === job }
             return@LaunchedEffect
         }
-        if (restoreFocusedCard && content.isNotEmpty() && targetKey != null) {
+        if (
+            restoreFocusedCard && !editingState.value && content.isNotEmpty() && targetKey != null
+        ) {
             // Accepted entry/return restoration only. After an ordinary focus change the saved
             // memory updates and restarts this effect; the grid already owns that transaction, so
             // restoring the same item again would scroll it a second time (the reported shake).
-            if (focusedIndex == targetIndex) {
+            if (focusedIndexRef[0] == targetIndex) {
+                if (restoreFocusedCardRequestId != 0L) {
+                    onRestoreFocusApplied(restoreFocusedCardRequestId)
+                }
                 return@LaunchedEffect
             }
             gridState.scrollToItem(targetIndex)
-            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex } }
-                .first { it }
+            snapshotFlow {
+                !editingState.value &&
+                    gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
+            }.first { it }
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
             ensureIndexFullyVisible(targetIndex)
-            runCatching { focusRequesters[targetIndex].requestFocus() }
+            if (editingState.value || restoreJobRef[0] !== job) return@LaunchedEffect
+            val focused = requestAttachedFocus(targetKey) {
+                !editingState.value && restoreJobRef[0] === job
+            }
+            if (focused) {
+                focusedIndexRef[0] = targetIndex
+                focusedKeyRef[0] = targetKey
+                navigationMemory.save(destination, targetKey, targetIndex, rowKey = memoryRowKey)
+                if (restoreFocusedCardRequestId != 0L) {
+                    onRestoreFocusApplied(restoreFocusedCardRequestId)
+                }
+            }
         }
+    }
+
+    LaunchedEffect(searchDoneFocusRequestId, searchDoneFocusKey, contentKeys, searchEditing) {
+        val requestId = searchDoneFocusRequestId
+        if (requestId == 0L || requestId == lastHandledSearchDoneRequestId) {
+            return@LaunchedEffect
+        }
+        if (searchEditing) return@LaunchedEffect
+        val firstKey = contentKeys.firstOrNull()
+        val expectedKey = searchDoneFocusKey.ifBlank { firstKey.orEmpty() }
+        if (firstKey == null || expectedKey.isEmpty() || firstKey != expectedKey || expectedKey !in contentKeyIndex) {
+            lastHandledSearchDoneRequestId = requestId
+            onSearchDoneFocusApplied(requestId)
+            return@LaunchedEffect
+        }
+        gridState.scrollToItem(0)
+        snapshotFlow {
+            !editingState.value && contentKeys.firstOrNull() == expectedKey &&
+                gridState.layoutInfo.visibleItemsInfo.any { it.index == 0 }
+        }.first { it }
+        if (editingState.value || contentKeys.firstOrNull() != expectedKey) return@LaunchedEffect
+        withFrameNanos { }
+        if (editingState.value || contentKeys.firstOrNull() != expectedKey) return@LaunchedEffect
+        val focused = requestAttachedFocus(expectedKey) {
+            !editingState.value && contentKeys.firstOrNull() == expectedKey
+        }
+        lastHandledSearchDoneRequestId = requestId
+        if (focused && !editingState.value && contentKeys.firstOrNull() == expectedKey) {
+            focusedIndexRef[0] = 0
+            focusedKeyRef[0] = expectedKey
+            navigationMemory.save(destination, expectedKey, 0, rowKey = memoryRowKey)
+        }
+        onSearchDoneFocusApplied(requestId)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val availableGridWidth = (
-            maxWidth - horizontalContentPadding - focusSafeEndPadding
+            maxWidth - gridStartPadding - gridEndPadding
         ).coerceAtLeast(minCellWidth)
+        val v6ColumnCount = if (!v6Catalog) 0 else {
+            val homeCardWidthDp = if (isTelevision) {
+                homeBoxedCardWidth(
+                    isTv = true,
+                    screenWidthDp = adaptiveUi.screenWidthDp,
+                    screenHeightDp = adaptiveUi.screenHeightDp,
+                ).value
+            } else {
+                null
+            }
+            v6CatalogGridColumns(
+                viewportWidthDp = v6Metrics.usableWidthDp,
+                viewportHeightDp = v6Metrics.usableHeightDp,
+                gridWidthDp = maxWidth.value,
+                gridHeightDp = maxHeight.value,
+                fontScale = v6Metrics.fontScale,
+                isTelevision = isTelevision,
+                paneConstrained = v6PaneConstrained,
+                horizontalSpacingDp = v6HorizontalSpacing.value,
+                homePreferredCardWidthDp = homeCardWidthDp,
+            )
+        }
         val columnCount = when {
+            v6Catalog -> v6ColumnCount
             !isTelevision -> {
                 // Compact phone Favorites: two accepted card columns when both fit, otherwise
                 // one. Tablets/foldables and landscape windows use the accepted catalog sizing.
@@ -508,10 +761,11 @@ internal fun TvCatalogGrid(
         }
         // Movie-only compact fallback: measure the real footer, then cap only when the accepted
         // square card cannot fit the usable grid window. Normal TVs keep the accepted geometry.
-        val cellWidth = ((availableGridWidth - horizontalSpacing * (columnCount - 1)) / columnCount)
+        val cellWidth = ((availableGridWidth - gridHorizontalSpacing * (columnCount - 1)) / columnCount)
             .coerceAtLeast(1.dp)
         val usableGridHeightPx = with(density) {
-            (maxHeight - horizontalContentPadding - focusSafeBottomInset).coerceAtLeast(1.dp).roundToPx()
+            (maxHeight - gridBottomPadding - (if (v6Catalog) 0.dp else horizontalContentPadding + focusSafeBottomInset))
+                .coerceAtLeast(1.dp).roundToPx()
         }
         var boxedFooterHeightPx by remember(contentKeys) { mutableIntStateOf(0) }
         val compactArtworkHeightPx = if (isTelevision && boxedCards && boxedFooterHeightPx > 0) {
@@ -527,12 +781,12 @@ internal fun TvCatalogGrid(
         // Header growth/shrink changes the real viewport; re-evaluate the focused card's bounds
         // from actual layout without resetting identity or jumping to the first item. This is the
         // only viewport-change movement owner; ordinary focus changes never run it.
-        val latestFocusedIndex by rememberUpdatedState(focusedIndex)
         LaunchedEffect(usableGridHeightPx) {
-            val index = latestFocusedIndex
+            if (editingState.value) return@LaunchedEffect
+            val index = focusedIndexRef[0]
             if (index >= 0) {
                 withFrameNanos { }
-                ensureIndexFullyVisible(index)
+                if (!editingState.value) ensureIndexFullyVisible(index)
             }
         }
 
@@ -545,17 +799,17 @@ internal fun TvCatalogGrid(
                 GridCells.Fixed(columnCount)
             },
             horizontalArrangement = Arrangement.spacedBy(
-                if (isTelevision) horizontalSpacing else FAVORITES_MOBILE_HORIZONTAL_SPACING,
+                if (isTelevision) gridHorizontalSpacing else FAVORITES_MOBILE_HORIZONTAL_SPACING,
             ),
             verticalArrangement = Arrangement.spacedBy(
-                if (isTelevision) verticalSpacing else FAVORITES_MOBILE_VERTICAL_SPACING,
+                if (isTelevision) gridVerticalSpacing else FAVORITES_MOBILE_VERTICAL_SPACING,
             ),
             contentPadding = if (isTelevision) {
                 PaddingValues(
-                    start = horizontalContentPadding,
-                    top = horizontalContentPadding,
-                    end = focusSafeEndPadding,
-                    bottom = bottomContentPadding,
+                    start = gridStartPadding,
+                    top = if (v6Catalog) 0.dp else gridStartPadding,
+                    end = gridEndPadding,
+                    bottom = gridBottomPadding,
                 )
             } else {
                 PaddingValues(
@@ -569,9 +823,15 @@ internal fun TvCatalogGrid(
         ) {
             itemsIndexed(content, key = { index, _ -> contentKeys[index] }) { index, item ->
                 val key = contentKeys[index]
+                val itemRequester = remember(key) { FocusRequester() }
+                DisposableEffect(key) {
+                    focusRequesters.register(key, itemRequester)
+                    onDispose { focusRequesters.release(key, itemRequester) }
+                }
                 val cardModifier = Modifier
                     .fillMaxWidth()
-                    .focusRequester(focusRequesters[index])
+                    .then(if (v6Catalog) Modifier.testTag("v6-catalog-card") else Modifier)
+                    .focusRequester(itemRequester)
                     .onPreviewKeyEvent { event ->
                         val move = when (event.key) {
                             Key.DirectionLeft -> TvGridFocusMove.LEFT
@@ -608,8 +868,9 @@ internal fun TvCatalogGrid(
                             return@onPreviewKeyEvent move == TvGridFocusMove.LEFT
                         }
 
-                        val requester = focusRequesters.getOrNull(nextIndex)
+                        val nextKey = contentKeys.getOrNull(nextIndex)
                             ?: return@onPreviewKeyEvent false
+                        val requester = focusRequesters.active(nextKey)
                         val layoutInfo = gridState.layoutInfo
                         val targetInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == nextIndex }
                         val focusPath = tvCatalogFocusPath(
@@ -617,10 +878,10 @@ internal fun TvCatalogGrid(
                             itemCount = content.size,
                             itemTop = targetInfo?.offset?.y,
                             itemBottom = targetInfo?.let { it.offset.y + it.size.height },
-                            viewportStart = layoutInfo.viewportStartOffset + focusViewportInsetPx,
+                            viewportStart = layoutInfo.viewportStartOffset + gridFocusInsetPx,
                             viewportEnd = layoutInfo.viewportEndOffset -
-                                focusSafeBottomInsetPx - focusViewportInsetPx,
-                            extraMargin = if (boxedCards) focusViewportInsetPx else 0,
+                                gridFocusSafeBottomPx - gridFocusInsetPx,
+                            extraMargin = if (boxedCards) gridFocusInsetPx else 0,
                         )
                         if (focusPath == TvCatalogFocusPath.INVALID) {
                             return@onPreviewKeyEvent false
@@ -636,7 +897,7 @@ internal fun TvCatalogGrid(
 
                         focusMoveState.job?.cancel()
                         focusMoveState.job = null
-                        val focusedDirectly = if (focusPath == TvCatalogFocusPath.DIRECT) {
+                        val focusedDirectly = if (focusPath == TvCatalogFocusPath.DIRECT && requester != null) {
                             runCatching { requester.requestFocus() }.getOrDefault(false)
                         } else {
                             false
@@ -645,20 +906,26 @@ internal fun TvCatalogGrid(
                             focusMoveState.complete(nextIndex)
                         } else {
                             focusMoveState.job = focusScope.launch {
-                                focusIndex(
+                                val landed = focusIndex(
                                     index = nextIndex,
                                     columnCount = columnCount,
                                     ensureFullyVisible = true,
                                 )
-                                focusMoveState.complete(nextIndex)
+                                if (landed) {
+                                    focusMoveState.complete(nextIndex)
+                                } else {
+                                    // Never silently report a failed request as completion; clear
+                                    // only the queued target so the next key uses the actual focus.
+                                    focusMoveState.abandon(nextIndex)
+                                }
                             }
                         }
                         true
                     }
                 val onFocusedCard = {
                     focusMoveState.complete(index)
-                    focusedIndex = index
-                    focusedKey = key
+                    focusedIndexRef[0] = index
+                    focusedKeyRef[0] = key
                     navigationMemory.save(destination, key, index, rowKey = memoryRowKey)
                 }
                 val onCardLongClick = {
@@ -704,6 +971,7 @@ internal fun TvCatalogGrid(
                             with(density) { heightPx.toDp() }
                         },
                         onFooterHeightMeasured = { boxedFooterHeightPx = it },
+                        catalogPresentation = v6Catalog,
                     )
                 } else {
                     MoviesCatalogBoxedCard(
@@ -717,6 +985,7 @@ internal fun TvCatalogGrid(
                             with(density) { heightPx.toDp() }
                         },
                         onFooterHeightMeasured = { boxedFooterHeightPx = it },
+                        catalogPresentation = v6Catalog,
                     )
                 }
             }

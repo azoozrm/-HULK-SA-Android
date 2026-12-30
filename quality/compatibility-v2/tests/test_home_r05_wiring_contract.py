@@ -47,7 +47,8 @@ class HomeR05WiringContractTest(unittest.TestCase):
         self.assertIn("val homeNotificationBellModifier = Modifier", shell)
         self.assertIn(".focusRequester(homeNotificationBellRequester)", shell)
         self.assertIn(".onPlaced { homeNotificationBellPlacementRevision += 1 }", shell)
-        self.assertEqual(3, shell.count("notificationBellModifier = homeNotificationBellModifier"))
+        # Astra V6 keeps one persistent header host plus the shared mobile/compact host.
+        self.assertEqual(2, shell.count("notificationBellModifier = homeNotificationBellModifier"))
         self.assertIn("notificationBellModifier: Modifier = Modifier", MOBILE_ACTIONS.read_text(encoding="utf-8"))
         self.assertIn("modifier = notificationBellModifier", MOBILE_ACTIONS.read_text(encoding="utf-8"))
 
@@ -58,11 +59,10 @@ class HomeR05WiringContractTest(unittest.TestCase):
             "modifier = modifier.absolutePadding(right = homeSectionHeadingRightInsetDp(isTv))",
             shell,
         )
-        for heading in (
-            'HomeSectionHeadingText("التنزيلات الجارية", isTv)',
-            "HomeSectionHeadingText(title, isTv)",
-        ):
-            self.assertIn(heading, shell)
+        self.assertIn('HomeSectionHeadingText("التنزيلات الجارية", isTv)', shell)
+        # Astra V6 Home rows use the shared V6 rail heading while Downloads keeps its heading.
+        self.assertIn("private fun HomeRailHeader(", shell)
+        self.assertIn("HomeRailHeader(", shell)
         # The single last-channel card is replaced by the customer's Live favorites row, now
         # rendered through the one effective ordered/visible Home section model.
         self.assertNotIn('HomeSectionHeadingText("اخر قناة شاهدتها", isTv)', shell)
@@ -72,12 +72,13 @@ class HomeR05WiringContractTest(unittest.TestCase):
         )
         self.assertIn("visibleHomeSectionRows.forEach { row ->", shell)
         self.assertIn('"favorite-live" -> HomeBoxedSection(', shell)
-        self.assertIn("Box(Modifier.fillMaxWidth().padding(horizontal = if (isTv) TV_PAGE_GUTTER else 0.dp))", shell)
+        self.assertIn("internal fun HomeSectionPadding(isTv: Boolean, content: @Composable () -> Unit)", shell)
+        self.assertIn("HomeSectionPadding(isTv)", shell)
 
     def test_title_style_preserves_font_and_exact_two_line_slot(self) -> None:
         shell = MAIN_SHELL.read_text(encoding="utf-8")
         policy = (REPO_ROOT / "app/src/main/java/sa/hulksa/player/ui/screens/HomeHeroCopyPolicy.kt").read_text(encoding="utf-8")
-        self.assertIn("homeHeroTitleTextStyle(LocalTextStyle.current, metrics, title)", shell)
+        self.assertIn("homeHeroTitleTextStyle(LocalTextStyle.current, metrics, displayTitle)", shell)
         self.assertIn("internal fun homeHeroTitleTextStyle(", policy)
         self.assertIn("title: String,", policy)
         self.assertIn("homeHeroTitleDirection(title, base.textDirection)", policy)

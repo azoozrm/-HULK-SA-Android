@@ -75,7 +75,7 @@ class HomeR04NewRowsContractTest(unittest.TestCase):
         start = components.index("artworkBadge?.let { badge ->")
         block = components[start : components.index("Column(", start)]
 
-        # R12: accepted notification-counter paint, still inside the 24dp/7dp badge geometry.
+        # Owner r04f amendment: original pre-V6 card badge geometry and notification-counter paint.
         self.assertIn(".size(24.dp)", block)
         self.assertIn(".padding(7.dp)", block)
         self.assertIn(".background(colors.goldBright)", block)

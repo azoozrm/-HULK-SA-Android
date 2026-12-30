@@ -26,6 +26,9 @@ internal data class HomeHeroCopyMetrics(
     val isTv: Boolean,
     val titleFontSize: TextUnit,
     val titleLineHeight: TextUnit,
+    val titleMaxLines: Int = HOME_HERO_TITLE_MAX_LINES,
+    val titleDisplayFace: Boolean = false,
+    val titleCenter: Boolean = false,
     val titleSlotDp: Dp,
     val genreFontSize: TextUnit,
     val genreLineHeight: TextUnit,
@@ -50,8 +53,21 @@ internal data class HomeHeroCopyMetrics(
     val genreSeparatorHorizontalPaddingDp: Dp,
 )
 
-internal fun homeHeroCopyMetrics(isTv: Boolean, fontScale: Float = 1f): HomeHeroCopyMetrics {    val scale = fontScale.takeIf { it.isFinite() && it > 0f } ?: 1f
-    val titleLineHeightSp = 34
+internal fun homeHeroCopyMetrics(
+    isTv: Boolean,
+    fontScale: Float = 1f,
+    titleFontSizeSp: Float = 28f,
+    titleLineHeightSp: Float = 34f,
+    titleMaxLines: Int = HOME_HERO_TITLE_MAX_LINES,
+    titleDisplayFace: Boolean = false,
+    titleCenter: Boolean = false,
+    genreSlotLines: Int = 1,
+): HomeHeroCopyMetrics {
+    val scale = fontScale.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val safeTitleMaxLines = titleMaxLines.coerceAtLeast(1)
+    val safeTitleFontSizeSp = titleFontSizeSp.takeIf { it.isFinite() && it > 0f } ?: 28f
+    val safeTitleLineHeightSp = titleLineHeightSp.takeIf { it.isFinite() && it > 0f } ?: 34f
+    val safeGenreSlotLines = genreSlotLines.coerceAtLeast(1)
     val genreLineHeightSp = 18
     val factsFontSizeSp = if (isTv) 13 else 12
     val factsLineHeightSp = if (isTv) 20 else 18
@@ -64,12 +80,15 @@ internal fun homeHeroCopyMetrics(isTv: Boolean, fontScale: Float = 1f): HomeHero
         factsRowGapDp * (HOME_HERO_FACT_MAX_ROWS - 1)
     return HomeHeroCopyMetrics(
         isTv = isTv,
-        titleFontSize = 28.sp,
-        titleLineHeight = titleLineHeightSp.sp,
-        titleSlotDp = (titleLineHeightSp * scale * HOME_HERO_TITLE_MAX_LINES).dp,
+        titleFontSize = safeTitleFontSizeSp.sp,
+        titleLineHeight = safeTitleLineHeightSp.sp,
+        titleMaxLines = safeTitleMaxLines,
+        titleDisplayFace = titleDisplayFace,
+        titleCenter = titleCenter,
+        titleSlotDp = (safeTitleLineHeightSp * scale * safeTitleMaxLines).dp,
         genreFontSize = 12.sp,
         genreLineHeight = genreLineHeightSp.sp,
-        genreSlotDp = (genreLineHeightSp * scale).dp,
+        genreSlotDp = (genreLineHeightSp * scale * safeGenreSlotLines).dp,
         factsFontSize = factsFontSizeSp.sp,
         factsLineHeight = factsLineHeightSp.sp,
         factsFontSizeSp = factsFontSizeSp,
@@ -79,7 +98,9 @@ internal fun homeHeroCopyMetrics(isTv: Boolean, fontScale: Float = 1f): HomeHero
         factsSlotDp = factsSlotDp.dp,
         maxFactsRows = HOME_HERO_FACT_MAX_ROWS,
         topGapDp = if (isTv) 16.dp else 12.dp,
-        titleGenreGapDp = 6.dp,
+        // r04i: bring the editorial eyebrow closer above the title while keeping the fixed
+        // two-line title slot and facts/actions anchors unchanged.
+        titleGenreGapDp = 2.dp,
         genreFactsGapDp = 4.dp,
         factsActionsGapDp = if (isTv) 16.dp else 10.dp,
         bottomPaddingDp = if (isTv) 32.dp else 24.dp,
@@ -116,12 +137,15 @@ internal data class HomeHeroFactRect(
 )
 
 /**
- * R20: physical placement of one measured fact row, shared by the renderer and the regressions.
+ * R20/R04c: physical placement of one measured fact row, shared by the renderer and the
+ * regressions.
  *
  * Groups are laid out right-to-left in provider order inside [parentWidthPx]. [renderWidthsPx] are
  * the widths the renderer will actually place, so the row-leading group may omit its unused
  * physical-right outer gutter while the logical widths used by [homeHeroFactPresentation] stay the
- * accepted ones.
+ * accepted ones. When [centerHorizontal] is true the complete measured row is placed inside a
+ * centered band within [parentWidthPx]; the rectangles are computed for that band, never shifted
+ * out of already right-anchored bounds.
  *
  * Returns null when any group or separator box would fall outside the parent, so the caller can
  * surface the conflict instead of drawing out of bounds. A row that fits can never return null.
@@ -130,6 +154,7 @@ internal fun homeHeroFactRowRects(
     parentWidthPx: Int,
     renderWidthsPx: List<Int>,
     separatorWidthPx: Int,
+    centerHorizontal: Boolean = false,
 ): List<HomeHeroFactRect>? {
     val parent = parentWidthPx.coerceAtLeast(0)
     val separator = separatorWidthPx.coerceAtLeast(0)
@@ -137,17 +162,19 @@ internal fun homeHeroFactRowRects(
     val required = renderWidthsPx.sumOf { it.coerceAtLeast(0) } +
         separator * (renderWidthsPx.size - 1)
     if (required > parent) return null
+    val rowLeft = if (centerHorizontal) (parent - required) / 2 else 0
+    val rowRight = if (centerHorizontal) rowLeft + required else parent
     val rects = ArrayList<HomeHeroFactRect>(renderWidthsPx.size * 2 - 1)
-    var x = parent
+    var x = rowRight
     renderWidthsPx.forEachIndexed { index, rawWidth ->
         val width = rawWidth.coerceAtLeast(0)
         val left = x - width
-        if (left < 0) return null
+        if (left < rowLeft) return null
         rects += HomeHeroFactRect(groupIndex = index, leftPx = left, rightPx = x)
         x = left
         if (index < renderWidthsPx.lastIndex) {
             val separatorLeft = x - separator
-            if (separatorLeft < 0) return null
+            if (separatorLeft < rowLeft) return null
             rects += HomeHeroFactRect(
                 groupIndex = index,
                 leftPx = separatorLeft,

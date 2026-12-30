@@ -89,11 +89,11 @@ class RecentHistoryRemovalTest {
     @Test
     fun removalNoticeCopyNamesTheCapturedItemForBothDestinations() {
         assertEquals(
-            "تمت إزالة «حبتين» من آخر مشاهدة",
+            "تمت ازالة «حبتين» من متابعة المشاهدة",
             recentRemovalNotice("حبتين"),
         )
         assertEquals(
-            "تمت إزالة «حبتين» من متابعة المشاهدة",
+            "تمت ازالة «حبتين» من متابعة المشاهدة",
             homeRemovalNotice("حبتين"),
         )
     }

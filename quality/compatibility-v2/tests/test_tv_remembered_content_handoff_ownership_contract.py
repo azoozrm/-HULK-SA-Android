@@ -34,7 +34,7 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
     def handoff_effect(self) -> str:
         return self.section(
             "LaunchedEffect(\n        useNavigationRail,",
-            "Box(Modifier.fillMaxSize().background(colors.background))",
+            "Box(Modifier.fillMaxSize().background(LocalHulkV6Colors.current.canvas))",
         )
 
     def test_remembered_poster_restore_and_all_handoff_have_one_exclusive_owner(self) -> None:
@@ -89,7 +89,7 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
         self.assertIn("currentTvDestinationFocusRequester.requestFocus()", handoff)
         self.assertIn("pendingTvContentFocusHandoff = null", handoff)
         grid = TV_GRID.read_text(encoding="utf-8")
-        self.assertIn("focusRequesters[targetIndex].requestFocus()", grid)
+        self.assertIn("requestAttachedFocus(targetKey)", grid)
 
     def test_initial_catalog_handoff_remains_available_without_remembered_content(self) -> None:
         shell = self.shell()
@@ -125,7 +125,8 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
         self.assertIn("val categoryChanged = state.selectedCategoryId != categoryId", poster)
         self.assertIn("focusFirstItem = categoryChanged", poster)
         self.assertIn("withFrameNanos { }", poster)
-        self.assertIn("restoreFocusedCard = categoryContentFocusRequest?.let { request ->", poster)
+        self.assertIn("restoreFocusedCard = !catalogSearchSuppressRestore && (", poster)
+        self.assertIn("categoryContentFocusRequest?.let { request ->", poster)
         self.assertIn("armedCategoryContentFocusRequestId == request.requestId", poster)
 
     def test_offscreen_remembered_grid_target_keeps_identity_visibility_then_focus_order(self) -> None:
@@ -136,23 +137,24 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
             grid,
         )
         owner_start = grid.index(
-            "LaunchedEffect(contentKeys, remembered.itemKey, destination, restoreFocusedCard, memoryRowKey)"
+            "LaunchedEffect(\n        contentKeys,\n        remembered.itemKey,\n        destination,\n        restoreFocusedCard,\n        memoryRowKey,\n        restoreFocusedCardRequestId,"
         )
         transition = grid[owner_start : grid.index("BoxWithConstraints", owner_start)]
+        normalized = " ".join(transition.split())
         # The single Favorites transition owner handles removal first; the accepted entry/return
         # restoration below it keeps identity -> visibility -> reveal -> focus without timing.
-        restore = transition[
-            transition.index(
-                "if (restoreFocusedCard && content.isNotEmpty() && targetKey != null)"
+        restore = normalized[
+            normalized.index(
+                "if ( restoreFocusedCard && !editingState.value && content.isNotEmpty() && targetKey != null )"
             ) :
         ]
         scroll = restore.index("gridState.scrollToItem(targetIndex)")
         visible = restore.index(
-            "snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex } }",
+            "snapshotFlow { !editingState.value && gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex } }",
             scroll,
         )
         placed = restore.index("ensureIndexFullyVisible(targetIndex)", visible)
-        focus = restore.index("focusRequesters[targetIndex].requestFocus()", placed)
+        focus = restore.index("requestAttachedFocus(targetKey)", placed)
         self.assertLess(scroll, visible)
         self.assertLess(visible, placed)
         self.assertLess(placed, focus)
@@ -193,7 +195,7 @@ class TvRememberedContentHandoffOwnershipContractTest(unittest.TestCase):
         self.assertIn("onSelect = selectTvDestination", shell)
         self.assertIn("useNavigationRail", shell)
         mobile = self.section(
-            "} else {\n            Column(Modifier.fillMaxSize()) {",
+            "} else {\n            Column(Modifier.fillMaxSize().background(LocalHulkV6Colors.current.canvas)) {",
             "private fun CinematicNavigationRail(",
         )
         self.assertIn("onSelectDestination", mobile)

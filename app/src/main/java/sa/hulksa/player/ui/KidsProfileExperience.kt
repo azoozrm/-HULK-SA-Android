@@ -90,6 +90,8 @@ import sa.hulksa.player.ui.screens.ProfileAvatarArtwork
 import sa.hulksa.player.ui.screens.SeriesDetailsScreenV2
 import sa.hulksa.player.ui.screens.downloadPrimaryActionIntent
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 
 @Composable
 fun KidsProfileExperience(
@@ -373,7 +375,7 @@ fun KidsProfileExperience(
                             onAudioPreferenceChanged = viewModel::saveAudioTrackPreference,
                             onSubtitlePreferenceChanged = viewModel::saveSubtitleTrackPreference,
                             nextEpisodeTitle = nextEpisode?.let {
-                                "الموسم ${it.season} • الحلقة ${it.episodeNumber} • ${it.title}"
+                                "الموسم ${it.season} • الحلقة ${it.episodeNumber} • ${v6DisplayTitle(it.title)}"
                             },
                             onPlayNextEpisode = nextEpisode?.let { { viewModel.playNextEpisode() } },
                         )
@@ -475,7 +477,7 @@ private fun KidsMainScreen(
             when (section) {
                 KidsSection.HOME -> KidsNavEntry(section, "الرئيسية", Icons.Rounded.Home)
                 KidsSection.LIVE -> KidsNavEntry(section, "البث", Icons.Rounded.LiveTv)
-                KidsSection.MOVIES -> KidsNavEntry(section, "الأفلام", Icons.Rounded.Movie)
+                KidsSection.MOVIES -> KidsNavEntry(section, "الافلام", Icons.Rounded.Movie)
                 KidsSection.SERIES -> KidsNavEntry(section, "المسلسلات", Icons.Rounded.Tv)
                 KidsSection.SEARCH -> KidsNavEntry(section, "البحث", Icons.Rounded.Search)
             }
@@ -817,7 +819,7 @@ private fun KidsContentCard(
         ) {
             AsyncImage(
                 model = item.posterUrl,
-                contentDescription = item.name,
+                contentDescription = v6DisplayTitle(item.name),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = if (item.type == ContentType.LIVE) ContentScale.Fit else ContentScale.Crop,
             )
@@ -843,7 +845,7 @@ private fun KidsContentCard(
         }
         Spacer(Modifier.height(if (phoneLandscape) 5.dp else 7.dp))
         Text(
-            item.name,
+            text = v6BidiIsolate(v6DisplayTitle(item.name)),
             color = if (focused) colors.goldBright else colors.text,
             fontSize = titleSize,
             lineHeight = (titleSize.value + 4f).sp,

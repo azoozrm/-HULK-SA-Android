@@ -29,7 +29,8 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertIn("if (categoryChanged) {", poster)
         self.assertIn('navigationMemory.save(destination, itemKey = "", itemIndex = 0)', poster)
         self.assertIn("onSelectCategory(categoryId)", poster)
-        self.assertIn("CatalogCategoryBar(", poster)
+        # Horizon Gold V6 replaces the horizontal strip with the vertical V6CategoryPane.
+        self.assertIn("V6CategoryPane(", poster)
         self.assertIn("selectCategoryAndEnterContent", poster)
         self.assertLess(
             poster.index("if (categoryChanged) {"),
@@ -43,7 +44,8 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertIn("if (showingContinue) continueWatching.isNotEmpty() else visible.isNotEmpty()", poster)
         self.assertIn("withFrameNanos { }", poster)
         self.assertIn("armedCategoryContentFocusRequestId = request.requestId", poster)
-        self.assertIn("restoreFocusedCard = categoryContentFocusRequest?.let { request ->", poster)
+        self.assertIn("restoreFocusedCard = !catalogSearchSuppressRestore && (", poster)
+        self.assertIn("categoryContentFocusRequest?.let { request ->", poster)
         self.assertIn("armedCategoryContentFocusRequestId == request.requestId", poster)
         self.assertIn("} ?: state.searchQuery.isBlank()", poster)
 
@@ -177,7 +179,7 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertNotIn("onMoveLeft", live_items)
         self.assertNotIn("onMoveRight", live_items)
         self.assertNotIn("moving =", live_items)
-        manager = self.section("private fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
+        manager = self.section("internal fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
         self.assertIn("LiveCategoryOrderDraft", manager)
         self.assertIn("onCommitOrder", manager)
         target = self.section("internal fun Modifier.categoryFocusTarget(", "@Composable\nprivate fun Modifier.categoryChipFocus(")
@@ -195,12 +197,12 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertIn("context.adoptMovieCommittedCategoryOrderOnce()", poster)
         self.assertIn("context.saveMovieCommittedCategoryOrderIds(managerScope, ids)", poster)
         self.assertIn("liveStyle = true", poster)
-        self.assertIn("CatalogCategoryBar(", poster)
+        self.assertIn("V6CategoryPane(", poster)
         self.assertIn("rememberLiveCategoryStripMetrics()", movies)
         self.assertIn("textSizeSp = itemMetrics.textSizeSp", movies)
         self.assertIn("trailingIcon = Icons.Rounded.Favorite", movies)
         self.assertIn("trailingIcon = Icons.Outlined.Schedule", movies)
-        self.assertIn('"اخر مشاهدة"', movies)
+        self.assertIn('"متابعة المشاهدة"', movies)
         self.assertIn("framedBrandBadge = true", movies)
         self.assertNotIn("fun move(", movies)
         self.assertNotIn("prefs.edit()", movies)
@@ -211,12 +213,12 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
     def test_main_pages_show_no_strip_guidance_and_manager_owns_reorder_guidance(self) -> None:
         poster = self.section("internal fun PosterCatalogScreen(", "internal fun resolveLivePreview(")
         live = self.section("private fun LiveCatalogScreen(", "private fun LivePreviewStage(")
-        manager = self.section("private fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
+        manager = self.section("internal fun CategoryManagerDialog(", "private fun LiveCategoryManagerRow(")
 
         # Movies, Series and Live have no instruction text below the strip; ordering guidance
         # lives only inside the shared Category Management surface.
         self.assertNotIn("CatalogInteractionHints", poster)
-        self.assertIn("CatalogCategoryBar(", poster)
+        self.assertIn("V6CategoryPane(", poster)
         self.assertNotIn("favoritesTarget", poster)
         self.assertNotIn("showCategoryOrdering", poster)
         self.assertNotIn("CatalogInteractionHints", live)
@@ -227,13 +229,13 @@ class TvCategoryFocusTransitionContractTest(unittest.TestCase):
         self.assertNotIn("لترتيب الفئات", manager)
         self.assertNotIn('"تم"', manager)
         chrome = MANAGEMENT_CHROME.read_text(encoding="utf-8")
-        self.assertIn('ManagementHint("OK", "اظهار / اخفاء")', chrome)
-        self.assertIn('ManagementHint("OK", "ترتيب", qualifier = "مطولا")', chrome)
-        self.assertIn('ManagementHint("BACK", "حفظ وخروج")', chrome)
-        self.assertIn('ManagementHint("OK", "حفظ")', chrome)
-        self.assertIn('ManagementHint("↑ ↓", "تحريك")', chrome)
-        self.assertIn('ManagementHint("BACK", "الغاء")', chrome)
-        self.assertIn("AbsoluteAlignment.CenterLeft", chrome)
+        self.assertIn('RemoteHintItem("OK", "اخفاء او اظهار")', chrome)
+        self.assertIn('RemoteHintItem("OK", "ترتيب", qualifier = "مطولا")', chrome)
+        self.assertIn('RemoteHintItem("BACK", "خروج")', chrome)
+        self.assertIn('RemoteHintItem("OK", "حفظ")', chrome)
+        self.assertIn('RemoteHintItem("↑ ↓", "تحريك")', chrome)
+        self.assertIn('RemoteHintItem("BACK", "الغاء")', chrome)
+        self.assertIn("ManagementCloseButton(", chrome)
 
     def test_source_owned_handoffs_cover_search_live_and_catalog_content(self) -> None:
         header = self.section("private fun CatalogHeader(", "@Composable\nprivate fun CategoryBar(")

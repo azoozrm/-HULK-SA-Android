@@ -51,6 +51,8 @@ import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 
 @Composable
@@ -64,6 +66,7 @@ fun SeriesPosterCard(
 ) {
     require(item.type == ContentType.SERIES)
 
+    val displayTitle = remember(item.name) { v6DisplayTitle(item.name) }
     val colors = LocalHulkColors.current
     val adaptiveUi = LocalAdaptiveUi.current
     val context = LocalContext.current
@@ -143,7 +146,7 @@ fun SeriesPosterCard(
         if (!item.posterUrl.isNullOrBlank() && !artworkFailed) {
             AsyncImage(
                 model = item.posterUrl,
-                contentDescription = item.name,
+                contentDescription = displayTitle,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 placeholder = rememberHulkPlaceholderPainter(),
@@ -209,7 +212,7 @@ fun SeriesPosterCard(
                 .padding(10.dp),
         ) {
             Text(
-                text = item.name,
+                text = v6BidiIsolate(displayTitle),
                 color = Color.White,
                 fontWeight = FontWeight.Black,
                 fontSize = if (adaptiveUi.isTelevision) 13.sp else 12.sp,

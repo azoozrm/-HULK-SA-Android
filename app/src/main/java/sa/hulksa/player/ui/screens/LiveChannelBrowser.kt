@@ -79,6 +79,8 @@ import sa.hulksa.player.ui.components.HulkFallbackArtwork
 import sa.hulksa.player.ui.components.HulkTextField
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayChannelName
 
 internal class LiveTvProCategoryReturnGate {
     private var active = false
@@ -496,9 +498,9 @@ internal fun LiveChannelBrowser(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
-            BrowserArtwork(channel.posterUrl, channel.name, Modifier.size(48.dp))
+            BrowserArtwork(channel.posterUrl, v6DisplayChannelName(channel.name), Modifier.size(48.dp))
             Text(
-                text = channel.name,
+                text = v6BidiIsolate(v6DisplayChannelName(channel.name)),
                 color = colors.text,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,

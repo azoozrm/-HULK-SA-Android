@@ -55,6 +55,7 @@ internal fun HomeHeroFacts(
     preferredWidthPx: Int,
     maxWidthPx: Int,
     modifier: Modifier = Modifier,
+    centerHorizontal: Boolean = false,
 ) {
     val entries = when (item.type) {
         ContentType.MOVIE -> movieHomeHeroFactEntries(item, isTv, metadata)
@@ -69,6 +70,7 @@ internal fun HomeHeroFacts(
         preferredWidthPx = preferredWidthPx,
         maxWidthPx = maxWidthPx,
         modifier = modifier,
+        centerHorizontal = centerHorizontal,
     )
 }
 
@@ -206,6 +208,7 @@ private fun HomeHeroFactRows(
     preferredWidthPx: Int,
     maxWidthPx: Int,
     modifier: Modifier = Modifier,
+    centerHorizontal: Boolean = false,
 ) {
     val density = LocalDensity.current
     val factsRowGapPx = with(density) { metrics.factsRowGapDp.roundToPx() }
@@ -285,6 +288,7 @@ private fun HomeHeroFactRows(
                     parentWidthPx = presentation.widthPx,
                     renderWidthsPx = renderWidths,
                     separatorWidthPx = separatorWidthPx,
+                    centerHorizontal = centerHorizontal,
                 )
             }
             if (rowRects.any { it == null }) {

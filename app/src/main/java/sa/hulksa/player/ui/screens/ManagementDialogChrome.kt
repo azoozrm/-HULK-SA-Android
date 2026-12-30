@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
@@ -40,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -48,8 +52,72 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.theme.HorizonGoldV6Surfaces
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+// V6 chrome supersedes NeoNeutralSurfaces.control for migrated management close buttons.
 import sa.hulksa.player.ui.theme.NeoNeutralSurfaces
+
+/** Shared outer safety margin for the premium management-dialog family. */
+internal fun managementDialogOuterMarginDp(unitDp: Float): Float =
+    (unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f).times(0.65f).coerceIn(8f, 18f)
+
+/** Shared horizontal panel padding for the centered management-dialog family. */
+internal fun managementDialogHorizontalPaddingDp(unitDp: Float, isTelevision: Boolean): Float {
+    val unit = unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f
+    return (unit * (if (isTelevision) 1.0f else 0.95f)).coerceIn(12f, 22f)
+}
+
+/**
+ * Shared TV management-dialog width for Home, Movies and Series (r04k).
+ *
+ * Replaces the narrow midpoint policy with a measured, presence-preserving centered dialog:
+ * - half of the actually available safe width at reference TV sizes (noticeably wider),
+ * - never narrower than the wider complete ordinary/reorder hint strip plus its comfortable
+ *   gaps and panel horizontal padding (so hints stay on one horizontal line and do not jump
+ *   when entering reorder mode),
+ * - never narrower than the accepted compact Home panel floor,
+ * - always clamped to the real available safe width; extreme accessibility scales exhaust the
+ *   panel width before the accessible stacked-hint fallback can engage.
+ */
+internal fun managementDialogTvWidthDp(
+    usableWidthDp: Float,
+    unitDp: Float,
+    availableSafeWidthDp: Float,
+    measuredHintStripWidthDp: Float,
+    panelHorizontalPaddingDp: Float,
+): Float {
+    val unit = unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f
+    val available = availableSafeWidthDp.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val hintRequired = measuredHintStripWidthDp.coerceAtLeast(0f) +
+        panelHorizontalPaddingDp.coerceAtLeast(0f) * 2f +
+        unit * 1.6f
+    val compactFloor = homeSectionManagerTvPanelWidthDp(usableWidthDp, unit)
+    val preferred = available * 0.5f
+    return maxOf(preferred, hintRequired, compactFloor).coerceAtMost(available)
+}
+
+/** Shared TV hint groups for the three centered managers (ordinary and reorder modes). */
+internal fun managementHintItems(
+    isTv: Boolean,
+    moving: Boolean,
+    reorderEnabled: Boolean,
+): List<RemoteHintItem> = when {
+    isTv && moving -> listOf(
+        RemoteHintItem("OK", "حفظ"),
+        RemoteHintItem("↑ ↓", "تحريك"),
+        RemoteHintItem("BACK", "الغاء"),
+    )
+    isTv -> buildList {
+        add(RemoteHintItem("OK", "اخفاء او اظهار"))
+        if (reorderEnabled) add(RemoteHintItem("OK", "ترتيب", qualifier = "مطولا"))
+        add(RemoteHintItem("BACK", "خروج"))
+    }
+    else -> emptyList()
+}
 
 /** Stable mapping from the Home section registry key to an existing application icon. */
 internal fun homeSectionIcon(sectionKey: String): ImageVector = when (sectionKey) {
@@ -83,49 +151,30 @@ internal fun ManagementDialogHeader(
     onClose: () -> Unit,
     closeFocusRequester: FocusRequester? = null,
 ) {
-    val colors = LocalHulkColors.current
-    Box(
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val unit = metrics.unitDp
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("management-dialog-header")
-            .padding(bottom = 14.dp),
+            .padding(bottom = (unit * 0.85f).coerceIn(8f, 18f).dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((unit * 0.55f).dp),
     ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 44.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // The approved reference places the management glyph physically LEFT of the title.
-            // Pin the inner order so the inherited RTL layout direction cannot mirror it.
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = null,
-                        tint = colors.goldBright,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .testTag("management-header-icon"),
-                    )
-                    Text(
-                        text = title,
-                        color = colors.text,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        }
+        Text(
+            text = title,
+            color = v6.text,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            modifier = Modifier.weight(1f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Right,
+        )
         ManagementCloseButton(
             description = closeDescription,
             onClick = onClose,
             focusRequester = closeFocusRequester,
-            modifier = Modifier.align(AbsoluteAlignment.CenterLeft),
         )
     }
 }
@@ -137,40 +186,36 @@ private fun ManagementCloseButton(
     focusRequester: FocusRequester?,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val diameter = (metrics.unitDp * 2.45f).coerceIn(40f, 56f).dp
+    val shape = CircleShape
     Box(
         modifier = modifier
-            .size(34.dp)
+            .size(diameter)
             .clip(shape)
-            .background(NeoNeutralSurfaces.control)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) colors.goldBright else NeoNeutralSurfaces.stroke,
+            .background(v6.raised)
+            .v6FocusEdge(
                 shape = shape,
+                visible = focused,
+                unitDp = metrics.unitDp,
+                isTelevision = LocalAdaptiveUi.current.isTelevision,
             )
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.Rounded.Close,
-            contentDescription = description,
-            tint = if (focused) colors.goldBright else colors.text,
-            modifier = Modifier.size(18.dp),
+            painter = androidx.compose.ui.res.painterResource(sa.hulksa.player.R.drawable.v6_ic_close),
+            contentDescription = null,
+            tint = v6.text,
+            modifier = Modifier.size((diameter * 0.46f).coerceIn(16.dp, 26.dp)),
         )
     }
 }
-
-private data class ManagementHint(
-    /** Keycap caption: `OK`, `BACK` or the arrows key. */
-    val key: String,
-    val label: String,
-    /** Optional qualifier between the keycap and the colon, e.g. `مطولا`. */
-    val qualifier: String? = null,
-)
 
 @Composable
 internal fun ManagementHintBar(
@@ -178,43 +223,38 @@ internal fun ManagementHintBar(
     moving: Boolean,
     reorderEnabled: Boolean,
 ) {
-    val hints = when {
-        isTv && moving -> listOf(
-            ManagementHint("OK", "حفظ"),
-            ManagementHint("↑ ↓", "تحريك"),
-            ManagementHint("BACK", "الغاء"),
-        )
-        isTv -> buildList {
-            add(ManagementHint("OK", "اظهار / اخفاء"))
-            if (reorderEnabled) add(ManagementHint("OK", "ترتيب", qualifier = "مطولا"))
-            add(ManagementHint("BACK", "حفظ وخروج"))
-        }
-        moving -> listOf(
-            ManagementHint("اسحب", "تحريك"),
-            ManagementHint("افلت", "حفظ"),
-        )
-        else -> buildList {
-            add(ManagementHint("اضغط", "اظهار / اخفاء"))
-            if (reorderEnabled) add(ManagementHint("اضغط", "ترتيب", qualifier = "مطولا"))
-        }
-    }
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val unit = metrics.unitDp
+    val hints = managementHintItems(isTv = isTv, moving = moving, reorderEnabled = reorderEnabled)
     Column(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height((unit * 0.7f).dp))
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(NeoNeutralSurfaces.stroke),
+                .background(v6.rule),
         )
-        Spacer(Modifier.height(9.dp))
-        RemoteHintStrip(
-            items = hints.map { hint ->
-                RemoteHintItem(
-                    key = hint.key,
-                    label = hint.label,
-                    qualifier = hint.qualifier,
-                )
-            },
-        )
+        Spacer(Modifier.height((unit * 0.7f).dp))
+        if (isTv) {
+            RemoteHintStrip(items = hints)
+        } else {
+            val touchText = if (moving) {
+                "افلت للحفظ · اسحب للتحريك"
+            } else if (reorderEnabled) {
+                "لمسة للاخفاء او الاظهار · اضغط مطولا واسحب لتغيير الترتيب"
+            } else {
+                "لمسة للاخفاء او الاظهار"
+            }
+            Text(
+                text = touchText,
+                color = v6.label,
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = (unit * 0.4f).dp),
+            )
+        }
     }
 }

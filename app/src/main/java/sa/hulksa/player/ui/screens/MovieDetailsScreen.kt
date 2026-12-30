@@ -55,6 +55,8 @@ import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.components.InfoPill
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 
 private data class MovieDetailsTechnicalMetadata(
@@ -130,7 +132,7 @@ fun MovieDetailsScreen(
                 if (!backdrop.isNullOrBlank()) {
                     AsyncImage(
                         model = backdrop,
-                        contentDescription = item.name,
+                        contentDescription = v6DisplayTitle(item.name),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
@@ -188,7 +190,7 @@ fun MovieDetailsScreen(
                         Text("فيلم", color = colors.goldBright.copy(alpha = .9f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = item.name,
+                            text = v6BidiIsolate(v6DisplayTitle(item.name)),
                             color = Color.White,
                             fontSize = if (isTv) 40.sp else 26.sp,
                             lineHeight = if (isTv) 46.sp else 31.sp,
@@ -318,7 +320,7 @@ fun MovieDetailsScreen(
 
                     MoviePoster(
                         posterUrl = item.posterUrl,
-                        title = item.name,
+                        title = v6DisplayTitle(item.name),
                         isTv = isTv,
                         modifier = Modifier.width(if (isTv) 184.dp else 126.dp),
                     )
@@ -566,14 +568,8 @@ private fun DetailLine(label: String, value: String, isTv: Boolean) {
     }
 }
 
-private fun compactMovieDetailsRating(raw: String?): String? {
-    val value = raw
-        ?.trim()
-        ?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 }
-        ?: return null
-    return String.format(Locale.US, "%.1f", value)
-}
+private fun compactMovieDetailsRating(raw: String?): String? =
+    sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
 private fun compactMovieDetailsDuration(durationMs: Long?): String? {
     val totalMinutes = durationMs

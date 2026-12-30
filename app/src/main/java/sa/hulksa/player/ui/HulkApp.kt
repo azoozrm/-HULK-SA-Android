@@ -56,6 +56,7 @@ import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
 import sa.hulksa.player.model.OfflineStatus
 import sa.hulksa.player.ui.adaptive.ApplyAdaptiveWindowPresentation
+import sa.hulksa.player.ui.adaptive.HulkDeviceClass
 import sa.hulksa.player.ui.adaptive.HulkNavigationType
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 import sa.hulksa.player.ui.adaptive.rememberAdaptiveUiState
@@ -214,15 +215,19 @@ fun HulkApp(
         !isTv && state.screen == HulkScreen.MAIN && state.destination == MainDestination.HOME
     val applySafeDrawingInsets =
         !isTv &&
-            !isPhoneHome &&
             state.screen != HulkScreen.PLAYER &&
             state.screen != HulkScreen.LOGIN &&
             state.screen != HulkScreen.NOTIFICATION_CENTER
     // The compact phone action bars share the same normal MAIN bottom-navigation boundary.
-    val showMobileMainChrome =
+    val mobileChromeDestinationAllowed =
         state.screen == HulkScreen.MAIN &&
             !isTv &&
             adaptiveUi.navigationType != HulkNavigationType.RAIL
+    // Astra V6: only portrait phone/compact cover keeps the bottom dock; tablet and landscape
+    // phone move navigation into the persistent top header (no competing bottom owner).
+    val showMobileMainChrome = mobileChromeDestinationAllowed &&
+        adaptiveUi.deviceClass == HulkDeviceClass.MOBILE &&
+        adaptiveUi.screenHeightDp > adaptiveUi.screenWidthDp
     ApplyAdaptiveWindowPresentation(
         isTelevisionDevice = isTv,
         isPlayer = state.screen == HulkScreen.PLAYER,

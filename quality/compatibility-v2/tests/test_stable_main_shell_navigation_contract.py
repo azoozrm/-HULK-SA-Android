@@ -42,8 +42,10 @@ class StableMainShellNavigationContractTest(unittest.TestCase):
         self.assertNotIn("val queryMemory = remember", shell)
         self.assertNotIn("val categoryMemory = remember", shell)
         self.assertNotIn("rememberingSelectDestination", shell)
-        self.assertNotIn("onSelect = onSelectDestination", shell)
+        # Astra V6: the rail/desktop header routes through selectTvDestination while the
+        # persistent mobile header keeps the profile-owned mobile selection callback.
         self.assertIn("onSelect = selectTvDestination", shell)
+        self.assertIn("onSelect = onSelectDestination", shell)
         self.assertIn("onSelectDestination = onSelectDestination", shell)
 
     def test_shared_category_underlap_preserves_shell_geometry(self) -> None:
@@ -133,7 +135,7 @@ class StableMainShellNavigationContractTest(unittest.TestCase):
         handoff = self.section(
             shell,
             "LaunchedEffect(\n        useNavigationRail,",
-            "Box(Modifier.fillMaxSize().background(colors.background))",
+            "Box(Modifier.fillMaxSize().background(LocalHulkV6Colors.current.canvas))",
         )
 
         self.assertIn("when (tvRailSelectionIntent(state.destination, destination))", selection)
@@ -195,7 +197,10 @@ class StableMainShellNavigationContractTest(unittest.TestCase):
         rail = self.section(source, "private fun CinematicNavigationRail(", "private fun DestinationContent(")
         self.assertIn("private fun Modifier.railContentReturn(", source)
         self.assertIn("onReturnToContent: () -> Boolean", rail)
-        self.assertIn("onReturnToContent = restoreTvContentFocus", source)
+        # V6 main shell routes rail-style selection through the persistent header while
+        # preserving the same selectTvDestination/restoreTvContentFocus ownership.
+        self.assertIn("HorizonV6ShellHeader(", source)
+        self.assertIn("onSelect = selectTvDestination", source)
         self.assertIn("tvRailContentReturnDirection(layoutDirection)", rail)
         self.assertIn(".then(contentReturnModifier)", rail)
         self.assertEqual(3, rail.count(".then(contentReturnModifier)"))
@@ -225,7 +230,7 @@ class StableMainShellNavigationContractTest(unittest.TestCase):
         self.assertNotIn("focusRestorer", helper)
         self.assertNotIn("onEnter", helper)
         self.assertIn(
-            "modifier = Modifier.fillMaxSize().saveFocusedChildOnExit(homeColumnSaveFocusRequester)",
+            "modifier = feedModifier.saveFocusedChildOnExit(homeColumnSaveFocusRequester)",
             source,
         )
         self.assertEqual(3, source.count(".saveFocusedChildOnExit(rowSaveFocusRequester)"))

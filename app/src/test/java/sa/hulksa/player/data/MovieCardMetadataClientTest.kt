@@ -112,6 +112,50 @@ class MovieCardMetadataClientTest {
         assertNull(result.artworkUrl)
     }
 
+    @Test
+    fun `explicit minute duration text is not misread as seconds`() = runBlocking {
+        val cases = listOf(
+            "60 mins" to 3_600_000L,
+            "120 mins" to 7_200_000L,
+            "2 mins" to 120_000L,
+            "1h 54m" to 6_840_000L,
+            "90 sec" to 90_000L,
+        )
+        for ((raw, expectedMs) in cases) {
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"info":{"duration":"$raw"},"movie_data":{}}""",
+                ),
+            )
+            val result = MovieCardMetadataClient().fetch(session(), movieId = 42)
+            assertTrue("$raw succeeded", result.succeeded)
+            assertEquals("duration '$raw' in source units", expectedMs, result.durationMs)
+            server.takeRequest()
+        }
+    }
+
+    @Test
+    fun `runtime numeric minutes and bare duration seconds preserve source units`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"info":{"runtime":"95"},"movie_data":{}}""",
+            ),
+        )
+        val runtime = MovieCardMetadataClient().fetch(session(), movieId = 42)
+        assertEquals(5_700_000L, runtime.durationMs)
+        server.takeRequest()
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"info":{},"movie_data":{"duration":"120"}}""",
+            ),
+        )
+        val bareDuration = MovieCardMetadataClient().fetch(session(), movieId = 43)
+        assertEquals(120_000L, bareDuration.durationMs)
+        server.takeRequest()
+        Unit
+    }
+
     private fun session(): AuthenticatedSession = AuthenticatedSession(
         portal = PortalConfig(server.url("/").toString(), PortalConfig.Source.ACCESS_CODE),
         credentials = Credentials("CODE", "user", "pass"),

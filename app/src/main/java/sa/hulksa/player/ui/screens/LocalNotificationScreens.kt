@@ -92,6 +92,7 @@ import sa.hulksa.player.ui.components.BrandLogo
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.goldFocusEdge
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import kotlin.math.roundToInt
 
 internal data class LocalNotificationCenterMetrics(
@@ -406,6 +407,59 @@ internal fun notificationBadgeMetrics(unreadCount: Int): NotificationBadgeMetric
         },
         heightDp = 18,
         fontSizeSp = if (label.length >= 4) 7 else 8,
+    )
+}
+
+/**
+ * Horizon Gold V6 shell-header numeric badge geometry. It starts from the shared unread badge
+ * labels (0 hidden, actual positive count, 999+ compact fallback), then adapts the pill height,
+ * width and base type size to the actual design unit and platform font scale so TV and touch
+ * headers keep every digit readable and inside the unconstrained outer button box.
+ */
+/** Owner r04h numeric notification badge palette and separating cutout width. */
+internal val V6_HEADER_BADGE_BACKGROUND: Color = Color(0xFFDC2626)
+internal val V6_HEADER_BADGE_TEXT: Color = Color(0xFFFFFFFF)
+internal const val V6_HEADER_BADGE_SEPARATOR_DP: Float = 1.5f
+
+internal data class V6HeaderBadgeMetrics(
+    val label: String,
+    val widthDp: Float,
+    val heightDp: Float,
+    val fontSizeSp: Float,
+    val separatorDp: Float = V6_HEADER_BADGE_SEPARATOR_DP,
+)
+
+internal fun v6HeaderBadgeMetrics(
+    unreadCount: Int,
+    unitDp: Float,
+    fontScale: Float,
+    maxContainerDp: Float = 48f,
+): V6HeaderBadgeMetrics? {
+    val base = notificationBadgeMetrics(unreadCount) ?: return null
+    val safeUnit = unitDp.takeIf { it.isFinite() && it > 0f } ?: 14f
+    val safeContainer = maxContainerDp.takeIf { it.isFinite() && it > 0f } ?: 48f
+    val safeScale = fontScale.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.8f, 2f) ?: 1f
+    val baseFontSp = base.fontSizeSp + if (safeUnit >= 18f) 1 else 0
+    val separator = V6_HEADER_BADGE_SEPARATOR_DP
+    val minHeight = (safeUnit * 1.08f).coerceIn(17f, 24f)
+    val textHeight = baseFontSp * safeScale * 1.25f + 4f
+    val maxWidth = kotlin.math.floor(safeContainer).coerceAtLeast(16f)
+    val maxHeight = kotlin.math.floor(safeContainer).coerceAtLeast(16f)
+    val height = maxOf(minHeight, textHeight).coerceAtMost(minOf(30f, maxHeight))
+    val innerHeight = (height - separator * 2f).coerceAtLeast(0f)
+    val textWidth = base.label.fold(0f) { total, character ->
+        total + if (character.isDigit()) 0.56f else 0.64f
+    } * baseFontSp * safeScale
+    // The 1.5dp header-background cutout is allocated outside the text-bearing fill area;
+    // width/height include it so the ring never consumes glyph space or clips digits.
+    val innerWidth = maxOf(innerHeight, textWidth + 6f)
+    val width = (innerWidth + separator * 2f).coerceAtMost(maxWidth)
+    return V6HeaderBadgeMetrics(
+        label = base.label,
+        widthDp = kotlin.math.ceil(width).coerceAtMost(maxWidth),
+        heightDp = kotlin.math.ceil(height).coerceAtMost(maxHeight),
+        fontSizeSp = baseFontSp.toFloat(),
+        separatorDp = separator,
     )
 }
 
@@ -1584,7 +1638,7 @@ private fun TvLocalNotificationCard(
     val colors = LocalHulkColors.current
     val episode = (notification as? LocalNotificationItem.Episode)?.notification
     val system = (notification as? LocalNotificationItem.System)?.notification
-    val title = episode?.seriesName ?: system?.title.orEmpty()
+    val title = v6DisplayTitle(episode?.seriesName ?: system?.title.orEmpty())
     val detail = if (episode != null) {
         "الموسم ${episode.seasonNumber} • الحلقة ${episode.episodeNumber}"
     } else {
@@ -1756,7 +1810,7 @@ private fun MobileLocalNotificationCard(
     val shape = RoundedCornerShape(14.dp)
     val episode = (notification as? LocalNotificationItem.Episode)?.notification
     val system = (notification as? LocalNotificationItem.System)?.notification
-    val title = episode?.seriesName ?: system?.title.orEmpty()
+    val title = v6DisplayTitle(episode?.seriesName ?: system?.title.orEmpty())
     val detail = if (episode != null) {
         "الموسم ${episode.seasonNumber} • الحلقة ${episode.episodeNumber}"
     } else {
@@ -1961,7 +2015,7 @@ fun NewEpisodeAlertOverlay(
                 )
                 if (!popup.summary) {
                     Text(
-                        text = popup.seriesName.orEmpty(),
+                        text = v6DisplayTitle(popup.seriesName.orEmpty()),
                         color = colors.text,
                         fontSize = if (isTv) 20.sp else 17.sp,
                         fontWeight = FontWeight.Black,

@@ -17,6 +17,100 @@ internal data class SmartHomeRecommendationResult(
     val featuredCandidates: List<ContentItem>,
 )
 
+private data class RankedFeatured(val item: ContentItem, val key: String, val score: Int)
+
+private fun featuredRankedCompare(a: RankedFeatured, b: RankedFeatured): Int {
+    val scoreCmp = b.score.compareTo(a.score)
+    if (scoreCmp != 0) return scoreCmp
+    val ratingCmp = (b.item.rating?.toDoubleOrNull() ?: 0.0)
+        .compareTo(a.item.rating?.toDoubleOrNull() ?: 0.0)
+    if (ratingCmp != 0) return ratingCmp
+    val addedCmp = (b.item.addedAtEpochSeconds ?: 0L)
+        .compareTo(a.item.addedAtEpochSeconds ?: 0L)
+    if (addedCmp != 0) return addedCmp
+    return a.key.compareTo(b.key)
+}
+
+// smartHomeDiversify's within-category order uses the same base score/rating/added tie-breaks
+// and id ascending (compare returns negative for the preferred earlier item).
+private fun featuredDiversifyBaseCompare(a: RankedFeatured, b: RankedFeatured): Int {
+    val scoreCmp = b.score.compareTo(a.score)
+    if (scoreCmp != 0) return scoreCmp
+    val ratingCmp = (b.item.rating?.toDoubleOrNull() ?: 0.0)
+        .compareTo(a.item.rating?.toDoubleOrNull() ?: 0.0)
+    if (ratingCmp != 0) return ratingCmp
+    val addedCmp = (b.item.addedAtEpochSeconds ?: 0L)
+        .compareTo(a.item.addedAtEpochSeconds ?: 0L)
+    if (addedCmp != 0) return addedCmp
+    return a.item.id.compareTo(b.item.id)
+}
+
+/**
+ * Exact bounded collector for the legacy full-pool featured ranking. Within one (type, category)
+ * bucket the diversify order is invariant (category/type penalties are constant), so retaining the
+ * best `limit` entries per bucket is sufficient for at most `limit` picks. Categories are pruned
+ * to the best `limit` categories per content type by their best entry; a category outside that
+ * bound cannot contribute within the 24-pick limit. Keeping top-ranked per-type winners separately
+ * preserves the legacy type-balancer fallback order and ties.
+ */
+private class FeaturedCandidateCollector(
+    private val limit: Int,
+) {
+    private val bucketsByType = HashMap<ContentType, HashMap<String, MutableList<RankedFeatured>>>()
+    private val topRankedByType = HashMap<ContentType, MutableList<RankedFeatured>>()
+    var count: Int = 0
+        private set
+
+    fun add(entry: RankedFeatured) {
+        count += 1
+        val type = entry.item.type
+        val typeBuckets = bucketsByType.getOrPut(type) { HashMap() }
+        val bucket = typeBuckets.getOrPut(entry.item.categoryId) { ArrayList(limit) }
+        var pos = 0
+        while (pos < bucket.size && featuredDiversifyBaseCompare(bucket[pos], entry) <= 0) pos++
+        if (pos < limit) {
+            bucket.add(pos, entry)
+            if (bucket.size > limit) bucket.removeAt(bucket.size - 1)
+        }
+        if (typeBuckets.size > limit * 2) {
+            val kept = typeBuckets.entries.sortedWith { a, b ->
+                featuredDiversifyBaseCompare(a.value.first(), b.value.first())
+            }.take(limit)
+            typeBuckets.clear()
+            for (item in kept) typeBuckets[item.key] = item.value
+        }
+        val topRanked = topRankedByType.getOrPut(type) { ArrayList(4) }
+        var rankedPos = 0
+        while (rankedPos < topRanked.size && featuredRankedCompare(topRanked[rankedPos], entry) <= 0) {
+            rankedPos++
+        }
+        if (rankedPos < 4) {
+            topRanked.add(rankedPos, entry)
+            if (topRanked.size > 4) topRanked.removeAt(topRanked.size - 1)
+        }
+    }
+
+    fun retainedEntries(): List<RankedFeatured> {
+        val result = LinkedHashMap<String, RankedFeatured>()
+        for (typeBuckets in bucketsByType.values) {
+            for (bucket in typeBuckets.values) {
+                for (entry in bucket) {
+                    if (!result.containsKey(entry.key)) result[entry.key] = entry
+                }
+            }
+        }
+        for (top in topRankedByType.values) {
+            for (entry in top) {
+                if (!result.containsKey(entry.key)) result[entry.key] = entry
+            }
+        }
+        return result.values.toList()
+    }
+
+    fun topRanked(type: ContentType, max: Int = 4): List<RankedFeatured> =
+        topRankedByType[type]?.take(max).orEmpty()
+}
+
 internal fun buildSmartHomeRecommendations(
     movies: List<ContentItem>,
     series: List<ContentItem>,
@@ -25,6 +119,14 @@ internal fun buildSmartHomeRecommendations(
     favorites: Set<String>,
     rotationSeed: Int = smartHomeRotationSeed(movies, series, history, favorites),
 ): SmartHomeRecommendationResult {
+    // Identity-keyed display/ranking key cache: comparators/sorts run over the complete catalogs
+    // (69k/18k items) and must not allocate a new "TYPE:id" string per comparison.
+    val homeKeyCache = java.util.IdentityHashMap<ContentItem, String>(
+        (movies.size + series.size + live.size).coerceAtLeast(16),
+    )
+    fun ContentItem.homeKey(): String = homeKeyCache[this]
+        ?: "${type.name}:$id".also { homeKeyCache[this] = it }
+
     val orderedHistory = history.sortedWith(
         compareByDescending<HistoryEntry> { it.updatedAtEpochMs }
             .thenBy { it.key },
@@ -53,11 +155,14 @@ internal fun buildSmartHomeRecommendations(
     val historySeeds = orderedHistory.asSequence()
         .filterNot { it.isLive }
         .mapNotNull(::resolveHistoryItem)
-        .distinctBy { it.smartHomeKey() }
+        .distinctBy { it.homeKey() }
         .take(32)
         .toList()
-    fun isFavorite(item: ContentItem): Boolean = item.smartHomeKey() in favorites
-    val favoriteSeeds = (movies + series).filter(::isFavorite)
+    fun isFavorite(item: ContentItem): Boolean = item.homeKey() in favorites
+    val favoriteSeeds = buildList {
+        movies.forEach { if (isFavorite(it)) add(it) }
+        series.forEach { if (isFavorite(it)) add(it) }
+    }
 
     val categoryWeights = mutableMapOf<String, Int>()
     val genreWeights = mutableMapOf<String, Int>()
@@ -76,14 +181,18 @@ internal fun buildSmartHomeRecommendations(
     }
     favoriteSeeds.forEach { item -> addSignal(item, 120) }
 
-    val movieFreshness = movies.withIndex().associate { (index, item) -> item.smartHomeKey() to smartHomeFreshness(index) }
-    val seriesFreshness = series.withIndex().associate { (index, item) -> item.smartHomeKey() to smartHomeFreshness(index) }
-    val watchedKeys = historySeeds.mapTo(hashSetOf()) { it.smartHomeKey() }
+    val movieFreshness = java.util.IdentityHashMap<ContentItem, Int>(movies.size.coerceAtLeast(16)).apply {
+        movies.forEachIndexed { index, item -> put(item, smartHomeFreshness(index)) }
+    }
+    val seriesFreshness = java.util.IdentityHashMap<ContentItem, Int>(series.size.coerceAtLeast(16)).apply {
+        series.forEachIndexed { index, item -> put(item, smartHomeFreshness(index)) }
+    }
+    val watchedKeys = historySeeds.mapTo(hashSetOf()) { it.homeKey() }
     val affinityScores = mutableMapOf<String, Int>()
     val totalScores = mutableMapOf<String, Int>()
 
     fun score(item: ContentItem): Int {
-        val key = item.smartHomeKey()
+        val key = item.homeKey()
         val categoryScore = (categoryWeights[item.categoryId] ?: 0) * 100
         val genreScore = item.smartHomeGenres().sumOf { genre -> (genreWeights[genre] ?: 0) * 34 }
         val affinityScore = categoryScore + genreScore
@@ -91,26 +200,26 @@ internal fun buildSmartHomeRecommendations(
         val typeScore = (typeWeights[item.type] ?: 0) * 6
         val ratingScore = ((item.rating?.toDoubleOrNull() ?: 0.0) * 90.0).toInt()
         val freshnessScore = when (item.type) {
-            ContentType.MOVIE -> movieFreshness[key] ?: 0
-            ContentType.SERIES -> seriesFreshness[key] ?: 0
+            ContentType.MOVIE -> movieFreshness[item] ?: 0
+            ContentType.SERIES -> seriesFreshness[item] ?: 0
             ContentType.LIVE -> 0
         }
         return (affinityScore + typeScore + ratingScore + freshnessScore).also { totalScores[key] = it }
     }
 
-    val candidatePool = (movies + series).asSequence()
-        .filterNot { it.smartHomeKey() in watchedKeys }
+    val candidatePool = (movies.asSequence() + series.asSequence())
+        .filterNot { it.homeKey() in watchedKeys }
         .onEach(::score)
         .sortedWith(
-            compareByDescending<ContentItem> { totalScores[it.smartHomeKey()] ?: 0 }
+            compareByDescending<ContentItem> { totalScores[it.homeKey()] ?: 0 }
                 .thenByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }
                 .thenByDescending { it.addedAtEpochSeconds ?: 0L }
-                .thenBy { it.smartHomeKey() },
+                .thenBy { it.homeKey() },
         )
         .toList()
 
     val affinityCandidates = candidatePool
-        .filter { (affinityScores[it.smartHomeKey()] ?: 0) > 0 }
+        .filter { (affinityScores[it.homeKey()] ?: 0) > 0 }
         .take(160)
     val needsBecauseDiversification = affinityCandidates
         .groupingBy(ContentItem::categoryId)
@@ -119,10 +228,10 @@ internal fun buildSmartHomeRecommendations(
         .any { count -> count > 4 }
     val becauseCandidates = if (needsBecauseDiversification) {
         (affinityCandidates + candidatePool.asSequence()
-            .filter { (affinityScores[it.smartHomeKey()] ?: 0) <= 0 }
+            .filter { (affinityScores[it.homeKey()] ?: 0) <= 0 }
             .take(80)
             .toList())
-            .distinctBy { it.smartHomeKey() }
+            .distinctBy { it.homeKey() }
     } else {
         affinityCandidates
     }
@@ -131,10 +240,11 @@ internal fun buildSmartHomeRecommendations(
         baseScores = totalScores,
         limit = 14,
         maxPerCategory = 4,
+        keyOf = { it.homeKey() },
     )
-    val becauseKeys = becauseYouWatched.mapTo(hashSetOf()) { it.smartHomeKey() }
+    val becauseKeys = becauseYouWatched.mapTo(hashSetOf()) { it.homeKey() }
     val suggestedCandidates = candidatePool.asSequence()
-        .filterNot { it.smartHomeKey() in becauseKeys }
+        .filterNot { it.homeKey() in becauseKeys }
         .take(220)
         .toList()
     val suggestedWindow = smartHomeRecommendationWindow(
@@ -142,7 +252,7 @@ internal fun buildSmartHomeRecommendations(
         rotationSeed = rotationSeed,
     )
     val minimumSuggestedPerType = 8
-    val suggestedWindowKeys = suggestedWindow.mapTo(hashSetOf()) { it.smartHomeKey() }
+    val suggestedWindowKeys = suggestedWindow.mapTo(hashSetOf()) { it.homeKey() }
     val hasSuggestedMovies = suggestedCandidates.any { it.type == ContentType.MOVIE }
     val hasSuggestedSeries = suggestedCandidates.any { it.type == ContentType.SERIES }
     val movieDeficit = if (hasSuggestedMovies && hasSuggestedSeries) {
@@ -158,25 +268,27 @@ internal fun buildSmartHomeRecommendations(
     val suggestedPool = (
         suggestedWindow +
             suggestedCandidates.asSequence()
-                .filter { it.type == ContentType.MOVIE && it.smartHomeKey() !in suggestedWindowKeys }
+                .filter { it.type == ContentType.MOVIE && it.homeKey() !in suggestedWindowKeys }
                 .take(movieDeficit)
                 .toList() +
             suggestedCandidates.asSequence()
-                .filter { it.type == ContentType.SERIES && it.smartHomeKey() !in suggestedWindowKeys }
+                .filter { it.type == ContentType.SERIES && it.homeKey() !in suggestedWindowKeys }
                 .take(seriesDeficit)
                 .toList()
         )
-        .distinctBy { it.smartHomeKey() }
+        .distinctBy { it.homeKey() }
     val diversifiedSuggested = smartHomeDiversify(
         candidates = suggestedPool,
         baseScores = totalScores,
         limit = minOf(72, suggestedPool.size),
         maxPerCategory = 3,
+        keyOf = { it.homeKey() },
     )
     val suggested = smartHomeBalanceContentTypes(
         candidates = diversifiedSuggested + suggestedPool,
         limit = 24,
         minimumPerType = minimumSuggestedPerType,
+        keyOf = { it.homeKey() },
     )
 
     val popularMovies = movies.sortedWith(
@@ -190,55 +302,100 @@ internal fun buildSmartHomeRecommendations(
             .thenBy { it.id },
     ).take(22)
 
-    val rawFeaturedPool = sequenceOf(
-        suggested,
-        becauseYouWatched,
-        popularMovies,
-        popularSeries,
-        movies,
-        series,
-    ).flatten()
-        .filter { !it.backdropUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
-        .distinctBy { it.smartHomeKey() }
-        .toList()
+    // Exact bounded featured-pool ranking: stream the catalog once and keep the bounded winners
+    // needed to reproduce the build-78 diversify + type-balance result identity/order without
+    // materializing or sorting the complete 69k+18k artwork pool. Unlike the fix1 top-2 shortcut,
+    // this preserves smartHomeDiversify's fallback after every category reaches its cap.
+    val featuredLimit = 24
+    val featuredPrefix = buildList {
+        addAll(suggested)
+        addAll(becauseYouWatched)
+        addAll(popularMovies)
+        addAll(popularSeries)
+    }
+    val featuredRaw = FeaturedCandidateCollector(featuredLimit)
+    val featuredUnwatched = FeaturedCandidateCollector(featuredLimit)
+    val seenFeaturedKeys = HashSet<String>((movies.size + series.size).coerceAtLeast(16))
 
-    // Cinema Mode keeps the hero fresh when enough alternatives exist. A watched title
-    // can still be used as a fail-safe when the catalog is small, but it will not crowd
-    // out undiscovered content on normal catalogs.
-    val unwatchedFeaturedPool = rawFeaturedPool.filterNot { it.smartHomeKey() in watchedKeys }
-    val freshFeaturedPool = if (unwatchedFeaturedPool.size >= 8) {
-        unwatchedFeaturedPool
-    } else {
-        rawFeaturedPool
+    fun considerFeatured(item: ContentItem) {
+        if (item.backdropUrl.isNullOrBlank() && item.posterUrl.isNullOrBlank()) return
+        val key = item.homeKey()
+        if (!seenFeaturedKeys.add(key)) return
+        val recommendationScore = (totalScores[key] ?: 0) / 6
+        val entry = RankedFeatured(
+            item = item,
+            key = key,
+            score = item.smartHomeHeroQualityScore() + recommendationScore,
+        )
+        featuredRaw.add(entry)
+        if (key !in watchedKeys) featuredUnwatched.add(entry)
     }
 
-    // Backdrops are preferred by the quality score, but never globally filter the pool by
-    // artwork shape. Some providers expose backdrops for series while movies have poster
-    // artwork only; filtering the whole pool would silently remove movies from the hero.
-    // Keeping the full fresh pool lets the final type balancer preserve Movies / Series
-    // representation while still ranking real backdrops first whenever they are available.
-    val cinemaFeaturedPool = freshFeaturedPool
+    featuredPrefix.forEach(::considerFeatured)
+    movies.forEach(::considerFeatured)
+    series.forEach(::considerFeatured)
 
-    val heroScores = cinemaFeaturedPool.associate { item ->
-        val recommendationScore = (totalScores[item.smartHomeKey()] ?: 0) / 6
-        item.smartHomeKey() to (item.smartHomeHeroQualityScore() + recommendationScore)
+    val freshFeatured = if (featuredUnwatched.count >= 8) featuredUnwatched else featuredRaw
+    val freshRetained = freshFeatured.retainedEntries()
+        .sortedWith { a, b -> featuredRankedCompare(a, b) }
+
+    val diversifiedFeatured = ArrayList<RankedFeatured>(minOf(featuredLimit, freshRetained.size))
+    run {
+        val remaining = freshRetained.toMutableList()
+        val categoryCounts = HashMap<String, Int>()
+        val typeCounts = HashMap<ContentType, Int>()
+
+        fun dynamicCompare(a: RankedFeatured, b: RankedFeatured): Int {
+            val aScore = a.score -
+                (categoryCounts[a.item.categoryId] ?: 0) * 1_600 -
+                (typeCounts[a.item.type] ?: 0) * 120
+            val bScore = b.score -
+                (categoryCounts[b.item.categoryId] ?: 0) * 1_600 -
+                (typeCounts[b.item.type] ?: 0) * 120
+            var result = aScore.compareTo(bScore)
+            if (result != 0) return result
+            result = (a.item.rating?.toDoubleOrNull() ?: 0.0)
+                .compareTo(b.item.rating?.toDoubleOrNull() ?: 0.0)
+            if (result != 0) return result
+            result = (a.item.addedAtEpochSeconds ?: 0L)
+                .compareTo(b.item.addedAtEpochSeconds ?: 0L)
+            if (result != 0) return result
+            return b.item.id.compareTo(a.item.id)
+        }
+
+        val limit = minOf(featuredLimit, freshFeatured.count)
+        while (diversifiedFeatured.size < limit && remaining.isNotEmpty()) {
+            var bestAnyIndex = -1
+            var bestUnderIndex = -1
+            for (index in remaining.indices) {
+                val item = remaining[index]
+                if (bestAnyIndex < 0 || dynamicCompare(item, remaining[bestAnyIndex]) > 0) {
+                    bestAnyIndex = index
+                }
+                if ((categoryCounts[item.item.categoryId] ?: 0) < 2) {
+                    if (bestUnderIndex < 0 || dynamicCompare(item, remaining[bestUnderIndex]) > 0) {
+                        bestUnderIndex = index
+                    }
+                }
+            }
+            val bestIndex = if (bestUnderIndex >= 0) bestUnderIndex else bestAnyIndex
+            if (bestIndex < 0) break
+            val best = remaining.removeAt(bestIndex)
+            diversifiedFeatured += best
+            categoryCounts[best.item.categoryId] = (categoryCounts[best.item.categoryId] ?: 0) + 1
+            typeCounts[best.item.type] = (typeCounts[best.item.type] ?: 0) + 1
+        }
     }
-    val rankedFeatured = cinemaFeaturedPool.sortedWith(
-        compareByDescending<ContentItem> { heroScores[it.smartHomeKey()] ?: 0 }
-            .thenByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }
-            .thenByDescending { it.addedAtEpochSeconds ?: 0L }
-            .thenBy { it.smartHomeKey() },
-    )
-    val diversifiedFeatured = smartHomeDiversify(
-        candidates = rankedFeatured,
-        baseScores = heroScores,
-        limit = minOf(24, rankedFeatured.size),
-        maxPerCategory = 2,
-    )
+
+    val rankedFallback = (
+        freshFeatured.topRanked(ContentType.MOVIE) +
+            freshFeatured.topRanked(ContentType.SERIES)
+        ).sortedWith { a, b -> featuredRankedCompare(a, b) }
     val featuredCandidates = smartHomeBalanceContentTypes(
-        candidates = diversifiedFeatured + rankedFeatured,
+        candidates = diversifiedFeatured.map { it.item } + rankedFallback.map { it.item },
         limit = 8,
         minimumPerType = 4,
+        keyOf = { it.homeKey() },
     ).map(ContentItem::withHomeHeroMetadataToken)
 
     val liveById = live.associateBy(ContentItem::id)
@@ -283,10 +440,11 @@ private fun smartHomeBalanceContentTypes(
     candidates: List<ContentItem>,
     limit: Int,
     minimumPerType: Int,
+    keyOf: (ContentItem) -> String = { it.smartHomeKey() },
 ): List<ContentItem> {
     if (limit <= 0 || candidates.isEmpty()) return emptyList()
 
-    val unique = candidates.distinctBy { it.smartHomeKey() }
+    val unique = candidates.distinctBy(keyOf)
     val movieCandidates = unique.filter { it.type == ContentType.MOVIE }
     val seriesCandidates = unique.filter { it.type == ContentType.SERIES }
     if (movieCandidates.isEmpty() || seriesCandidates.isEmpty()) return unique.take(limit)
@@ -314,9 +472,9 @@ private fun smartHomeBalanceContentTypes(
         }
     }
 
-    val selectedKeys = selected.mapTo(hashSetOf()) { it.smartHomeKey() }
+    val selectedKeys = selected.mapTo(hashSetOf(), keyOf)
     unique.asSequence()
-        .filterNot { it.smartHomeKey() in selectedKeys }
+        .filterNot { keyOf(it) in selectedKeys }
         .take((limit - selected.size).coerceAtLeast(0))
         .forEach { selected += it }
     return selected.take(limit)
@@ -327,6 +485,7 @@ private fun smartHomeDiversify(
     baseScores: Map<String, Int>,
     limit: Int,
     maxPerCategory: Int = Int.MAX_VALUE,
+    keyOf: (ContentItem) -> String = { it.smartHomeKey() },
 ): List<ContentItem> {
     if (limit <= 0 || candidates.isEmpty()) return emptyList()
     val remaining = candidates.toMutableList()
@@ -334,22 +493,36 @@ private fun smartHomeDiversify(
     val categoryCounts = mutableMapOf<String, Int>()
     val typeCounts = mutableMapOf<ContentType, Int>()
 
+    fun compare(a: ContentItem, b: ContentItem): Int {
+        val aScore = (baseScores[keyOf(a)] ?: 0) -
+            (categoryCounts[a.categoryId] ?: 0) * 1_600 -
+            (typeCounts[a.type] ?: 0) * 120
+        val bScore = (baseScores[keyOf(b)] ?: 0) -
+            (categoryCounts[b.categoryId] ?: 0) * 1_600 -
+            (typeCounts[b.type] ?: 0) * 120
+        var result = aScore.compareTo(bScore)
+        if (result != 0) return result
+        result = (a.rating?.toDoubleOrNull() ?: 0.0).compareTo(b.rating?.toDoubleOrNull() ?: 0.0)
+        if (result != 0) return result
+        result = (a.addedAtEpochSeconds ?: 0L).compareTo(b.addedAtEpochSeconds ?: 0L)
+        if (result != 0) return result
+        return b.id.compareTo(a.id)
+    }
+
     while (selected.size < limit && remaining.isNotEmpty()) {
-        val underCategoryCap = remaining.filter { item ->
-            (categoryCounts[item.categoryId] ?: 0) < maxPerCategory
-        }
-        val source = if (underCategoryCap.isNotEmpty()) underCategoryCap else remaining
-        val best = source.maxWithOrNull(
-            compareBy<ContentItem> { item ->
-                val categoryPenalty = (categoryCounts[item.categoryId] ?: 0) * 1_600
-                val typePenalty = (typeCounts[item.type] ?: 0) * 120
-                (baseScores[item.smartHomeKey()] ?: 0) - categoryPenalty - typePenalty
+        var bestIndex = -1
+        var bestAnyIndex = -1
+        var bestUnderIndex = -1
+        for (index in remaining.indices) {
+            val item = remaining[index]
+            if (bestAnyIndex < 0 || compare(item, remaining[bestAnyIndex]) > 0) bestAnyIndex = index
+            if ((categoryCounts[item.categoryId] ?: 0) < maxPerCategory) {
+                if (bestUnderIndex < 0 || compare(item, remaining[bestUnderIndex]) > 0) bestUnderIndex = index
             }
-                .thenBy { it.rating?.toDoubleOrNull() ?: 0.0 }
-                .thenBy { it.addedAtEpochSeconds ?: 0L }
-                .thenByDescending { it.id },
-        ) ?: break
-        remaining.remove(best)
+        }
+        bestIndex = if (bestUnderIndex >= 0) bestUnderIndex else bestAnyIndex
+        if (bestIndex < 0) break
+        val best = remaining.removeAt(bestIndex)
         selected += best
         categoryCounts[best.categoryId] = (categoryCounts[best.categoryId] ?: 0) + 1
         typeCounts[best.type] = (typeCounts[best.type] ?: 0) + 1

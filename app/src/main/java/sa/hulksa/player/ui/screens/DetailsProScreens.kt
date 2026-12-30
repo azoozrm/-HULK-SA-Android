@@ -101,6 +101,8 @@ import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
 import sa.hulksa.player.ui.components.SeriesCatalogBoxedCard
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 
 private const val DETAILS_PRO_FOCUS_DELAY_MS = 90L
@@ -333,7 +335,7 @@ fun MovieDetailsProScreen(
                 if (!backdrop.isNullOrBlank()) {
                     AsyncImage(
                         model = backdrop,
-                        contentDescription = item.name,
+                        contentDescription = v6DisplayTitle(item.name),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
@@ -386,7 +388,7 @@ fun MovieDetailsProScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = item.name,
+                        text = v6BidiIsolate(v6DisplayTitle(item.name)),
                         color = colors.text,
                         fontSize = metrics.titleSizeSp.sp,
                         lineHeight = (metrics.titleSizeSp + 5).sp,
@@ -583,10 +585,8 @@ internal fun detailsProDurationLabel(durationMs: Long?): String? {
     }
 }
 
-internal fun detailsProRatingLabel(raw: String?): String? {
-    val value = raw?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
-    return String.format(Locale.US, "%.1f", value)
-}
+internal fun detailsProRatingLabel(raw: String?): String? =
+    sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
 @Composable
 fun SeriesDetailsProScreen(
@@ -939,7 +939,7 @@ fun SeriesDetailsProScreen(
                     if (!backdrop.isNullOrBlank()) {
                         AsyncImage(
                             model = backdrop,
-                            contentDescription = series.name,
+                            contentDescription = v6DisplayTitle(series.name),
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
                         )
@@ -991,7 +991,7 @@ fun SeriesDetailsProScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = series.name,
+                            text = v6BidiIsolate(v6DisplayTitle(series.name)),
                             color = colors.text,
                             fontSize = metrics.titleSizeSp.sp,
                             lineHeight = (metrics.titleSizeSp + 5).sp,
@@ -1744,10 +1744,8 @@ private fun detailsProHasInformation(details: ContentDetails?): Boolean =
         !details?.director.isNullOrBlank() ||
         !details?.cast.isNullOrBlank()
 
-private fun detailsProRating(raw: String?): String? {
-    val value = raw?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
-    return String.format(Locale.US, "%.1f", value)
-}
+private fun detailsProRating(raw: String?): String? =
+    sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
 private fun detailsProMovieDuration(durationMs: Long?): String? {
     val minutes = durationMs?.takeIf { it > 0L }?.div(60_000L) ?: return null
@@ -1794,7 +1792,7 @@ private fun detailsProUsefulEpisodeTitle(episode: Episode): String? {
         "episode ${episode.episodeNumber}",
         "ep ${episode.episodeNumber}",
     ).any { normalized == it.lowercase(Locale.ROOT) }
-    return title.takeUnless { generic }
+    return v6DisplayTitle(title).takeUnless { generic }
 }
 
 private fun detailsProMovieDownloadLabel(download: OfflineDownload?): String = when (download?.status) {

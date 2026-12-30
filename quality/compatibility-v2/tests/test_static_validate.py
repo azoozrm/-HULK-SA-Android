@@ -140,6 +140,54 @@ AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> when (event.type) {
             result = next(check for check in checks if check.id == "production-test-hooks-absent")
             self.assertEqual("FAIL", result.status)
 
+    def test_production_fixture_guard_rejects_excluded_names_and_demo_markers(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            logo_sha = self.fixture(root)
+            (root / "app/src/main/assets").mkdir(parents=True)
+            (root / "app/src/main/assets/NEO4K-Horizon-Gold-V6.html").write_text(
+                "<html>PIN 1234</html>", encoding="utf-8"
+            )
+            result = next(
+                check for check in MODULE.validate_repo(root, logo_sha)
+                if check.id == "production-fixture-guard"
+            )
+            self.assertEqual("FAIL", result.status)
+
+    def test_production_fixture_guard_allows_clean_main_and_test_fixtures(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            logo_sha = self.fixture(root)
+            (root / "app/src/test").mkdir(parents=True)
+            (root / "app/src/test/FixtureTest.kt").write_text("PIN 1234 HG-001", encoding="utf-8")
+            result = next(
+                check for check in MODULE.validate_repo(root, logo_sha)
+                if check.id == "production-fixture-guard"
+            )
+            self.assertEqual("PASS", result.status)
+
+    def test_apk_fixture_guard_rejects_excluded_marker(self) -> None:
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as temp:
+            apk = Path(temp) / "candidate.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("AndroidManifest.xml", b"binary")
+                archive.writestr("assets/demo.txt", "DEMO-1234".encode())
+            check = MODULE.validate_apk(apk)[0]
+            self.assertEqual("FAIL", check.status)
+
+    def test_apk_fixture_guard_passes_clean_candidate(self) -> None:
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as temp:
+            apk = Path(temp) / "candidate.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("AndroidManifest.xml", b"binary")
+                archive.writestr("assets/license.txt", b"SIL OPEN FONT LICENSE")
+            check = MODULE.validate_apk(apk)[0]
+            self.assertEqual("PASS", check.status)
+
     def test_missing_tv_density_asset_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

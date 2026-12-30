@@ -201,7 +201,8 @@ class CatalogScreenEntryPerformanceContractTest(unittest.TestCase):
 
         self.assertIn("contentKeys: List<String>", source)
         self.assertIn("contentKeyIndex[remembered.itemKey]", source)
-        self.assertIn("List(contentKeys.size) { FocusRequester() }", source)
+        self.assertIn("internal class TvCatalogFocusRequesters", source)
+        self.assertNotIn("List(contentKeys.size) { FocusRequester() }", source)
         self.assertNotIn("content.map {", source)
         self.assertNotIn("contentKeys.indexOf(", source)
         self.assertNotIn("contentKeys.associateWith", source)

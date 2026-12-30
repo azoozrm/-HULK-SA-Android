@@ -46,13 +46,16 @@ class MobileLiveUxQualificationTest(unittest.TestCase):
         app = self.read(HULK_APP)
         bottom_nav = self.read(BOTTOM_NAV)
         self.assertIn("val applySafeDrawingInsets =", app)
+        # Astra V6 applies safe drawing once across phone Home plus every other non-TV shell
+        # surface (except full-screen Player/Login and the notification center owner).
         safe_policy = re.compile(
-            r"!isTv\s*&&\s*!isPhoneHome\s*&&\s*"
+            r"!isTv\s*&&\s*"
             r"state\.screen != HulkScreen\.PLAYER\s*&&\s*"
             r"state\.screen != HulkScreen\.LOGIN",
             re.DOTALL,
         )
         self.assertRegex(app, safe_policy)
+        self.assertNotIn("!isPhoneHome &&", app)
         self.assertIn("Modifier.windowInsetsPadding(WindowInsets.safeDrawing)", app)
         self.assertIn("adaptiveUi.navigationType != HulkNavigationType.RAIL", app)
         self.assertIn("StableMobileBottomNavigation(", app)
