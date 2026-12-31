@@ -3059,3 +3059,204 @@ navigation-performance corrections for the production Home/Movies/Series paths. 
 production-Compose visual/interaction/performance evidence is recorded in
 `reports/2026/neo4k-horizon-gold-v6-b01/rounds/r04k/`; owner visual/behavior acceptance remains
 PENDING and Sol independent review remains PENDING.
+
+## 22. Batch 02 implementation record (2026-12-30)
+
+Scope: NEO 4K Horizon Gold V6 Batch 02 (`neo4k-horizon-gold-v6-b02`, LOCAL_ROUND) implements
+P02 Launch and identity, P05 Live, P06 Details and P07 Search/Favorites on official base
+`eb817e317b0a8c2012397135fa9f4d5f7d1e4675`. This record is an implementation and evidence
+handoff note; it does not grant publication, signing, installation, release or owner visual
+acceptance. Owner acceptance remains **PENDING** and independent Sol review remains **PENDING**.
+
+Applied V6 contract:
+
+- Shared approved tokens are exposed through `v6SurfaceColors()` and
+  `HulkV6Colors.asLegacySurfacePalette()`; V6 matte canvas, raised/end sheet gradient at 140°
+  held at 74%, neutral rule lines, gold action/gold-bright focus and danger roles are used by
+  the affected P02/P05/P06/P07 surfaces. Legacy defaults stay intact for unported callers.
+- Shared V6 helpers in `V6ScreenSurfaces.kt` own the opaque sheet surface, canvas surface,
+  loading screen and centered empty/recovery state. `EntryActionButton`, `EntryNotice` and
+  `EntrySwitchVisual` preserve callbacks and semantics with V6 pills, sheets and focus edges.
+- Permanent §21.8 exceptions remain in force: original Movie/Series/Channel/Continue Watching
+  content-card families and original IBM Plex Sans Arabic typography, sizes and weights are
+  not replaced by V6 display fonts or `AstraPosterCard`. V6 applies to surrounding surfaces,
+  focus edges, headers, dialogs, metadata, tabs, buttons and empty/loading states.
+
+P02 Launch and identity:
+
+- Boot/profile loading and switching surfaces use the V6 matte canvas and fitted NEO 4K mark.
+- Login uses the approved V6 environment, artwork scrim, physically right-anchored login sheet
+  on TV/wide windows, V6 fields/options/notices and focus edges; authentication classification,
+  field targeting, validation, pairing, subscription QR and input preservation remain in their
+  existing owners.
+- Pairing and growth QR dialogs use V6 sheet gradients, neutral rules, focus edges and clear
+  creating/claimed/consuming/expired/error states; no secret or live payload is added to logs
+  or fixtures.
+- Profile picker, entry options, profile management/editor, create/edit/delete confirmation,
+  profile-limit notice and both PIN/parental owners use V6 sheets, cards, rows, notices and
+  focus edges while preserving fail-closed profile/Kids/parental ownership, protected-profile
+  rules, cancellation and keypad behavior. Deletion never targets the primary or final
+  profile; long profile names wrap instead of truncating required identity.
+
+P05 Live:
+
+- Wide/TV Live uses a persistent vertical category pane with full category names, counts,
+  favorites/recent/server rows, management trigger and focus restoration beside the channel
+  list and preview; touch/short windows use the existing category drawer. The approval test
+  helper `v6LiveCategoryCounts` counts stable identities without rewriting provider category
+  names. Category manager, empty/loading/error/offline states, channel rows, preview stage and
+  `LiveChannelBrowser` use V6 surfaces while preserving current-versus-focused preview
+  identity, stale-preview suppression and favorites/focus handoff ownership.
+
+P06 Details and P07 Search/Favorites:
+
+- Movie/Series polished TV details use the approved landscape composition: artwork physically
+  left and reading/action column physically right with compact facts, resume, tabs, related and
+  episode trajectories. Touch, Kids, download panel/dialog and related drill-down keep their
+  existing models, canonical IDs, callbacks, resume and return behavior while adopting V6
+  surfaces, focus edges, headers and states. Series episode download panels use the same V6
+  download sheet as movies.
+- Global Search composes the shared V6 shell header (including notification entry) with V6
+  query field, filters, history/results and loading/empty/cache/offline/error states; cursor,
+  first-character/debounce behavior, IME/Back, voice denial feedback, stable result identity
+  and route restoration remain in their existing owners. Favorites and its type filters/empty/
+  recovery states use V6 surfaces/header while retaining the original card families and
+  deterministic removal focus transfer.
+
+Shared shell header performance: the primary tab-label widths are cached deterministically and the
+TV/wide header avoids unnecessary subcomposition and width-listener state updates while preserving
+the same V6 header, tab underline/focus edge, overflow menu and utility glyph buttons. Header tab
+rendering keeps the approved FocusButton visual/semantics contract; the existing source-level
+compatibility assertions that named the old header internals were updated to the equivalent
+optimized owners in the same Batch 02 scope.
+
+Adaptive and qualification:
+
+- The implementation honors the approved adaptive contract across TV, Phone, Tablet and
+  Foldable including window breakpoints, compact/short layouts, safe/IME insets, RTL order,
+  long mixed text, font-scale pressure and physical pane order. Qualification evidence records
+  the 44 window profiles × 4 font scales matrix, focused behavior tests, production Compose
+  visual capture from isolated test fixtures, before/after comparison, and matched baseline
+  performance under `reports/2026/neo4k-horizon-gold-v6-b02/rounds/r01/`.
+- Capture is authorized only for isolated local lab/test surfaces with synthetic fixtures;
+  no owner-device capture, install, signing, release, commit, push, PR or Batch 03/04/05 work
+  is performed by this round. Physical-device qualification remains separate and release
+  blocking; owner review of the exact candidate remains PENDING.
+
+### r01-fix1 correction amendment (2026-12-30)
+
+Scope: LOCAL_ROUND correction of the Batch 02 r01 candidate on the same official base
+`eb817e317b0a8c2012397135fa9f4d5f7d1e4675`; no commit, push, PR, CI, signing, install, merge,
+release, version bump or Batch 03/04/05 work. Owner acceptance and independent review remain
+**PENDING**; physical qualification remains **NOT RUN (Mode B, release-blocking)**.
+
+- **Frozen content cards (owner clarification):** all existing content cards are frozen:
+  Movie, Series, Channel and Continue Watching cards, including dimensions, typography, artwork,
+  borders, colors, focus, animations, titles, metadata, quality cues, favorites, interaction,
+  formatting and internal spacing. Accepted card implementations were restored byte-for-byte to
+  official base `eb817e31` where r01 had modified them (`ChannelListItem`, `BrowserChannelRow`
+  and the affected episode/hero poster card internals); the resulting candidate has no card
+  function diff against the official base, and `HulkComponents.kt` differs from HEAD only in the
+  shared `FocusButton` optimization. Search/Favorites layout consistency is page/container level
+  only. Evidence: `evidence/CARD-FREEZE-PROOF.md/.json` and `card-freeze.diff`.
+- **Live category management (owner r01-fix1 correction):** Live category management is
+  unified with the existing Movies/Series category management panel and centered in the
+  viewport on TV/wide surfaces (`CategoryManagerDialog`, `centeredTvPanel = isTv`), preserving
+  full provider names, visibility toggles, reorder/commit behavior and focus restoration.
+- **Login (owner override):** complete TV login panel is centered horizontally and vertically in
+  the usable viewport (tolerance 2.5dp, verified at 960x540, 1280x720 and 1920x1080 including
+  150%/200% text and constrained 200% reachability). Cinematic background, logo, typography,
+  field dimensions and authentication behavior are preserved. C11 password eye control exposes
+  `اظهار كلمة المرور`/`اخفاء كلمة المرور` with state descriptions and preserves masking, cursor,
+  focus, field value and submission behavior; compact phones keep their approved layout.
+- **Live counts/empty/adaptive:** category counts derive from canonical eligible membership, so
+  Recent and the affected 4K category remain stable across repeated switching, overlapping
+  categories, favorites/history changes and profile isolation. Empty provider, empty favorites,
+  empty recent, zero search matches and failure are distinct states while categories, category
+  manager and truthful preview/empty-preview surfaces remain reachable and stale previews are
+  suppressed. Expanded touch 840–1059dp landscape uses physical-right channels / physical-left
+  preview; wide touch >=1060dp uses three-column Live; book posture splits safe panes around the
+  hinge; selection, preview, scroll, focus and playback requests survive resize/rotation.
+- **Search keyboard/focus:** the temporary IME-visible editing effect was removed; BACK KeyDown/
+  KeyUp is consumed once per sequence; explicit Search/Done IME actions share synchronous latest
+  query capture and a duplicate-submit guard; DirectionUp reaches the shell-header route only
+  when valid; obsolete rail focus requesters were removed. Production Compose tests exercise the
+  actual InputConnection Search/Done actions, rapid Arabic/English typing, immediate submit,
+  duplicate actions, cancelled/stale projections, clear/BACK and focus journeys including
+  header/mic/filter/results/history/return-from-details.
+- **Voice search presentation:** the production `VoiceSearchDelegate`/platform boundary drives a
+  V6 in-composition modal overlay (not an injected notice) with listening/progress/cancel/retry,
+  permission/denial, unavailable/service/no-match/error and stale-callback rejection states.
+  Recognition/permission ownership remains unchanged and tests/captures use only a controlled
+  fake platform (no real microphone or private data).
+- **Details:** TV Movie/Series title 4-line caps were removed so long Arabic/English/mixed titles
+  wrap naturally inside safe scrolling bounds; metadata, actions, tabs, seasons and episodes stay
+  reachable at 150%/200%. Season-to-episode playback requests and BACK restoration preserve the
+  selected/scrolled episodes context; related/resume/favorites/downloads/Kids owners are intact.
+- **Profiles/PIN:** profile deletion confirmation is a true in-composition modal (background
+  pointer/scrim consumption, focus group/trap, default cancel, exact origin focus restoration on
+  dismiss, duplicate/stale-target rejection) while protected/primary/last/Kids/PIN/lockout/
+  isolation rules remain unchanged. The management limit notice
+  `وصلت إلى الحد الأقصى لعدد الملفات الشخصية` stays visible at constrained heights and 200%.
+- **Visual/traceability/performance:** traceability anchors now resolve to actual functions and
+  line numbers in the frozen candidate (fixing HG-014/HG-017 and all rows); identical pairs
+  HG-017/HG-293 and HG-083/HG-164 are audited as coverage aliases with distinguishing evidence.
+  Matched performance uses fixed actual-interaction workloads (Live category switching, held
+  D-pad, channel focus/preview, rapid Search typing/projection, Favorites filter/removal, Details
+  tabs/seasons/episodes/BACK) with warmups, alternating matched pairs, median/p95/CPU/allocations
+  and interaction quality counters; raw attempts are preserved and host contention is separated
+  from reproducible regressions.
+
+### r01-fix2 correction amendment (2026-12-31)
+
+Scope: LOCAL_ROUND owner-directed refinement and Sol technical/visual review corrections on the
+same official base `eb817e317b0a8c2012397135fa9f4d5f7d1e4675` and preserved prior candidate
+`neo4k-horizon-gold-v6-b02-r01-fix1-94c3e61fe385a13b`; no commit, push, PR, CI, signing, install,
+merge, release, version bump or Batch 03/04/05 work. Owner visual/behavior acceptance and Sol
+independent review remain **PENDING**; physical qualification remains **NOT RUN (Mode B,
+release-blocking)**.
+
+- **Live category presentation (owner refinement):** persistent Live category output and the
+  compact drawer both use the accepted Movies/Series `V6CategoryPane` presentation: server
+  provider rows use the shared `V6CategoryRow` without any provider TV icon or icon gap; only
+  built-in rows keep their existing icons (`كل القنوات`, `المفضلة`, `متابعة المشاهدة`; the
+  owner-requested recent label now matches Movies/Series instead of `اخر مشاهدة`); labels are
+  physically right, counts share the physical-left edge, `الفئات` is physically right and
+  `ادارة الفئات` physically left; catalog adaptive safe/design margins, 1dp utility divider and
+  `V6_CATALOG_PANE_GAP_U` on both sides, header/list padding, protected header clearance,
+  adaptive `tightSpacing`, complete natural wrapping, focus/selected distinction and canonical
+  counts are shared. Provider strings, source symbols, IDs, counts, category order/visibility,
+  favorites, recent history, channel rows, preview geometry, playback browser and centered
+  management dialog are unchanged.
+- **Foldable Live/Details (FIX1 capture corrections):** the Live root uses the existing
+  `AbsoluteAlignment.TopLeft` physical-coordinate pattern so book posture places channels in the
+  physical-right safe pane, preview in the physical-left safe pane and keeps the category drawer
+  reachable; tabletop Live renders the contextual visual surface in the actual upper safe pane
+  and interactive content in the lower safe pane. Touch Movie/Series Details resolve actual safe
+  pane bounds through `v6LocalPanePlan`: tabletop renders context above and interactive content
+  below; book renders context/interactive in separate safe panes; favorite/download/play controls
+  and tabs stay fully inside the active safe pane and never cross the simulated hinge.
+  Focused details actions survive action-bar layout regrouping on posture resize. Evidence
+  corrects the FIX1 mislabeled tabletop font-scale capture (150% vs 100%) and keeps prior
+  captures preserved with accurate attribution.
+- **Behavioral evidence:** production Compose tests now prove Search field UP reaches the actual
+  persistent shell header target and DOWN returns to the exact field; a real scrolled Search
+  result opens Details and dispatched BACK restores exact query, filter, item and saved
+  viewport index/offset (`NavigationPosition` viewport fields); Favorites removal covers
+  successor, previous, final-item filter fallback and failed-removal recovery without stale
+  input guard; a non-first scrolled Series episode enters controlled playback and dispatched
+  BACK restores exact episode card focus (saveable return target); TV Login at 960x540 @200%
+  navigates by D-pad to the submit action and proves full button/label/focus bounds after the
+  real scroll.
+- **Performance review corrections:** held D-pad measurement records expected and actual stable
+  channel IDs for every one of the 16 repeated-key events, boundary markers, exceptions and
+  activation counts instead of a single changed boolean; equivalent successful journeys are
+  required before any timing comparison, so the prior baseline 900-focus-failure `-74.58%`
+  figure is not claimed as a speedup. Bounded matched Login/Search rechecks preserve raw runs
+  and honest WATCH/tradeoff classifications; host JVM/Robolectric limits and physical
+  performance NOT RUN remain explicit.
+- **Card freeze:** the §21.8 permanent card exceptions and the 24-function/two-file byte-identity
+  proof remain in force; Search/Favorites refinements remain page/container presentation only.
+  Fresh production Compose evidence, side-by-side Movies/Series/Live category comparisons,
+  Search/Favorites journeys, corrected fold layouts and the single verified reviewer ZIP live
+  under `reports/2026/neo4k-horizon-gold-v6-b02/rounds/r01-fix2/`.

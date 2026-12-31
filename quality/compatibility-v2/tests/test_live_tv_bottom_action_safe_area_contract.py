@@ -25,18 +25,21 @@ class LiveTvBottomActionSafeAreaContractTest(unittest.TestCase):
 
     @staticmethod
     def tv_row(catalog: str) -> str:
-        start = catalog.index("} else if (isTv) {")
-        end = catalog.index("} else {\n            LazyColumn(", start)
+        # R01-FIX2 aligns the persistent Live category pane with the accepted Movies/Series
+        # catalog safe/design gutter expressions and both-side divider gap.
+        start = catalog.index("if (showPersistentCategoryPane && catalog != null) {")
+        end = catalog.index("liveTwoPane -> Row(", start)
         return catalog[start:end]
 
     def test_live_tv_pane_insets_inherit_the_screen_safe_clearance(self) -> None:
         row = self.tv_row(self.live_catalog())
-        self.assertRegex(row, re.compile(r"start\s*=\s*TV_PAGE_GUTTER\b"))
-        self.assertRegex(row, re.compile(r"end\s*=\s*TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP\.dp\b"))
-        self.assertRegex(
-            row,
-            re.compile(r"Arrangement\.spacedBy\(20\.dp\s*-\s*TV_PAGE_GUTTER\)"),
-        )
+        self.assertIn("start = (if (isTv) catalogSafeHorizontalDp else catalogHorizontalPadDp).dp", row)
+        self.assertIn("end = catalogHorizontalPadDp.dp", row)
+        self.assertIn("top = catalogTopPadDp.dp", row)
+        self.assertIn("bottom = catalogBottomPadDp.dp", row)
+        self.assertIn(".padding(end = (v6Metrics.unitDp * V6_CATALOG_PANE_GAP_U).dp)", row)
+        self.assertIn(".width(1.dp)", row)
+        self.assertIn(".padding(start = (v6Metrics.unitDp * V6_CATALOG_PANE_GAP_U).dp)", row)
         self.assertNotIn("horizontal = 8.dp", row)
         self.assertNotIn("TCL", row)
 
@@ -67,19 +70,27 @@ class LiveTvBottomActionSafeAreaContractTest(unittest.TestCase):
         )
 
     def test_live_tv_channel_list_returns_focus_to_the_play_action(self) -> None:
-        row = self.tv_row(self.live_catalog())
+        catalog = self.live_catalog()
+        channels_start = catalog.index("fun LiveChannelsPane(")
+        channels_end = catalog.index("fun LivePreviewPane(", channels_start)
+        channels = catalog[channels_start:channels_end]
         self.assertRegex(
-            row,
+            channels,
             re.compile(r"ChannelListItem\(.*?left\s*=\s*playRequester", re.DOTALL),
         )
 
     def test_live_preview_stage_remains_tv_only_and_mobile_list_path_is_unchanged(self) -> None:
-        text = MAIN_SHELL.read_text(encoding="utf-8")
-        tv_branch = text.index("} else if (isTv) {", text.index("private fun LiveCatalogScreen("))
-        preview = text.index("LivePreviewStage(", tv_branch)
-        mobile_branch = text.index("} else {\n            LazyColumn(", preview)
-        self.assertLess(tv_branch, preview)
+        catalog = self.live_catalog()
+        tv_branch = catalog.index("if (showPersistentCategoryPane && catalog != null) {")
+        channels = catalog.index("LiveChannelsPane(", tv_branch)
+        preview = catalog.index("LivePreviewPane(", channels)
+        mobile_branch = catalog.index("catalog != null -> {", preview)
+        self.assertLess(tv_branch, channels)
+        self.assertLess(channels, preview)
         self.assertLess(preview, mobile_branch)
+        mobile = catalog[mobile_branch:]
+        self.assertIn("if (showTouchPreview)", mobile)
+        self.assertIn("LazyColumn(", mobile)
 
 
 if __name__ == "__main__":

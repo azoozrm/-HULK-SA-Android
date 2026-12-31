@@ -51,8 +51,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.screens.moviesErrorIcon
-import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
 
 /**
  * Scoped bounded-panel maximum width for the entry section, reusing the already accepted
@@ -156,7 +158,7 @@ internal fun EntryNotice(
     singleLine: Boolean = false,
     action: (@Composable () -> Unit)? = null,
 ) {
-    val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
     val shape = RoundedCornerShape(if (compact) 10.dp else 12.dp)
     val displayMessage = entryErrorDisplayText(message)
     val metrics = entryNoticeMetrics(compact)
@@ -164,8 +166,8 @@ internal fun EntryNotice(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0xFF11120D))
-            .border(1.dp, colors.gold.copy(alpha = .35f), shape)
+            .background(v6.toast)
+            .border(1.dp, v6.rule, shape)
             .padding(
                 horizontal = metrics.horizontalPadding,
                 vertical = metrics.verticalPadding,
@@ -186,7 +188,7 @@ internal fun EntryNotice(
                 if (!title.isNullOrBlank()) {
                     Text(
                         text = title,
-                        color = colors.text,
+                        color = v6.text,
                         fontSize = if (compact) 12.sp else 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -195,7 +197,7 @@ internal fun EntryNotice(
                 Text(
                     text = displayMessage,
                     modifier = if (singleLine) Modifier.fillMaxWidth() else Modifier,
-                    color = if (title.isNullOrBlank()) colors.text else colors.textMuted,
+                    color = if (title.isNullOrBlank()) v6.text else v6.secondary,
                     fontSize = metrics.fontSize,
                     lineHeight = metrics.lineHeight,
                     maxLines = if (singleLine) 1 else Int.MAX_VALUE,
@@ -208,7 +210,7 @@ internal fun EntryNotice(
             Icon(
                 imageVector = moviesErrorIcon(networkFailure),
                 contentDescription = null,
-                tint = colors.gold,
+                tint = if (networkFailure) v6.negative else v6.action,
                 modifier = Modifier.size(metrics.iconSize),
             )
         }
@@ -237,7 +239,7 @@ internal fun EntrySwitchVisual(
     modifier: Modifier = Modifier,
     expanded: Boolean = false,
 ) {
-    val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
     val layoutDirection = LocalLayoutDirection.current
     val trackWidth = if (expanded) 46.dp else 42.dp
     val trackHeight = if (expanded) 26.dp else 24.dp
@@ -258,13 +260,13 @@ internal fun EntrySwitchVisual(
             .width(trackWidth)
             .height(trackHeight)
             .clip(trackShape)
-            .background(if (checked) colors.gold else Color(0xFF2A2C26))
+            .background(if (checked) v6.action else v6.raised)
             .border(
                 width = 1.dp,
                 color = if (checked) {
-                    colors.goldBright.copy(alpha = .72f)
+                    v6.remote.copy(alpha = .72f)
                 } else {
-                    Color.White.copy(alpha = .16f)
+                    v6.rule
                 },
                 shape = trackShape,
             )
@@ -276,7 +278,7 @@ internal fun EntrySwitchVisual(
                 .size(thumbSize)
                 .clip(CircleShape)
                 .background(
-                    if (checked) colors.text else colors.textMuted.copy(alpha = .55f),
+                    if (checked) v6.text else v6.hint.copy(alpha = .55f),
                 ),
         )
     }
@@ -329,11 +331,12 @@ internal fun EntryActionButton(
     captionGlyphGap: Dp = 6.dp,
     onFocused: (() -> Unit)? = null,
 ) {
-    val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val adaptiveUi = LocalAdaptiveUi.current
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(50)
     val interactive = enabled && !loading
-    val goldFocused = primary && focused
     val background = when (
         entryActionSurface(
             primary = primary,
@@ -344,17 +347,17 @@ internal fun EntryActionButton(
             focused = focused,
         )
     ) {
-        EntryActionSurface.DISABLED -> colors.surfaceRaised.copy(alpha = .5f)
-        EntryActionSurface.DANGER -> colors.danger.copy(alpha = if (focused) .22f else .14f)
-        EntryActionSurface.PRIMARY -> colors.gold
-        EntryActionSurface.OUTLINED -> if (accentOutlined) Color.Transparent else Color(0xFF151711)
-        EntryActionSurface.FOCUSED -> Color(0xFF1E2019)
-        EntryActionSurface.IDLE -> Color(0xFF181914)
+        EntryActionSurface.DISABLED -> v6.raised.copy(alpha = .38f)
+        EntryActionSurface.DANGER -> v6.raised
+        EntryActionSurface.PRIMARY -> v6.action
+        EntryActionSurface.OUTLINED -> if (accentOutlined) Color.Transparent else v6.sheet
+        EntryActionSurface.FOCUSED -> v6.raised
+        EntryActionSurface.IDLE -> v6.raised
     }
     val foreground = when {
-        primary -> Color(0xFF100E04)
-        danger -> colors.danger
-        else -> colors.text
+        primary -> v6.onAction
+        danger -> v6.negative
+        else -> v6.text
     }
 
     Box(
@@ -363,19 +366,22 @@ internal fun EntryActionButton(
             .heightIn(min = minHeightDp.dp)
             .clip(shape)
             .background(background)
-            .goldFocusEdge(shape = shape, visible = goldFocused)
+            .v6FocusEdge(
+                shape = shape,
+                visible = focused && interactive,
+                unitDp = metrics.unitDp,
+                isTelevision = adaptiveUi.isTelevision,
+            )
             .border(
                 width = when {
-                    goldFocused -> 0.dp
-                    focused -> 2.dp
+                    focused && interactive -> 0.dp
                     danger || outlined -> 1.dp
                     else -> 0.dp
                 },
                 color = when {
-                    goldFocused -> Color.Transparent
-                    focused -> colors.goldBright
-                    danger -> colors.danger.copy(alpha = .45f)
-                    outlined -> if (accentOutlined) colors.gold else colors.gold.copy(alpha = .42f)
+                    focused && interactive -> Color.Transparent
+                    danger -> v6.negative.copy(alpha = .46f)
+                    outlined -> if (accentOutlined) v6.action else v6.rule
                     else -> Color.Transparent
                 },
                 shape = shape,
@@ -404,7 +410,7 @@ internal fun EntryActionButton(
                 }
             }
             .clickable(role = Role.Button, onClick = { if (interactive) onClick() })
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -421,16 +427,16 @@ internal fun EntryActionButton(
             when {
                 loading -> CircularProgressIndicator(
                     modifier = Modifier.size(17.dp),
-                    color = if (primary) Color(0xFF100E04) else colors.gold,
+                    color = if (primary) v6.onAction else v6.action,
                     strokeWidth = 2.dp,
                 )
                 glyph != null -> Icon(
                     imageVector = glyph,
                     contentDescription = null,
                     tint = glyphTint ?: when {
-                        primary -> Color(0xFF100E04)
-                        danger -> colors.danger
-                        else -> colors.gold
+                        primary -> v6.onAction
+                        danger -> v6.negative
+                        else -> v6.action
                     },
                     modifier = Modifier.size(17.dp),
                 )

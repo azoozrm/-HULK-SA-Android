@@ -77,11 +77,13 @@ class V6HorizonR04fContractTest(unittest.TestCase):
         header = shell[shell.index("internal fun HorizonV6ShellHeader("):]
         self.assertNotIn("Box(Modifier.fillMaxWidth().height(1.dp).background(v6.rule))", header)
         self.assertNotIn("height(1.dp).background(v6.rule)", header)
-        self.assertIn("v6ActiveUnderline = selected == destination", header)
-        self.assertIn("v6UnderlineOnlySelection = true", header)
+        self.assertIn("selected = selected == destination", header)
+        self.assertIn("V6HeaderTab(", header)
+        self.assertIn("private fun V6HeaderTab(", shell)
+        self.assertIn("drawRect(", shell)
         self.assertIn("v6FocusEdge(", self.read(COMPONENTS))
         self.assertIn(".heightIn(min = (spec.heightU * unit).dp)", header)
-        self.assertIn("TvFittedBrandMark(Modifier.fillMaxSize())", header)
+        self.assertIn("TvFittedBrandMark(Modifier.size(markSize))", header)
         self.assertIn("R.drawable.v6_header_ic_search", header)
 
     def test_original_typography_restored_without_v6_font_application(self) -> None:

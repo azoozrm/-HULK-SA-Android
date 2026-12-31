@@ -67,6 +67,29 @@ data class HulkV6Colors(
 val LocalHulkColors = staticCompositionLocalOf { HulkColors() }
 val LocalHulkV6Colors = staticCompositionLocalOf { HulkV6Colors() }
 
+/**
+ * Legacy field-name view over the V6 token layer for screens migrated in Batch 02.
+ *
+ * The property names stay stable for callers that still read `colors.gold`, `colors.surface`,
+ * `colors.line` and friends while the rendered values become the approved Horizon Gold matte
+ * neutral palette. Unported callers keep [LocalHulkColors] and its accepted defaults.
+ */
+internal fun HulkV6Colors.asLegacySurfacePalette(): HulkColors = HulkColors(
+    gold = action,
+    goldBright = remote,
+    goldDeep = Color(0xFF9A7A23),
+    background = canvas,
+    surface = sheet,
+    surfaceRaised = raised,
+    text = text,
+    textMuted = secondary,
+    line = rule,
+    danger = negative,
+)
+
+@Composable
+fun v6SurfaceColors(): HulkColors = LocalHulkV6Colors.current.asLegacySurfacePalette()
+
 @Composable
 fun HulkTheme(content: @Composable () -> Unit) {
     val colors = HulkColors()

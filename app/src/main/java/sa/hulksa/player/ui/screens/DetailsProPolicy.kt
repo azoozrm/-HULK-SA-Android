@@ -8,6 +8,10 @@ import sa.hulksa.player.model.Episode
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/** Approved V6 detail landscape fractions: artwork physical LEFT 54%, reading physical RIGHT 49%. */
+internal const val V6_DETAILS_ARTWORK_FRACTION: Float = 0.54f
+internal const val V6_DETAILS_READING_FRACTION: Float = 0.49f
+
 internal data class DetailsProMetrics(
     val horizontalPaddingDp: Int,
     val verticalPaddingDp: Int,

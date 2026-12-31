@@ -10,24 +10,41 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,10 +58,18 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -53,8 +78,14 @@ import sa.hulksa.player.HulkUiState
 import sa.hulksa.player.HulkViewModel
 import sa.hulksa.player.MainDestination
 import sa.hulksa.player.VoiceSearchOwner
+import sa.hulksa.player.ui.components.EntryActionButton
+import sa.hulksa.player.ui.components.EntryBackAction
 import sa.hulksa.player.ui.components.goldFocusEdge
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 import java.util.Locale
 
 internal class VoiceSearchRequestGate {
@@ -113,6 +144,8 @@ internal object VoiceSearchCopy {
     const val SERVICE_FAILED = "تعذر تشغيل البحث الصوتي ، حاول مرة اخرى"
     const val INSUFFICIENT_PERMISSION = "تعذر استخدام الميكروفون ، تحقق من الصلاحية"
     const val OTHER_FAILURE = "تعذر اكمال البحث الصوتي ، حاول مرة اخرى"
+    const val LISTENING = "أستمع إليك…"
+    const val TITLE = "البحث الصوتي"
 }
 
 /** Semantic class of a real voice-search outcome, mapped to a shared notice glyph by the app. */
@@ -132,11 +165,119 @@ internal data class VoiceSearchFeedback(
     val sequence: Long,
 )
 
+/**
+ * Production V6 voice presentation state. [Listening] is published only after the production
+ * launcher owns a live recognition request; [Error] carries the exact retry query so retry reuses
+ * the same recognition/permission path instead of injecting a synthetic result.
+ */
+internal sealed interface VoiceSearchUiState {
+    data object Idle : VoiceSearchUiState
+    data class Listening(val query: String) : VoiceSearchUiState
+    data class Error(val message: String, val query: String) : VoiceSearchUiState
+}
+
+/**
+ * Platform boundary for recognition and microphone permission. Production uses
+ * [AndroidVoiceSearchPlatform]; isolated Compose/JVM tests substitute a controlled implementation
+ * while exercising the real [VoiceSearchDelegate] lifecycle and real presentation.
+ */
+internal interface VoiceSearchRecognizer {
+    fun startListening(languageTag: String?)
+    fun cancel()
+    fun destroy()
+}
+
+internal interface VoiceSearchRecognitionCallbacks {
+    fun onError(error: Int)
+    fun onResults(candidates: List<String>?)
+    fun onPartialResults(candidates: List<String>?)
+}
+
+internal interface VoiceSearchPlatform {
+    fun isRecognitionAvailable(): Boolean
+    fun hasRecordAudioPermission(): Boolean
+    fun requestRecordAudioPermission(onResult: (Boolean) -> Unit)
+    fun createRecognizer(callbacks: VoiceSearchRecognitionCallbacks): VoiceSearchRecognizer?
+}
+
+private class AndroidVoiceSearchPlatform(
+    private val activity: ComponentActivity,
+) : VoiceSearchPlatform {
+    private var pendingPermission: ((Boolean) -> Unit)? = null
+    private val permissionLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val callback = pendingPermission
+        pendingPermission = null
+        callback?.invoke(granted)
+    }
+
+    override fun isRecognitionAvailable(): Boolean =
+        runCatching { SpeechRecognizer.isRecognitionAvailable(activity) }.getOrDefault(false)
+
+    override fun hasRecordAudioPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    override fun requestRecordAudioPermission(onResult: (Boolean) -> Unit) {
+        pendingPermission = onResult
+        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    override fun createRecognizer(callbacks: VoiceSearchRecognitionCallbacks): VoiceSearchRecognizer {
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
+        recognizer.setRecognitionListener(
+            object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+                override fun onError(error: Int) = callbacks.onError(error)
+
+                override fun onResults(results: Bundle?) = callbacks.onResults(
+                    results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION),
+                )
+
+                override fun onPartialResults(partialResults: Bundle?) = callbacks.onPartialResults(
+                    partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION),
+                )
+            },
+        )
+        return object : VoiceSearchRecognizer {
+            override fun startListening(languageTag: String?) {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                    )
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                    languageTag?.let { putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
+                }
+                recognizer.startListening(intent)
+            }
+
+            override fun cancel() {
+                runCatching { recognizer.cancel() }
+            }
+
+            override fun destroy() {
+                runCatching { recognizer.destroy() }
+            }
+        }
+    }
+}
+
 internal class VoiceSearchDelegate(
     private val activity: ComponentActivity,
     private val ownerProvider: () -> VoiceSearchOwner?,
     private val onTranscript: (VoiceSearchOwner, String) -> Unit,
-    private val onFeedback: (VoiceSearchFeedback) -> Unit,
+    private val onFeedback: (VoiceSearchFeedback) -> Unit = {},
+    private val platform: VoiceSearchPlatform = AndroidVoiceSearchPlatform(activity),
 ) : DefaultLifecycleObserver {
     private data class PendingRecognition(
         val request: VoiceSearchRequestGate.Request,
@@ -144,29 +285,15 @@ internal class VoiceSearchDelegate(
     )
 
     private val requestGate = VoiceSearchRequestGate()
-    private var activeRecognizer: SpeechRecognizer? = null
+    private var activeRecognizer: VoiceSearchRecognizer? = null
     private var activeRequest: VoiceSearchRequestGate.Request? = null
     private var pendingRecognition: PendingRecognition? = null
     private var permissionRequestInFlight = false
     private var feedbackSequence = 0L
+    private var lastQuery = ""
 
-    private val microphonePermissionLauncher = activity.registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        permissionRequestInFlight = false
-        val pending = pendingRecognition
-        pendingRecognition = null
-        if (pending == null || !isCurrent(pending.request)) return@registerForActivityResult
-        if (granted) {
-            startRecognition(pending)
-        } else if (isCurrent(pending.request)) {
-            requestGate.complete(pending.request)
-            showMessage(
-                VoiceSearchCopy.MICROPHONE_DENIED,
-                VoiceSearchFeedbackGlyph.VOICE,
-            )
-        }
-    }
+    private val _uiState = mutableStateOf<VoiceSearchUiState>(VoiceSearchUiState.Idle)
+    val uiState: State<VoiceSearchUiState> get() = _uiState
 
     init {
         activity.lifecycle.addObserver(this)
@@ -176,13 +303,15 @@ internal class VoiceSearchDelegate(
         if (requestGate.updateContext(owner)) {
             pendingRecognition = null
             releaseRecognizer(cancel = true)
+            _uiState.value = VoiceSearchUiState.Idle
         }
     }
 
     fun launch(currentQuery: String) {
         val owner = ownerProvider() ?: return
         if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
+        if (!platform.isRecognitionAvailable()) {
+            lastQuery = currentQuery
             showMessage(
                 VoiceSearchCopy.RECOGNITION_UNAVAILABLE,
                 VoiceSearchFeedbackGlyph.ERROR,
@@ -195,17 +324,28 @@ internal class VoiceSearchDelegate(
         pendingRecognition = null
         releaseRecognizer(cancel = true)
         val request = requestGate.begin(owner)
+        lastQuery = currentQuery
 
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-            activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
+        if (!platform.hasRecordAudioPermission()) {
             pendingRecognition = PendingRecognition(request, currentQuery)
             if (!permissionRequestInFlight) {
                 permissionRequestInFlight = true
                 try {
-                    microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    platform.requestRecordAudioPermission { granted ->
+                        permissionRequestInFlight = false
+                        val pending = pendingRecognition
+                        pendingRecognition = null
+                        if (pending == null || !isCurrent(pending.request)) return@requestRecordAudioPermission
+                        if (granted) {
+                            startRecognition(pending)
+                        } else if (isCurrent(pending.request)) {
+                            requestGate.complete(pending.request)
+                            showMessage(
+                                VoiceSearchCopy.MICROPHONE_DENIED,
+                                VoiceSearchFeedbackGlyph.VOICE,
+                            )
+                        }
+                    }
                 } catch (_: RuntimeException) {
                     permissionRequestInFlight = false
                     pendingRecognition = null
@@ -222,6 +362,15 @@ internal class VoiceSearchDelegate(
         startRecognition(PendingRecognition(request, currentQuery))
     }
 
+    /** User cancellation from the V6 voice presentation; no result or feedback is emitted. */
+    fun cancel() {
+        pendingRecognition?.let { requestGate.complete(it.request) }
+        pendingRecognition = null
+        releaseRecognizer(cancel = true)
+        requestGate.invalidate()
+        _uiState.value = VoiceSearchUiState.Idle
+    }
+
     override fun onStop(owner: LifecycleOwner) {
         invalidate()
     }
@@ -235,13 +384,31 @@ internal class VoiceSearchDelegate(
         pendingRecognition = null
         releaseRecognizer(cancel = true)
         requestGate.invalidate()
+        _uiState.value = VoiceSearchUiState.Idle
     }
 
     private fun startRecognition(pending: PendingRecognition) {
         if (!isCurrent(pending.request)) return
 
         val recognizer = try {
-            SpeechRecognizer.createSpeechRecognizer(activity)
+            platform.createRecognizer(
+                object : VoiceSearchRecognitionCallbacks {
+                    override fun onError(error: Int) {
+                        handleError(recognizer = null, pending = pending, error = error)
+                    }
+
+                    override fun onResults(candidates: List<String>?) {
+                        handleResults(pending = pending, candidates = candidates)
+                    }
+
+                    override fun onPartialResults(candidates: List<String>?) {
+                        if (!isCurrentRecognizer(pending.request)) return
+                        firstVoiceSearchTranscript(candidates)?.let { transcript ->
+                            onTranscript(pending.request.owner, transcript)
+                        }
+                    }
+                },
+            )
         } catch (_: RuntimeException) {
             if (isCurrent(pending.request)) {
                 requestGate.complete(pending.request)
@@ -253,90 +420,25 @@ internal class VoiceSearchDelegate(
             return
         }
 
+        if (recognizer == null) {
+            if (isCurrent(pending.request)) {
+                requestGate.complete(pending.request)
+                showMessage(
+                    VoiceSearchCopy.SERVICE_FAILED,
+                    VoiceSearchFeedbackGlyph.ERROR,
+                )
+            }
+            return
+        }
         activeRecognizer = recognizer
         activeRequest = pending.request
-        recognizer.setRecognitionListener(
-            object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = Unit
-
-                override fun onBeginningOfSpeech() = Unit
-
-                override fun onRmsChanged(rmsdB: Float) = Unit
-
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-
-                override fun onEndOfSpeech() = Unit
-
-                override fun onError(error: Int) {
-                    if (!isCurrent(recognizer, pending.request)) return
-                    releaseRecognizer(cancel = false)
-                    requestGate.complete(pending.request)
-                    when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                            showMessage(
-                                VoiceSearchCopy.NO_MATCH,
-                                VoiceSearchFeedbackGlyph.VOICE,
-                            )
-
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                            showMessage(
-                                VoiceSearchCopy.INSUFFICIENT_PERMISSION,
-                                VoiceSearchFeedbackGlyph.ERROR,
-                            )
-
-                        else -> showMessage(
-                            VoiceSearchCopy.OTHER_FAILURE,
-                            VoiceSearchFeedbackGlyph.ERROR,
-                        )
-                    }
-                }
-
-                override fun onResults(results: Bundle?) {
-                    if (!isCurrent(recognizer, pending.request)) return
-                    val transcript = firstVoiceSearchTranscript(
-                        results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION),
-                    )
-                    releaseRecognizer(cancel = false)
-                    requestGate.complete(pending.request)
-                    if (transcript == null) {
-                        showMessage(
-                            VoiceSearchCopy.NO_MATCH,
-                            VoiceSearchFeedbackGlyph.VOICE,
-                        )
-                    } else {
-                        onTranscript(pending.request.owner, transcript)
-                    }
-                }
-
-                override fun onPartialResults(partialResults: Bundle?) {
-                    if (!isCurrent(recognizer, pending.request)) return
-                    firstVoiceSearchTranscript(
-                        partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION),
-                    )?.let { transcript -> onTranscript(pending.request.owner, transcript) }
-                }
-
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            },
+        _uiState.value = VoiceSearchUiState.Listening(pending.query)
+        val languageTag = preferredVoiceSearchLanguageTag(
+            query = pending.query,
+            deviceLanguageTag = Locale.getDefault().toLanguageTag(),
         )
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            preferredVoiceSearchLanguageTag(
-                query = pending.query,
-                deviceLanguageTag = Locale.getDefault().toLanguageTag(),
-            )?.let { languageTag ->
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-            }
-        }
-
         try {
-            recognizer.startListening(intent)
+            recognizer.startListening(languageTag)
         } catch (_: RuntimeException) {
             releaseRecognizer(cancel = false)
             if (isCurrent(pending.request)) {
@@ -349,15 +451,60 @@ internal class VoiceSearchDelegate(
         }
     }
 
+    private fun handleError(
+        recognizer: VoiceSearchRecognizer?,
+        pending: PendingRecognition,
+        error: Int,
+    ) {
+        if (!isCurrentRecognizer(pending.request)) return
+        releaseRecognizer(cancel = false)
+        requestGate.complete(pending.request)
+        when (error) {
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+            -> showMessage(
+                VoiceSearchCopy.NO_MATCH,
+                VoiceSearchFeedbackGlyph.VOICE,
+            )
+
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                showMessage(
+                    VoiceSearchCopy.INSUFFICIENT_PERMISSION,
+                    VoiceSearchFeedbackGlyph.ERROR,
+                )
+
+            else -> showMessage(
+                VoiceSearchCopy.OTHER_FAILURE,
+                VoiceSearchFeedbackGlyph.ERROR,
+            )
+        }
+    }
+
+    private fun handleResults(
+        pending: PendingRecognition,
+        candidates: List<String>?,
+    ) {
+        if (!isCurrentRecognizer(pending.request)) return
+        val transcript = firstVoiceSearchTranscript(candidates)
+        releaseRecognizer(cancel = false)
+        requestGate.complete(pending.request)
+        if (transcript == null) {
+            showMessage(
+                VoiceSearchCopy.NO_MATCH,
+                VoiceSearchFeedbackGlyph.VOICE,
+            )
+        } else {
+            _uiState.value = VoiceSearchUiState.Idle
+            onTranscript(pending.request.owner, transcript)
+        }
+    }
+
     private fun isCurrent(request: VoiceSearchRequestGate.Request): Boolean =
         activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
             requestGate.isCurrent(request, ownerProvider())
 
-    private fun isCurrent(
-        recognizer: SpeechRecognizer,
-        request: VoiceSearchRequestGate.Request,
-    ): Boolean =
-        activeRecognizer === recognizer && activeRequest == request && isCurrent(request)
+    private fun isCurrentRecognizer(request: VoiceSearchRequestGate.Request): Boolean =
+        activeRecognizer != null && activeRequest == request && isCurrent(request)
 
     private fun releaseRecognizer(cancel: Boolean) {
         val recognizer = activeRecognizer
@@ -373,6 +520,7 @@ internal class VoiceSearchDelegate(
     private fun showMessage(message: String, glyph: VoiceSearchFeedbackGlyph) {
         if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val owner = ownerProvider() ?: return
+        _uiState.value = VoiceSearchUiState.Error(message = message, query = lastQuery)
         feedbackSequence += 1L
         onFeedback(
             VoiceSearchFeedback(
@@ -432,17 +580,263 @@ internal val LocalVoiceSearchFeedback = staticCompositionLocalOf<MutableState<Vo
 @Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun VoiceSearchAppLayer(
-    viewModel: HulkViewModel,
+    viewModel: HulkViewModel? = null,
     isTv: Boolean,
     onVoiceSearch: (String) -> Unit,
     voiceFeedback: MutableState<VoiceSearchFeedback?>? = null,
+    voiceState: State<VoiceSearchUiState>? = null,
+    onCancelVoiceSearch: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val state = voiceState?.value
+    val modal = state != null && state != VoiceSearchUiState.Idle
     CompositionLocalProvider(
         LocalVoiceSearchLauncher provides onVoiceSearch,
         LocalVoiceSearchFeedback provides voiceFeedback,
-        content = content,
-    )
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (modal) Modifier.clearAndSetSemantics { } else Modifier),
+            ) {
+                content()
+            }
+            if (modal && state != null) {
+                VoiceSearchPresentationOverlay(
+                    state = state,
+                    onRetry = { query -> onVoiceSearch(query) },
+                    onCancel = { onCancelVoiceSearch?.invoke() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceSearchPresentationOverlay(
+    state: VoiceSearchUiState,
+    onRetry: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val colors = v6SurfaceColors()
+    val metrics = sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics.current
+    val isTv = sa.hulksa.player.ui.adaptive.LocalAdaptiveUi.current.isTelevision
+    val cancelRequester = remember { FocusRequester() }
+    val retryRequester = remember { FocusRequester() }
+    val shape = RoundedCornerShape((metrics.unitDp * 1.85f).coerceIn(14f, 30f).dp)
+    var dialogPlaced by remember { mutableStateOf(false) }
+    LaunchedEffect(state is VoiceSearchUiState.Error, dialogPlaced) {
+        if (!dialogPlaced) return@LaunchedEffect
+        repeat(3) {
+            withFrameNanos { }
+            val focused = runCatching { cancelRequester.requestFocus() }.getOrDefault(false)
+            if (focused) return@LaunchedEffect
+        }
+    }
+    BackHandler { onCancel() }
+    val listening = state is VoiceSearchUiState.Listening
+    val query = when (state) {
+        is VoiceSearchUiState.Listening -> state.query
+        is VoiceSearchUiState.Error -> state.query
+        VoiceSearchUiState.Idle -> ""
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xB8030303))
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                event.type == KeyEventType.KeyDown &&
+                    (event.key == Key.Tab ||
+                        event.key == Key.DirectionUp ||
+                        event.key == Key.DirectionDown)
+            }
+            .semantics { contentDescription = VoiceSearchCopy.TITLE }
+            .testTag("v6-voice-dialog-scrim"),
+        contentAlignment = Alignment.Center,
+    ) {
+            Column(
+                modifier = Modifier
+                    .padding(18.dp)
+                    .widthIn(max = if (isTv) 560.dp else 380.dp)
+                    .fillMaxWidth()
+                    .v6SheetSurface(shape)
+                    .focusGroup()
+                    .onGloballyPositioned { dialogPlaced = true }
+                    .testTag("v6-voice-dialog")
+                    .padding(horizontal = if (isTv) 26.dp else 20.dp, vertical = if (isTv) 22.dp else 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = VoiceSearchCopy.TITLE,
+                            color = colors.text,
+                            fontSize = if (isTv) 22.sp else 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Start,
+                        )
+                        if (listening && query.isNotBlank()) {
+                            Text(
+                                text = sa.hulksa.player.ui.theme.v6BidiIsolate(query),
+                                color = colors.textMuted,
+                                fontSize = if (isTv) 12.sp else 11.sp,
+                                maxLines = 2,
+                                textAlign = TextAlign.Start,
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size((metrics.unitDp * 2.8f).coerceIn(40f, 54f).dp)
+                            .clip(CircleShape)
+                            .background(v6.tint)
+                            .border(1.dp, v6.action.copy(alpha = .45f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = v6.action,
+                            modifier = Modifier.size(if (isTv) 24.dp else 21.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(if (isTv) 18.dp else 14.dp))
+                if (listening) {
+                    VoiceListeningWaves(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (isTv) 58.dp else 46.dp)
+                            .testTag("v6-voice-waves"),
+                    )
+                    Spacer(Modifier.height(if (isTv) 14.dp else 10.dp))
+                    Text(
+                        text = VoiceSearchCopy.LISTENING,
+                        color = colors.text,
+                        fontSize = if (isTv) 16.sp else 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("v6-voice-listening-label"),
+                    )
+                    Spacer(Modifier.height(if (isTv) 18.dp else 14.dp))
+                    EntryActionButton(
+                        text = "الغاء",
+                        onClick = onCancel,
+                        outlined = true,
+                        minHeightDp = 48,
+                        modifier = Modifier
+                            .focusRequester(cancelRequester)
+                            .focusProperties {
+                                up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown &&
+                                    event.key == Key.Back
+                                ) {
+                                    onCancel()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            .testTag("v6-voice-cancel"),
+                    )
+                } else {
+                    val message = (state as? VoiceSearchUiState.Error)?.message
+                        ?: VoiceSearchCopy.OTHER_FAILURE
+                    Text(
+                        text = message,
+                        color = colors.text,
+                        fontSize = if (isTv) 15.sp else 14.sp,
+                        lineHeight = if (isTv) 22.sp else 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("v6-voice-error-message"),
+                    )
+                    Spacer(Modifier.height(if (isTv) 18.dp else 14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        EntryActionButton(
+                            text = "اعادة المحاولة",
+                            onClick = { onRetry(query) },
+                            primary = true,
+                            minHeightDp = 48,
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(retryRequester)
+                                .focusProperties {
+                                    up = FocusRequester.Cancel
+                                    down = FocusRequester.Cancel
+                                    left = cancelRequester
+                                    right = FocusRequester.Cancel
+                                }
+                                .testTag("v6-voice-retry"),
+                        )
+                        EntryActionButton(
+                            text = "الغاء",
+                            onClick = onCancel,
+                            outlined = true,
+                            minHeightDp = 48,
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(cancelRequester)
+                                .focusProperties {
+                                    up = FocusRequester.Cancel
+                                    down = FocusRequester.Cancel
+                                    left = FocusRequester.Cancel
+                                    right = retryRequester
+                                }
+                                .testTag("v6-voice-cancel"),
+                        )
+                    }
+                }
+            }
+    }
+}
+
+@Composable
+private fun VoiceListeningWaves(modifier: Modifier = Modifier) {
+    val v6 = LocalHulkV6Colors.current
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Deterministic static representation of the approved listening waveform; no infinite
+        // animation, so reduced-motion and isolated lab captures stay stable.
+        repeat(21) { index ->
+            val heightDp = (14 + (index * 13) % 45).dp
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(heightDp)
+                    .clip(CircleShape)
+                    .background(
+                        if (index % 4 == 0) v6.action else v6.action.copy(alpha = .62f),
+                    ),
+            )
+        }
+    }
 }
 
 @Composable

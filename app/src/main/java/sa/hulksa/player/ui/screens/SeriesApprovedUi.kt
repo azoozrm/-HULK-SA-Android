@@ -1,5 +1,6 @@
 package sa.hulksa.player.ui.screens
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,7 +76,12 @@ import sa.hulksa.player.ui.components.BrandLogo
 import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.components.RecentTimeRow
 import sa.hulksa.player.ui.components.goldFocusEdge
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 
@@ -107,7 +113,10 @@ internal fun HulkDetailsTabRow(
     modifier: Modifier = Modifier,
     onSelectedTabScrollKey: ((KeyEvent) -> Boolean)? = null,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val isTelevision = LocalAdaptiveUi.current.isTelevision
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
@@ -120,8 +129,13 @@ internal fun HulkDetailsTabRow(
                 modifier = Modifier
                     .padding(horizontal = 2.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .goldFocusEdge(shape = RoundedCornerShape(10.dp), visible = focused)
-                    .background(if (focused) colors.gold.copy(alpha = .10f) else Color.Transparent)
+                    .v6FocusEdge(
+                        shape = RoundedCornerShape(10.dp),
+                        visible = focused,
+                        unitDp = v6Metrics.unitDp,
+                        isTelevision = isTelevision,
+                    )
+                    .background(if (focused) v6.focusFill else Color.Transparent)
                     .then(
                         requesters.getOrNull(index)?.let { requester ->
                             Modifier
@@ -462,7 +476,7 @@ internal fun SeriesDetailsActionsBar(
     modifier: Modifier = Modifier,
     onWatchActionPlaced: (() -> Unit)? = null,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val watchCaption = if (resumePositionMs != null) "اكمل المشاهدة" else "ابدا المشاهدة"
@@ -490,6 +504,8 @@ internal fun SeriesDetailsActionsBar(
             ).size.width
         }
     }
+    var focusedActionPosition by remember { mutableStateOf(-1) }
+    var restoreActionPosition by remember { mutableStateOf(-1) }
     BoxWithConstraints(modifier.fillMaxWidth(rowFraction)) {
         val availableWidthPx = with(density) { maxWidth.roundToPx() }
         val requiredWidths = listOf(
@@ -549,15 +565,36 @@ internal fun SeriesDetailsActionsBar(
                 }
             }
         }
+        DisposableEffect(layoutMode) {
+            onDispose {
+                if (focusedActionPosition in 0..2) restoreActionPosition = focusedActionPosition
+            }
+        }
+        LaunchedEffect(layoutMode) {
+            val position = restoreActionPosition
+            if (position !in 0..2) return@LaunchedEffect
+            restoreActionPosition = -1
+            withFrameNanos { }
+            val requester = when (position) {
+                0 -> playRequester
+                1 -> favoriteRequester
+                else -> notificationRequester
+            }
+            runCatching { requester.requestFocus() }
+        }
         val watchAction: @Composable (Modifier) -> Unit = { actionModifier ->
             FocusButton(
+            v6Style = true,
                 text = watchCaption,
                 onClick = onPlay,
                 trailingIcon = Icons.Rounded.PlayArrow,
                 compact = true,
                 scaleOnFocus = false,
                 textMaxLines = 1,
-                onFocused = { onActionFocused(playRequester) },
+                onFocused = {
+                    focusedActionPosition = 0
+                    onActionFocused(playRequester)
+                },
                 modifier = actionModifier
                     .focusRequester(playRequester)
                     .then(focusWiring(0))
@@ -566,6 +603,7 @@ internal fun SeriesDetailsActionsBar(
         }
         val favoriteAction: @Composable (Modifier) -> Unit = { actionModifier ->
             FocusButton(
+            v6Style = true,
                 text = "المفضلة",
                 onClick = onToggleFavorite,
                 primary = false,
@@ -575,7 +613,10 @@ internal fun SeriesDetailsActionsBar(
                 trailingIconTint = colors.gold,
                 scaleOnFocus = false,
                 textMaxLines = 1,
-                onFocused = { onActionFocused(favoriteRequester) },
+                onFocused = {
+                    focusedActionPosition = 1
+                    onActionFocused(favoriteRequester)
+                },
                 modifier = actionModifier
                     .focusRequester(favoriteRequester)
                     .then(focusWiring(1)),
@@ -583,6 +624,7 @@ internal fun SeriesDetailsActionsBar(
         }
         val notificationAction: @Composable (Modifier) -> Unit = { actionModifier ->
             FocusButton(
+            v6Style = true,
                 text = notificationCaption,
                 onClick = onToggleNotifications,
                 enabled = notificationsEnabled || notificationToggleAvailable,
@@ -594,7 +636,10 @@ internal fun SeriesDetailsActionsBar(
                 scaleOnFocus = false,
                 textMaxLines = 1,
                 textSizeSp = seriesNotificationButtonTextSizeSp(isTv),
-                onFocused = { onActionFocused(notificationRequester) },
+                onFocused = {
+                    focusedActionPosition = 2
+                    onActionFocused(notificationRequester)
+                },
                 modifier = actionModifier
                     .focusRequester(notificationRequester)
                     .then(focusWiring(2)),

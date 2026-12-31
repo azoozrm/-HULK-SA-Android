@@ -55,6 +55,8 @@ import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.components.InfoPill
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
@@ -84,7 +86,7 @@ fun MovieDetailsScreen(
     onToggleRelatedFavorite: (ContentItem) -> Unit,
     onOpenRelated: (ContentItem) -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val context = LocalContext.current
     val metadataStore = remember(context) { HomeHeroMetadataStore.get(context) }
     val metadataOwner = metadataStore.currentOwner()
@@ -243,6 +245,7 @@ fun MovieDetailsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 FocusButton(
+            v6Style = true,
                                     text = if (resumePosition != null) {
                                         "▶ استكمال · ${detailsFormatTime(resumePosition)}"
                                     } else {
@@ -254,12 +257,14 @@ fun MovieDetailsScreen(
                                         .focusRequester(playFocusRequester),
                                 )
                                 FocusButton(
+            v6Style = true,
                                     text = if (isFavorite) "★ في المفضلة" else "+ المفضلة",
                                     onClick = onToggleFavorite,
                                     primary = false,
                                     modifier = Modifier.weight(1f),
                                 )
                                 FocusButton(
+            v6Style = true,
                                     text = movieDownloadLabel(download),
                                     onClick = onDownload,
                                     primary = false,
@@ -274,6 +279,7 @@ fun MovieDetailsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FocusButton(
+            v6Style = true,
                                     text = if (resumePosition != null) {
                                         "▶ استكمال · ${detailsFormatTime(resumePosition)}"
                                     } else {
@@ -286,6 +292,7 @@ fun MovieDetailsScreen(
                                         .focusRequester(playFocusRequester),
                                 )
                                 FocusButton(
+            v6Style = true,
                                     text = if (isFavorite) "★ في المفضلة" else "+ المفضلة",
                                     onClick = onToggleFavorite,
                                     primary = false,
@@ -300,6 +307,7 @@ fun MovieDetailsScreen(
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 FocusButton(
+            v6Style = true,
                                     text = movieDownloadLabel(download),
                                     onClick = onDownload,
                                     primary = false,
@@ -308,6 +316,7 @@ fun MovieDetailsScreen(
                                 )
                                 if (download != null) {
                                     FocusButton(
+            v6Style = true,
                                         text = if (download.status == OfflineStatus.COMPLETED) "حذف التحميل" else "الغاء التحميل",
                                         onClick = onCancelDownload,
                                         primary = false,
@@ -350,6 +359,7 @@ fun MovieDetailsScreen(
                         horizontalArrangement = Arrangement.Start,
                     ) {
                         FocusButton(
+            v6Style = true,
                             text = if (download.status == OfflineStatus.COMPLETED) "حذف التحميل" else "الغاء التحميل",
                             onClick = onCancelDownload,
                             primary = false,
@@ -458,7 +468,7 @@ private fun MoviePoster(
 
 @Composable
 private fun MovieDownloadProgress(download: OfflineDownload) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val percent = (download.progress * 100).toInt().coerceIn(0, 100)
     Column(
         modifier = Modifier
@@ -504,7 +514,7 @@ private fun MovieDownloadProgress(download: OfflineDownload) {
 
 @Composable
 private fun WatchProgress(progress: Float, label: String) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(Modifier.fillMaxWidth(.72f)) {
         Text(label, color = colors.goldBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(5.dp))
@@ -522,7 +532,7 @@ private fun MovieInformation(
     isTv: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
@@ -545,7 +555,7 @@ private fun MovieInformation(
 
 @Composable
 private fun DetailLine(label: String, value: String, isTv: Boolean) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Row(
         Modifier.fillMaxWidth().padding(vertical = if (isTv) 3.dp else 5.dp),
         verticalAlignment = Alignment.Top,

@@ -231,6 +231,8 @@ class V6HorizonR04iContractTest(unittest.TestCase):
         self.assertIn("heightIn(min = v6CatalogHeaderMinHeightDp(unit))", shell)
         self.assertIn(".testTag(\"v6-catalog-header-row\")", shell)
         self.assertIn(".testTag(\"v6-category-pane-header-row\")", shell)
+        # Live now delegates to the shared V6CategoryPane, so the shared pane plus the shared
+        # catalog header are the two live callsites (r01-fix2 category-presentation unification).
         self.assertEqual(2, shell.count("v6CatalogHeaderMinHeightDp(unit)"))
         # Live categories manager and account/profile paths remain.
         self.assertIn("CategoryManagerDialog(", shell)

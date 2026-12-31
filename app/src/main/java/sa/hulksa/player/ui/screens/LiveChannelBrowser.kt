@@ -73,12 +73,16 @@ import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.ui.adaptive.HulkInputMode
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 import sa.hulksa.player.ui.components.BrandLogo
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.components.FocusButton
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.components.HulkArtworkSurface
 import sa.hulksa.player.ui.components.HulkFallbackArtwork
 import sa.hulksa.player.ui.components.HulkTextField
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayChannelName
 
@@ -153,6 +157,8 @@ internal fun LiveChannelBrowser(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     val context = LocalContext.current
     val copy = remember(origin) { liveChannelBrowserCopy(origin) }
@@ -549,8 +555,8 @@ internal fun LiveChannelBrowser(
             modifier = Modifier
                 .size(if (tvLayout) 24.dp else 22.dp)
                 .clip(RoundedCornerShape(7.dp))
-                .background(Color(0xFF10110D))
-                .border(1.dp, colors.gold.copy(alpha = .70f), RoundedCornerShape(7.dp)),
+                .background(v6.underlay)
+                .border(1.dp, v6.rule, RoundedCornerShape(7.dp)),
             contentAlignment = Alignment.Center,
         ) {
             BrandLogo(Modifier.fillMaxSize().padding(3.dp))
@@ -576,18 +582,21 @@ internal fun LiveChannelBrowser(
                 .clip(shape)
                 .background(
                     when {
-                        selected -> colors.gold
-                        showFocused -> colors.gold.copy(alpha = .24f)
-                        else -> Color.White.copy(alpha = .045f)
+                        showFocused && selected -> v6.selectedFocusFill
+                        showFocused -> v6.categoryFocus
+                        selected -> v6.tint
+                        else -> Color.Transparent
                     },
                 )
+                .v6FocusEdge(
+                    shape = shape,
+                    visible = showFocused,
+                    unitDp = v6Metrics.unitDp,
+                    isTelevision = tvLayout,
+                )
                 .border(
-                    width = if (showFocused) 2.dp else 1.dp,
-                    color = when {
-                        showFocused -> colors.goldBright
-                        selected -> Color.Transparent
-                        else -> Color.White.copy(alpha = .10f)
-                    },
+                    width = if (showFocused) 0.dp else 1.dp,
+                    color = if (showFocused) Color.Transparent else v6.rule,
                     shape = shape,
                 )
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -605,11 +614,11 @@ internal fun LiveChannelBrowser(
             Text(
                 text = category.name,
                 modifier = Modifier.weight(1f),
-                color = if (selected) darkOnGold else colors.text,
+                color = if (selected) v6.action else v6.text,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = Int.MAX_VALUE,
+                softWrap = true,
             )
         }
     }
@@ -635,18 +644,21 @@ internal fun LiveChannelBrowser(
                 .clip(shape)
                 .background(
                     when {
-                        selected -> colors.gold
-                        showFocused -> colors.gold.copy(alpha = .24f)
-                        else -> Color.White.copy(alpha = .045f)
+                        showFocused && selected -> v6.selectedFocusFill
+                        showFocused -> v6.categoryFocus
+                        selected -> v6.tint
+                        else -> Color.Transparent
                     },
                 )
+                .v6FocusEdge(
+                    shape = shape,
+                    visible = showFocused,
+                    unitDp = v6Metrics.unitDp,
+                    isTelevision = tvLayout,
+                )
                 .border(
-                    width = if (showFocused) 2.dp else 1.dp,
-                    color = when {
-                        showFocused -> colors.goldBright
-                        selected -> Color.Transparent
-                        else -> Color.White.copy(alpha = .10f)
-                    },
+                    width = if (showFocused) 0.dp else 1.dp,
+                    color = if (showFocused) Color.Transparent else v6.rule,
                     shape = shape,
                 )
                 .focusRequester(focusRequester)
@@ -658,17 +670,17 @@ internal fun LiveChannelBrowser(
         ) {
             Text(
                 text = text,
-                color = if (selected) darkOnGold else colors.text,
+                color = if (selected) v6.action else v6.text,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = Int.MAX_VALUE,
+                softWrap = true,
                 modifier = Modifier.weight(1f),
             )
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) darkOnGold else colors.gold,
+                tint = if (selected) v6.action else v6.secondary,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -679,8 +691,8 @@ internal fun LiveChannelBrowser(
         Column(
             modifier = paneModifier
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0x66101108))
-                .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(14.dp))
+                .background(v6.sheet.copy(alpha = .72f))
+                .border(1.dp, v6.rule, RoundedCornerShape(14.dp))
                 .padding(if (tvLayout) 9.dp else 8.dp),
         ) {
             Text(
@@ -770,6 +782,7 @@ internal fun LiveChannelBrowser(
                 primary = false,
                 outlined = true,
                 compact = true,
+                v6Style = true,
                 modifier = Modifier.align(Alignment.CenterStart),
             )
         }
@@ -793,6 +806,8 @@ internal fun LiveChannelBrowser(
                 label = "بحث عن قناة",
                 modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
                 leadingIcon = Icons.Rounded.Search,
+                leadingIconTint = v6.action,
+                v6Style = true,
             )
             Spacer(Modifier.height(9.dp))
 
@@ -888,9 +903,7 @@ internal fun LiveChannelBrowser(
                         .align(Alignment.Center)
                         .fillMaxWidth()
                         .fillMaxHeight(.96f)
-                        .clip(shellShape)
-                        .background(Brush.verticalGradient(listOf(Color(0xFA080907), Color(0xF814150F))))
-                        .border(1.dp, colors.gold.copy(alpha = .42f), shellShape)
+                        .v6SheetSurface(shellShape)
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -915,9 +928,7 @@ internal fun LiveChannelBrowser(
                         .align(Alignment.Center)
                         .fillMaxHeight(if (tvLayout) .94f else .90f)
                         .fillMaxWidth(if (tvLayout) .82f else .94f)
-                        .clip(shellShape)
-                        .background(Brush.horizontalGradient(listOf(Color(0xFA080907), Color(0xF814150F))))
-                        .border(1.dp, colors.gold.copy(alpha = .42f), shellShape)
+                        .v6SheetSurface(shellShape)
                         .padding(if (tvLayout) 14.dp else 11.dp),
                 ) {
                     BrowserHeader()

@@ -114,9 +114,12 @@ class V6HorizonR04ContractTest(unittest.TestCase):
         # V6 header owns the shell; header mark is first (physical right in RTL) with plain tabs and left glyphs.
         header = self.section(shell, "internal fun HorizonV6ShellHeader(", "private fun V6ShellGlyphButton(") if "private fun V6ShellGlyphButton(" in shell[shell.index("internal fun HorizonV6ShellHeader("):] else shell[shell.index("internal fun HorizonV6ShellHeader("):]
         self.assertIn("TvFittedBrandMark(", header)
-        self.assertIn('contentDescription = "NEO 4K"', header)
-        self.assertIn("v6ActiveUnderline = selected == destination", header)
-        self.assertIn("v6UnderlineOnlySelection = true", header)
+        self.assertIn("TvFittedBrandMark(Modifier.size(markSize))", header)
+        self.assertIn('contentDescription = "NEO 4K"', self.read(SRC / "ui/components/TvRailBrandLogo.kt"))
+        self.assertIn("selected = selected == destination", header)
+        self.assertIn("V6HeaderTab(", header)
+        self.assertIn("private fun V6HeaderTab(", shell)
+        self.assertIn("drawRect(", shell)
         self.assertIn("v6HeaderUtilityPolicy(", header)
         self.assertIn("SEARCH_AND_OVERFLOW", header)
         self.assertIn('text = "المزيد"', header)

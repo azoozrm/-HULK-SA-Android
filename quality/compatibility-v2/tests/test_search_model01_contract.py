@@ -174,17 +174,22 @@ class SearchModel01ContractTest(unittest.TestCase):
         self.assertIn("focusMoveState.job?.cancel()", self.source)
         # Platform IME/window blur is not navigation; Back has one owner with its release.
         self.assertIn("windowInfo.isWindowFocused", self.source)
-        self.assertIn("event.key == Key.Back && editing", self.source)
+        self.assertIn("event.key == Key.Back && (backSequenceConsumed || editing)", self.source)
         self.assertIn("backSequenceConsumed = true", self.source)
         # The explicit IME Search/Done transition ends editing once before handing focus over.
         input_start = self.source.index("private fun SmartSearchInput(")
         input_block = self.source[
             input_start : self.source.index("\n        InlineVoiceSearchAction(", input_start)
         ]
-        self.assertIn("onSearch = {", input_block)
+        self.assertIn("onSearch = { submitSearch() },", input_block)
+        self.assertIn("onDone = { submitSearch() },", input_block)
+        self.assertIn("submitGuard", input_block)
+        self.assertIn("latestQuery", input_block)
         self.assertIn("onEditingChange(false)", input_block)
         self.assertIn("moveDown()", input_block)
-        self.assertIn("imeVisibleOnTv", input_block)
+        self.assertNotIn("imeVisibleOnTv", input_block)
+        self.assertNotIn("hadImeVisible", input_block)
+        self.assertNotIn("railSearchRequester", self.source)
 
     def test_normal_history_delete_does_not_arm_the_next_select_press(self) -> None:
         # FocusButton's delete click is delivered on KeyUp. The ancestor preview already passed

@@ -75,9 +75,14 @@ import sa.hulksa.player.data.ProfileStore
 import sa.hulksa.player.data.VerifiedKidsCatalogSnapshot
 import sa.hulksa.player.model.ProfileKind
 import sa.hulksa.player.model.UserProfile
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import sa.hulksa.player.ui.adaptive.rememberAdaptiveUiState
+import sa.hulksa.player.ui.adaptive.rememberV6AdaptiveMetrics
 import sa.hulksa.player.ui.components.EntryActionButton
 import sa.hulksa.player.ui.components.EntryNotice
 import sa.hulksa.player.ui.components.LoadingRing
+import sa.hulksa.player.ui.components.V6LoadingScreen
 import sa.hulksa.player.ui.screens.AdaptiveProfileManagementScreen
 import sa.hulksa.player.ui.screens.MaintenanceScreen
 import sa.hulksa.player.ui.screens.HomeActionNotice
@@ -137,6 +142,10 @@ fun ProfileAwareHulkApp(
     viewModel: HulkViewModel,
     isTelevisionDevice: Boolean,
 ) {
+    val (profileAdaptiveUi, _) = rememberAdaptiveUiState(isTelevisionDevice)
+    val profileV6Metrics = rememberV6AdaptiveMetrics(
+        isTelevisionDevice = profileAdaptiveUi.isTelevision,
+    )
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val accountScopeStore = remember(context) { AccountScopeStore(context) }
@@ -1008,6 +1017,10 @@ fun ProfileAwareHulkApp(
         state.operations.updateDecision == OperationsUpdateDecision.OPTIONAL &&
             homeUpdateDetailVersionCode == optionalUpdateVersionCode
 
+    CompositionLocalProvider(
+        LocalAdaptiveUi provides profileAdaptiveUi,
+        LocalV6AdaptiveMetrics provides profileV6Metrics,
+    ) {
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -1034,28 +1047,30 @@ fun ProfileAwareHulkApp(
                 onRetry = viewModel::retryOperations,
             )
 
-            authenticated && (profileSnapshot == null || !routingStateReady) -> Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
+            authenticated && (profileSnapshot == null || !routingStateReady) -> {
                 if (profileLoadFailed) {
-                    Column(
-                        modifier = Modifier
-                            .padding(24.dp)
-                            .widthIn(max = 520.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        EntryNotice("تعذر تحميل الملفات الشخصية بامان")
-                        EntryActionButton(
-                            text = "اعادة المحاولة",
-                            onClick = { profileLoadRequest++ },
-                            outlined = true,
-                            minHeightDp = movieActionHeightDp(isTv = isTelevisionDevice, compactHeight = false),
-                        )
+                        Column(
+                            modifier = Modifier
+                                .padding(24.dp)
+                                .widthIn(max = 520.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            EntryNotice("تعذر تحميل الملفات الشخصية بامان")
+                            EntryActionButton(
+                                text = "اعادة المحاولة",
+                                onClick = { profileLoadRequest++ },
+                                outlined = true,
+                                minHeightDp = movieActionHeightDp(isTv = isTelevisionDevice, compactHeight = false),
+                            )
+                        }
                     }
                 } else {
-                    LoadingRing(
+                    V6LoadingScreen(
                         label = if (profileSnapshot == null) {
                             "جار تحميل الملفات الشخصية…"
                         } else {
@@ -1065,12 +1080,7 @@ fun ProfileAwareHulkApp(
                 }
             }
 
-            profileMutationInProgress -> Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                LoadingRing(label = "جار حفظ الملف الشخصي…")
-            }
+            profileMutationInProgress -> V6LoadingScreen(label = "جار حفظ الملف الشخصي…")
 
             parentalCodeBootstrapAction != null && activeAccountId != null -> ParentalCodeBootstrapScreen(
             credentialScopeKey = activeAccountId,
@@ -1285,12 +1295,9 @@ fun ProfileAwareHulkApp(
             onRoutingChanged = { updated -> profileStartup = profileStartup.withRoutingPreferences(updated) },
         )
 
-            authenticated && !state.isProfileLibraryReady -> Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                LoadingRing(label = "جار تحميل مكتبة الملف الشخصي…")
-            }
+            authenticated && !state.isProfileLibraryReady -> V6LoadingScreen(
+                label = "جار تحميل مكتبة الملف الشخصي…",
+            )
 
             activeProfile?.kind == ProfileKind.KIDS &&
                 state.screen != HulkScreen.NOTIFICATION_CENTER -> KidsProfileExperience(
@@ -1439,6 +1446,7 @@ fun ProfileAwareHulkApp(
                     .padding(bottom = if (isTelevisionDevice) 28.dp else 24.dp),
             )
         }
+    }
     }
 }
 

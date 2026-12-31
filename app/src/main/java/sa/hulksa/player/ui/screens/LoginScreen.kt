@@ -36,6 +36,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -91,9 +92,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -112,12 +115,18 @@ import sa.hulksa.player.PairingUiState
 import sa.hulksa.player.data.GrowthDestination
 import sa.hulksa.player.data.LoginFailure
 import sa.hulksa.player.data.OperationsGrowthLinkConfig
+import sa.hulksa.player.ui.components.BrandLogo
 import sa.hulksa.player.ui.components.EntryActionButton
 import sa.hulksa.player.ui.components.PairingQuickLoginIcon
 import sa.hulksa.player.ui.components.EntryNotice
 import sa.hulksa.player.ui.components.entryNoticeMetrics
 import sa.hulksa.player.ui.components.LoadingRing
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import sa.hulksa.player.ui.components.v6FocusEdge
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 
 private const val NEO_WEBSITE = "https://neo4ksa.com/"
 
@@ -405,10 +414,14 @@ fun LoginScreen(
             )
 
             if (isStarting) {
-                LoadingRing(
-                    label = "جاري التجهيز...",
+                Column(
                     modifier = Modifier.align(Alignment.Center),
-                )
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    BrandLogo(Modifier.size((policy.cardMaxWidth * .15f).coerceIn(64.dp, 88.dp)))
+                    Spacer(Modifier.height(10.dp))
+                    LoadingRing(label = "جاري التجهيز...")
+                }
                 return@BoxWithConstraints
             }
 
@@ -473,6 +486,9 @@ fun LoginScreen(
                                 .imePadding()
                         },
                     ),
+                // Owner R01-FIX1 override: the complete login panel is centered horizontally and
+                // vertically within the usable TV viewport (and stays centered on every family);
+                // the cinematic artwork, logo, gold identity and panel geometry are preserved.
                 contentAlignment = Alignment.Center,
             ) {
                 val pageScrollState = rememberScrollState()
@@ -520,20 +536,52 @@ private fun LoginPosterWallBackground(
     useTvWall: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Image(
-        painter = painterResource(
-            if (useTvWall) {
-                R.drawable.login_poster_wall_tv
-            } else {
-                R.drawable.login_poster_wall_phone
-            },
-        ),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-            .fillMaxSize()
-            .clearAndSetSemantics { },
-    )
+    val v6 = LocalHulkV6Colors.current
+    Box(modifier = modifier.fillMaxSize().background(v6.canvas)) {
+        Image(
+            painter = painterResource(
+                if (useTvWall) {
+                    R.drawable.login_poster_wall_tv
+                } else {
+                    R.drawable.login_poster_wall_phone
+                },
+            ),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .clearAndSetSemantics { },
+        )
+        // Matte environment scrim keeps the fitted artwork visible on the physical left while
+        // preserving contrast for the right-anchored auth panel (and a calm lower scrim on phones).
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.Transparent,
+                            v6.canvas.copy(alpha = .72f),
+                            v6.canvas.copy(alpha = .96f),
+                        ),
+                    ),
+                ),
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            v6.canvas.copy(alpha = .18f),
+                            Color.Transparent,
+                            v6.canvas.copy(alpha = .58f),
+                        ),
+                    ),
+                ),
+        )
+    }
 }
 
 @Composable
@@ -567,7 +615,9 @@ private fun LoginPanel(
     policy: LoginLayoutPolicy,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
     val accessRequester = initialFocusRequester ?: remember { FocusRequester() }
     val usernameRequester = remember { FocusRequester() }
     val passwordRequester = remember { FocusRequester() }
@@ -627,22 +677,30 @@ private fun LoginPanel(
 
     Column(
         modifier = modifier
+            .testTag("login-panel")
             .clip(panelShape)
             .background(
-                Brush.verticalGradient(
+                Brush.linearGradient(
                     listOf(
-                        Color(0xFF151713),
-                        Color(0xFF0A0C09),
+                        v6.raised,
+                        v6.end,
                     ),
                 ),
             )
-            .border(1.dp, Color.White.copy(alpha = .09f), panelShape)
+            .border(1.dp, v6.rule, panelShape)
             .padding(
                 horizontal = policy.cardHorizontalPadding,
                 vertical = policy.cardVerticalPadding,
             ),
         horizontalAlignment = Alignment.End,
     ) {
+        BrandLogo(
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .size((metrics.unitDp * 5.3f).coerceIn(54f, 84f).dp)
+                .clearAndSetSemantics { },
+        )
+        Spacer(Modifier.height(if (policy.compact) 4.dp else 8.dp))
         Text(
             text = "تسجيل الدخول",
             color = colors.text,
@@ -669,7 +727,7 @@ private fun LoginPanel(
             icon = Icons.Rounded.Key,
             iconBase = colors.text,
             textSizeSp = policy.fieldTextSizeSp,
-            bringIntoViewOnFocus = !isTv,
+            bringIntoViewOnFocus = true,
             onFocused = {
                 onTextInputFocus()
                 onCardFocusChanged(accessRequester)
@@ -699,7 +757,7 @@ private fun LoginPanel(
             icon = Icons.Rounded.Person,
             iconBase = colors.text,
             textSizeSp = policy.fieldTextSizeSp,
-            bringIntoViewOnFocus = !isTv,
+            bringIntoViewOnFocus = true,
             onFocused = {
                 onTextInputFocus()
                 onCardFocusChanged(usernameRequester)
@@ -729,7 +787,7 @@ private fun LoginPanel(
             icon = Icons.Rounded.Lock,
             iconBase = colors.text,
             textSizeSp = policy.fieldTextSizeSp,
-            bringIntoViewOnFocus = !isTv,
+            bringIntoViewOnFocus = true,
             onFocused = {
                 onTextInputFocus()
                 onCardFocusChanged(passwordRequester)
@@ -738,8 +796,8 @@ private fun LoginPanel(
                 .focusRequester(passwordRequester)
                 .focusProperties {
                     up = usernameRequester
-                    down = showPasswordRequester
-                    left = FocusRequester.Cancel
+                    down = rememberRequester
+                    left = showPasswordRequester
                     right = FocusRequester.Cancel
                 }
                 .fillMaxWidth()
@@ -757,6 +815,16 @@ private fun LoginPanel(
             ),
             onImeAction = { onSubmit() },
             saveable = false,
+            trailingAction = {
+                LoginPasswordVisibilityAction(
+                    visible = showPassword,
+                    onToggle = onShowPasswordChange,
+                    requester = showPasswordRequester,
+                    passwordRequester = passwordRequester,
+                    downRequester = rememberRequester,
+                    isTv = isTv,
+                )
+            },
         )
 
         Spacer(
@@ -771,15 +839,12 @@ private fun LoginPanel(
 
         LoginOptionGroups(
             isTv = isTv,
-            showPassword = showPassword,
-            onShowPasswordChange = onShowPasswordChange,
             rememberAccount = rememberAccount,
             onRememberChange = onRememberChange,
             onNonTextFocus = onNonTextFocus,
             onCardFocusChanged = onCardFocusChanged,
             passwordRequester = passwordRequester,
             submitRequester = submitRequester,
-            showPasswordRequester = showPasswordRequester,
             rememberRequester = rememberRequester,
             policy = policy,
         )
@@ -801,7 +866,7 @@ private fun LoginPanel(
             modifier = Modifier
                 .focusRequester(submitRequester)
                 .focusProperties {
-                    up = showPasswordRequester
+                    up = rememberRequester
                     down = subscribeRequester
                     left = FocusRequester.Cancel
                     right = FocusRequester.Cancel
@@ -809,54 +874,111 @@ private fun LoginPanel(
                 .fillMaxWidth(),
         )
         Spacer(Modifier.height(if (policy.compact) 4.dp else 9.dp))
-        EntryActionButton(
-            text = "اشتراك جديد",
-            onClick = onOpenSubscription,
-            outlined = true,
-            glyph = if (subscriptionUsesQr) Icons.Rounded.QrCode2 else Icons.Rounded.ShoppingCart,
-            minHeightDp = actionFloorDp,
-            captionGlyphGap = actionCaptionGap,
-            onFocused = {
-                onNonTextFocus()
-                onCardFocusChanged(subscribeRequester)
-            },
-            modifier = Modifier
-                .focusRequester(subscribeRequester)
-                .focusProperties {
-                    up = submitRequester
-                    down = if (pairingOffered) pairingRequester else FocusRequester.Cancel
-                    left = FocusRequester.Cancel
-                    right = FocusRequester.Cancel
-                }
-                .fillMaxWidth(),
-        )
-        if (pairingOffered) {
-            Spacer(Modifier.height(if (policy.compact) 4.dp else 9.dp))
+        if (pairingOffered && isTv && !policy.compact) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EntryActionButton(
+                    text = "اشتراك جديد",
+                    onClick = onOpenSubscription,
+                    outlined = true,
+                    glyph = if (subscriptionUsesQr) Icons.Rounded.QrCode2 else Icons.Rounded.ShoppingCart,
+                    minHeightDp = actionFloorDp,
+                    captionGlyphGap = actionCaptionGap,
+                    onFocused = {
+                        onNonTextFocus()
+                        onCardFocusChanged(subscribeRequester)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(subscribeRequester)
+                        .focusProperties {
+                            up = submitRequester
+                            down = FocusRequester.Cancel
+                            left = pairingRequester
+                            right = FocusRequester.Cancel
+                        }
+                        .fillMaxWidth(),
+                )
+                EntryActionButton(
+                    text = "الدخول السريع",
+                    onClick = {
+                        onNonTextFocus()
+                        onStartPairing(rememberAccount)
+                    },
+                    outlined = true,
+                    accentOutlined = true,
+                    glyph = PairingQuickLoginIcon,
+                    minHeightDp = actionFloorDp,
+                    onFocused = {
+                        onNonTextFocus()
+                        onCardFocusChanged(pairingRequester)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(pairingRequester)
+                        .onPlaced { pairingTriggerPlaced = true }
+                        .focusProperties {
+                            up = submitRequester
+                            down = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                            right = subscribeRequester
+                        }
+                        .fillMaxWidth(),
+                )
+            }
+        } else {
             EntryActionButton(
-                text = "الدخول السريع",
-                onClick = {
-                    onNonTextFocus()
-                    onStartPairing(rememberAccount)
-                },
+                text = "اشتراك جديد",
+                onClick = onOpenSubscription,
                 outlined = true,
-                accentOutlined = true,
-                glyph = PairingQuickLoginIcon,
+                glyph = if (subscriptionUsesQr) Icons.Rounded.QrCode2 else Icons.Rounded.ShoppingCart,
                 minHeightDp = actionFloorDp,
+                captionGlyphGap = actionCaptionGap,
                 onFocused = {
                     onNonTextFocus()
-                    onCardFocusChanged(pairingRequester)
+                    onCardFocusChanged(subscribeRequester)
                 },
                 modifier = Modifier
-                    .focusRequester(pairingRequester)
-                    .onPlaced { pairingTriggerPlaced = true }
+                    .focusRequester(subscribeRequester)
                     .focusProperties {
-                        up = subscribeRequester
-                        down = FocusRequester.Cancel
+                        up = submitRequester
+                        down = if (pairingOffered) pairingRequester else FocusRequester.Cancel
                         left = FocusRequester.Cancel
                         right = FocusRequester.Cancel
                     }
                     .fillMaxWidth(),
             )
+            if (pairingOffered) {
+                Spacer(Modifier.height(if (policy.compact) 4.dp else 9.dp))
+                EntryActionButton(
+                    text = "الدخول السريع",
+                    onClick = {
+                        onNonTextFocus()
+                        onStartPairing(rememberAccount)
+                    },
+                    outlined = true,
+                    accentOutlined = true,
+                    glyph = PairingQuickLoginIcon,
+                    minHeightDp = actionFloorDp,
+                    onFocused = {
+                        onNonTextFocus()
+                        onCardFocusChanged(pairingRequester)
+                    },
+                    modifier = Modifier
+                        .focusRequester(pairingRequester)
+                        .onPlaced { pairingTriggerPlaced = true }
+                        .focusProperties {
+                            up = subscribeRequester
+                            down = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        }
+                        .fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -875,6 +997,7 @@ private fun LoginCredentialTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onImeAction: (() -> Unit)? = null,
     saveable: Boolean = true,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     // Access code and username stay saveable across recreation; the password is
     // intentionally non-saveable, matching its pre-migration remember lifetime.
@@ -899,6 +1022,7 @@ private fun LoginCredentialTextField(
         outputTransformation = outputTransformation,
         keyboardOptions = keyboardOptions,
         onImeAction = onImeAction,
+        trailingAction = trailingAction,
     )
 }
 
@@ -915,26 +1039,21 @@ private fun LoginTextField(
     outputTransformation: OutputTransformation? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onImeAction: (() -> Unit)? = null,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val isTelevision = LocalAdaptiveUi.current.isTelevision
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(13.dp)
+    val shape = RoundedCornerShape((metrics.unitDp * 1.0f).coerceIn(12f, 20f).dp)
     val background by animateColorAsState(
-        targetValue =
-            if (focused) {
-                Color(0xFF1A1B15)
-            } else {
-                Color(0xFF11130F)
-            },
+        targetValue = if (focused) v6.toast else v6.sheet,
         label = "loginFieldBackground",
     )
-    val border by animateColorAsState(
-        targetValue = if (focused) colors.gold else Color.White.copy(alpha = .13f),
-        label = "loginFieldBorder",
-    )
     val iconTint by animateColorAsState(
-        targetValue = if (focused) colors.goldBright else iconBase,
+        targetValue = if (focused) v6.remote else iconBase,
         label = "loginFieldIcon",
     )
 
@@ -959,7 +1078,13 @@ private fun LoginTextField(
                 }
                 .clip(shape)
                 .background(background)
-                .border(if (focused) 2.dp else 1.dp, border, shape)
+                .then(
+                    if (focused) {
+                        Modifier.v6FocusEdge(shape, true, metrics.unitDp, isTelevision)
+                    } else {
+                        Modifier.border(1.dp, v6.rule, shape)
+                    },
+                )
                 .padding(horizontal = 17.dp)
                 .semantics { contentDescription = label },
             textStyle = TextStyle(
@@ -972,7 +1097,7 @@ private fun LoginTextField(
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onImeAction?.let { action -> KeyboardActionHandler { action() } },
             lineLimits = TextFieldLineLimits.SingleLine,
-            cursorBrush = Brush.verticalGradient(listOf(colors.goldBright, colors.goldBright)),
+            cursorBrush = Brush.verticalGradient(listOf(v6.action, v6.action)),
             outputTransformation = outputTransformation,
             decorator = TextFieldDecorator { innerField ->
                 Row(
@@ -994,7 +1119,7 @@ private fun LoginTextField(
                         if (state.text.isEmpty()) {
                             Text(
                                 text = label,
-                                color = colors.textMuted,
+                                color = v6.secondary,
                                 fontSize = (textSizeSp - 1).sp,
                                 textAlign = TextAlign.Right,
                                 modifier = Modifier.fillMaxWidth(),
@@ -1008,6 +1133,10 @@ private fun LoginTextField(
                                 innerField()
                             }
                         }
+                    }
+                    trailingAction?.let { action ->
+                        Spacer(Modifier.width(6.dp))
+                        action()
                     }
                 }
             },
@@ -1045,145 +1174,93 @@ private fun rememberActionCaptionSpace(): Dp {
 }
 
 @Composable
+private fun LoginPasswordVisibilityAction(
+    visible: Boolean,
+    onToggle: () -> Unit,
+    requester: FocusRequester,
+    passwordRequester: FocusRequester,
+    downRequester: FocusRequester,
+    isTv: Boolean,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val isTelevision = LocalAdaptiveUi.current.isTelevision
+    var focused by remember { mutableStateOf(false) }
+    val shape = CircleShape
+    val label = if (visible) "اخفاء كلمة المرور" else "اظهار كلمة المرور"
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .testTag("login-password-eye")
+            .focusRequester(requester)
+            .focusProperties {
+                up = passwordRequester
+                down = downRequester
+                right = passwordRequester
+                left = FocusRequester.Cancel
+            }
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .then(
+                if (focused) {
+                    Modifier.v6FocusEdge(shape, true, metrics.unitDp, isTelevision)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics {
+                contentDescription = label
+                stateDescription = if (visible) "كلمة المرور ظاهرة" else "كلمة المرور مخفية"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(if (visible) R.drawable.v6_ic_hide else R.drawable.v6_ic_view),
+            contentDescription = null,
+            tint = if (focused) v6.remote else v6.secondary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
 private fun LoginOptionGroups(
     isTv: Boolean,
-    showPassword: Boolean,
-    onShowPasswordChange: () -> Unit,
     rememberAccount: Boolean,
     onRememberChange: () -> Unit,
     onNonTextFocus: () -> Unit,
     onCardFocusChanged: (FocusRequester) -> Unit,
     passwordRequester: FocusRequester,
     submitRequester: FocusRequester,
-    showPasswordRequester: FocusRequester,
     rememberRequester: FocusRequester,
     policy: LoginLayoutPolicy,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val density = LocalDensity.current
-        val textMeasurer = rememberTextMeasurer()
-        val captionStyle = TextStyle(
-            fontSize = policy.optionTextSizeSp.sp,
-            fontWeight = FontWeight.SemiBold,
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LoginOption(
+            text = "تذكر الحساب",
+            checked = rememberAccount,
+            onClick = onRememberChange,
+            onFocused = {
+                onNonTextFocus()
+                onCardFocusChanged(rememberRequester)
+            },
+            minHeight = policy.optionHeight,
+            textSizeSp = policy.optionTextSizeSp,
+            animateFocus = !isTv,
+            modifier = Modifier
+                .focusRequester(rememberRequester)
+                .focusProperties {
+                    up = passwordRequester
+                    down = submitRequester
+                    left = FocusRequester.Cancel
+                    right = FocusRequester.Cancel
+                },
         )
-        val boxPx = with(density) { 21.dp.roundToPx() }
-        val innerGapPx = with(density) { 10.dp.roundToPx() }
-        val groupPaddingPx = with(density) { 18.dp.roundToPx() }
-        val minOuterGapPx = with(density) { 6.dp.roundToPx() }
-        val rememberWidthPx =
-            textMeasurer.measure(AnnotatedString("تذكر الحساب"), captionStyle).size.width
-        val showWidthPx =
-            textMeasurer.measure(AnnotatedString("اظهار كلمة المرور"), captionStyle).size.width
-        val requiredPx = rememberWidthPx + showWidthPx +
-            boxPx * 2 + innerGapPx * 2 + groupPaddingPx * 2 + minOuterGapPx
-        val fitsSingleRow = with(density) { maxWidth.roundToPx() } >= requiredPx
-
-        if (fitsSingleRow) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // First RTL child anchors to the physical RIGHT edge (show-password group).
-                LoginOption(
-                    text = "اظهار كلمة المرور",
-                    checked = showPassword,
-                    onClick = onShowPasswordChange,
-                    onFocused = {
-                        onNonTextFocus()
-                        onCardFocusChanged(showPasswordRequester)
-                    },
-                    minHeight = policy.optionHeight,
-                    textSizeSp = policy.optionTextSizeSp,
-                    animateFocus = !isTv,
-                    modifier = Modifier
-                        .focusRequester(showPasswordRequester)
-                        .focusProperties {
-                            up = passwordRequester
-                            down = submitRequester
-                            left = rememberRequester
-                            right = FocusRequester.Cancel
-                        },
-                )
-                // Last RTL child anchors to the physical LEFT edge (remember group).
-                LoginOption(
-                    text = "تذكر الحساب",
-                    checked = rememberAccount,
-                    onClick = onRememberChange,
-                    onFocused = {
-                        onNonTextFocus()
-                        onCardFocusChanged(rememberRequester)
-                    },
-                    minHeight = policy.optionHeight,
-                    textSizeSp = policy.optionTextSizeSp,
-                    animateFocus = !isTv,
-                    modifier = Modifier
-                        .focusRequester(rememberRequester)
-                        .focusProperties {
-                            up = passwordRequester
-                            down = submitRequester
-                            left = FocusRequester.Cancel
-                            right = showPasswordRequester
-                        },
-                )
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Start,
-                ) {
-                    LoginOption(
-                        text = "اظهار كلمة المرور",
-                        checked = showPassword,
-                        onClick = onShowPasswordChange,
-                        onFocused = {
-                            onNonTextFocus()
-                            onCardFocusChanged(showPasswordRequester)
-                        },
-                        minHeight = policy.optionHeight,
-                        textSizeSp = policy.optionTextSizeSp,
-                        animateFocus = !isTv,
-                        modifier = Modifier
-                            .focusRequester(showPasswordRequester)
-                            .focusProperties {
-                                up = passwordRequester
-                                down = rememberRequester
-                                left = FocusRequester.Cancel
-                                right = FocusRequester.Cancel
-                            },
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    LoginOption(
-                        text = "تذكر الحساب",
-                        checked = rememberAccount,
-                        onClick = onRememberChange,
-                        onFocused = {
-                            onNonTextFocus()
-                            onCardFocusChanged(rememberRequester)
-                        },
-                        minHeight = policy.optionHeight,
-                        textSizeSp = policy.optionTextSizeSp,
-                        animateFocus = !isTv,
-                        modifier = Modifier
-                            .focusRequester(rememberRequester)
-                            .focusProperties {
-                                up = showPasswordRequester
-                                down = submitRequester
-                                left = FocusRequester.Cancel
-                                right = FocusRequester.Cancel
-                            },
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -1198,11 +1275,12 @@ private fun LoginOption(
     animateFocus: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val isTelevision = LocalAdaptiveUi.current.isTelevision
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(11.dp)
-    val targetBackground = if (focused) colors.gold.copy(alpha = .08f) else Color.Transparent
-    val targetOutline = if (focused) colors.gold.copy(alpha = .78f) else Color.Transparent
+    val shape = RoundedCornerShape(50)
+    val targetBackground = if (focused) v6.focusFill else Color.Transparent
     val background = if (animateFocus) {
         val animated by animateColorAsState(
             targetValue = targetBackground,
@@ -1212,22 +1290,13 @@ private fun LoginOption(
     } else {
         targetBackground
     }
-    val outline = if (animateFocus) {
-        val animated by animateColorAsState(
-            targetValue = targetOutline,
-            label = "loginOptionOutline",
-        )
-        animated
-    } else {
-        targetOutline
-    }
 
     Row(
         modifier = modifier
             .heightIn(min = minHeight)
             .clip(shape)
             .background(background)
-            .border(if (focused) 2.dp else 0.dp, outline, shape)
+            .v6FocusEdge(shape, focused, metrics.unitDp, isTelevision)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
@@ -1245,13 +1314,13 @@ private fun LoginOption(
             modifier = Modifier
                 .size(21.dp)
                 .clip(checkShape)
-                .background(if (checked) colors.gold else Color(0xFF191B16))
+                .background(if (checked) v6.action else v6.raised)
                 .border(
                     1.dp,
                     if (checked) {
-                        colors.goldBright.copy(alpha = .86f)
+                        v6.action
                     } else {
-                        Color.White.copy(alpha = .22f)
+                        v6.rule
                     },
                     checkShape,
                 ),
@@ -1261,7 +1330,7 @@ private fun LoginOption(
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,
-                    tint = Color.Black,
+                    tint = v6.onAction,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -1269,7 +1338,7 @@ private fun LoginOption(
         Spacer(Modifier.width(10.dp))
         Text(
             text = text,
-            color = if (focused) colors.text else colors.textMuted,
+            color = if (focused) v6.text else v6.secondary,
             fontSize = textSizeSp.sp,
             lineHeight = (textSizeSp + 5).sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,

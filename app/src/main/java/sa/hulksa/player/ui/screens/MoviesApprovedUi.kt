@@ -112,7 +112,13 @@ import sa.hulksa.player.ui.components.PhysicalLeftProgressFill
 import sa.hulksa.player.ui.components.SeriesEpisodeCountInline
 import sa.hulksa.player.ui.components.SeriesSeasonCountInline
 import sa.hulksa.player.ui.components.goldFocusEdge
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 
@@ -177,7 +183,7 @@ internal fun MovieDetailsStoryContent(
     modifier: Modifier = Modifier,
     emptyMessage: String = "لا يوجد وصف متاح لهذا الفلم",
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     if (plot.isNullOrBlank()) {
         MovieDetailsEmptyTabMessage(emptyMessage, isTv, modifier)
         return
@@ -200,7 +206,7 @@ internal fun MovieDetailsEmptyTabMessage(
     isTv: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Box(
         modifier = modifier.fillMaxWidth().padding(vertical = if (isTv) 28.dp else 34.dp),
         contentAlignment = Alignment.Center,
@@ -228,7 +234,7 @@ internal fun DetailsInfoGrid(
     isTv: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     if (cells.isEmpty()) {
         MovieDetailsEmptyTabMessage(emptyMessage, isTv, modifier)
         return
@@ -422,7 +428,7 @@ private fun DetailsHeroMetadataEntryContent(
     entry: DetailsHeroMetadataEntry,
     isTv: Boolean,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     when {
         entry.seasonCount != null -> Box(
             modifier = Modifier.padding(horizontal = if (isTv) 10.dp else 8.dp),
@@ -640,7 +646,7 @@ internal fun MovieInlineResumeStrip(
     isTv: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val shape = RoundedCornerShape(if (isTv) 12.dp else 10.dp)
     Column(
         modifier = modifier
@@ -858,7 +864,7 @@ internal fun MoviesErrorNotice(
     onRetryUp: (() -> Boolean)? = null,
     onRetryDown: (() -> Boolean)? = null,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val shape = RoundedCornerShape(12.dp)
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
@@ -906,7 +912,7 @@ internal fun MoviesErrorNotice(
             Column(
                 modifier = surfaceWidth
                     .clip(shape)
-                    .background(Color(0xFF11120D))
+                    .background(LocalHulkV6Colors.current.sheet)
                     .border(1.dp, colors.gold.copy(alpha = .35f), shape)
                     .padding(horizontal = 12.dp, vertical = 10.dp)
                     .focusGroup(),
@@ -965,7 +971,7 @@ private fun MoviesErrorNoticeMessage(
     networkFailure: Boolean,
     centered: Boolean,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(
         modifier = Modifier.wrapContentWidth(),
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
@@ -1008,8 +1014,9 @@ private fun MoviesErrorNoticeRetry(
     onRetryDown: (() -> Boolean)?,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     FocusButton(
+            v6Style = true,
         text = "اعادة المحاولة",
         onClick = onRetry,
         primary = false,
@@ -1051,7 +1058,7 @@ internal fun MoviesOfflineEmptyState(
     showRetry: Boolean = true,
     retryRequester: FocusRequester? = null,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(
         modifier = modifier.fillMaxWidth().padding(vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1082,6 +1089,7 @@ internal fun MoviesOfflineEmptyState(
         if (showRetry) {
             Spacer(Modifier.height(14.dp))
             FocusButton(
+            v6Style = true,
                 text = "اعادة المحاولة",
                 onClick = onRetry,
                 compact = true,
@@ -1295,7 +1303,7 @@ internal fun MovieDetailsActionsBar(
     modifier: Modifier = Modifier,
     onWatchActionPlaced: (() -> Unit)? = null,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val watchCaption = if (resumePositionMs != null) "اكمل المشاهدة" else "ابدا المشاهدة"
@@ -1331,6 +1339,11 @@ internal fun MovieDetailsActionsBar(
         gapPx = iconGapPx,
     ) + bufferPx
 
+    // Fold/resize continuity: the action bar changes between single-row / paired / stacked
+    // compositions as its safe pane width changes. Preserve the focused action across that branch
+    // change instead of letting framework focus fall back to the first page control.
+    var focusedActionPosition by remember { mutableStateOf(-1) }
+    var restoreActionPosition by remember { mutableStateOf(-1) }
     BoxWithConstraints(modifier.fillMaxWidth(rowFraction)) {
         val availableWidthPx = with(density) { maxWidth.roundToPx() }
         val requiredWidths = listOf(
@@ -1362,38 +1375,65 @@ internal fun MovieDetailsActionsBar(
             gapPx = with(density) { MovieActionRowGap.roundToPx() },
         )
         val focusWiring: (Int) -> Modifier = { position ->
-            Modifier.focusProperties {
-                down = tabsDownRequester
-                if (isTv) {
-                    up = upRequester ?: FocusRequester.Cancel
-                    if (layoutMode == MovieActionLayout.SINGLE_ROW) {
-                        when (position) {
-                            0 -> {
-                                left = favoriteRequester
-                                right = FocusRequester.Cancel
-                            }
-                            1 -> {
-                                left = downloadRequester
-                                right = playRequester
-                            }
-                            else -> {
-                                left = FocusRequester.Cancel
-                                right = favoriteRequester
+            Modifier
+                .focusProperties {
+                    down = tabsDownRequester
+                    if (isTv) {
+                        up = upRequester ?: FocusRequester.Cancel
+                        if (layoutMode == MovieActionLayout.SINGLE_ROW) {
+                            when (position) {
+                                0 -> {
+                                    left = favoriteRequester
+                                    right = FocusRequester.Cancel
+                                }
+                                1 -> {
+                                    left = downloadRequester
+                                    right = playRequester
+                                }
+                                else -> {
+                                    left = FocusRequester.Cancel
+                                    right = favoriteRequester
+                                }
                             }
                         }
                     }
                 }
+                .onFocusChanged { state ->
+                    if (state.isFocused) focusedActionPosition = position
+                }
+        }
+        DisposableEffect(layoutMode) {
+            onDispose {
+                if (focusedActionPosition in 0..2) {
+                    restoreActionPosition = focusedActionPosition
+                }
             }
+        }
+        LaunchedEffect(layoutMode) {
+            val position = restoreActionPosition
+            if (position !in 0..2) return@LaunchedEffect
+            restoreActionPosition = -1
+            withFrameNanos { }
+            val requester = when (position) {
+                0 -> playRequester
+                1 -> favoriteRequester
+                else -> downloadRequester
+            }
+            runCatching { requester.requestFocus() }
         }
         val watchAction: @Composable (Modifier) -> Unit = { actionModifier ->
             FocusButton(
+            v6Style = true,
                 text = watchCaption,
                 onClick = onPlay,
                 trailingIcon = Icons.Rounded.PlayArrow,
                 compact = true,
                 scaleOnFocus = false,
                 textMaxLines = 1,
-                onFocused = { onActionFocused(playRequester) },
+                onFocused = {
+                    focusedActionPosition = 0
+                    onActionFocused(playRequester)
+                },
                 modifier = actionModifier
                     .focusRequester(playRequester)
                     .then(focusWiring(0))
@@ -1402,6 +1442,7 @@ internal fun MovieDetailsActionsBar(
         }
         val favoriteAction: @Composable (Modifier) -> Unit = { actionModifier ->
             FocusButton(
+            v6Style = true,
                 text = "المفضلة",
                 onClick = onToggleFavorite,
                 primary = false,
@@ -1411,7 +1452,10 @@ internal fun MovieDetailsActionsBar(
                 trailingIconTint = colors.gold,
                 scaleOnFocus = false,
                 textMaxLines = 1,
-                onFocused = { onActionFocused(favoriteRequester) },
+                onFocused = {
+                    focusedActionPosition = 1
+                    onActionFocused(favoriteRequester)
+                },
                 modifier = actionModifier
                     .focusRequester(favoriteRequester)
                     .then(focusWiring(1)),
@@ -1421,7 +1465,10 @@ internal fun MovieDetailsActionsBar(
             MovieDownloadActionControl(
                 download = download,
                 onClick = if (download == null) onDownload else onOpenDownloadPanel,
-                onFocused = { onActionFocused(downloadRequester) },
+                onFocused = {
+                    focusedActionPosition = 2
+                    onActionFocused(downloadRequester)
+                },
                 modifier = actionModifier
                     .focusRequester(downloadRequester)
                     .then(focusWiring(2)),
@@ -1479,7 +1526,7 @@ private fun MovieDownloadActionControl(
     onFocused: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val adaptiveUi = LocalAdaptiveUi.current
     var focused by remember { mutableStateOf(false) }
     val enabled = download?.status != OfflineStatus.COMPLETED
@@ -1501,7 +1548,7 @@ private fun MovieDownloadActionControl(
                 when {
                     !enabled -> colors.surfaceRaised.copy(alpha = .5f)
                     showFocused -> Color(0xFF2A281B)
-                    else -> Color(0xFF151711)
+                    else -> LocalHulkV6Colors.current.raised
                 },
             )
             .border(
@@ -1587,7 +1634,7 @@ private fun MovieDownloadProgressTrack(
     modifier: Modifier = Modifier,
     showRemainder: Boolean = true,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
             modifier = modifier
@@ -1617,7 +1664,7 @@ private fun MovieDownloadProgressTrack(
 
 @Composable
 private fun IndeterminateDownloadSliver(height: Dp) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val transition = rememberInfiniteTransition(label = "movieDownloadSliver")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -1698,8 +1745,11 @@ internal fun MovieDownloadPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
-    val shape = RoundedCornerShape(14.dp)
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val isTelevision = LocalAdaptiveUi.current.isTelevision
+    val shape = RoundedCornerShape((v6Metrics.unitDp * 1.85f).coerceIn(14f, 30f).dp)
     var closeFocused by remember { mutableStateOf(false) }
     val closeRequester = remember(download.downloadId) { FocusRequester() }
     val actionKinds = movieDownloadPanelActionKinds(download.status)
@@ -1727,9 +1777,7 @@ internal fun MovieDownloadPanel(
     val progress = if (download.totalBytes > 0L) download.progress else null
     Column(
         modifier = modifier
-            .clip(shape)
-            .background(Color(0xF711120D))
-            .border(1.dp, colors.gold.copy(alpha = .45f), shape)
+            .v6SheetSurface(shape)
             .padding(14.dp)
             .verticalScroll(rememberScrollState()),
     ) {
@@ -1757,8 +1805,13 @@ internal fun MovieDownloadPanel(
                         right = FocusRequester.Cancel
                     }
                     .onFocusChanged { closeFocused = it.isFocused }
-                    .goldFocusEdge(RoundedCornerShape(8.dp), visible = closeFocused)
                     .clip(RoundedCornerShape(8.dp))
+                    .v6FocusEdge(
+                        shape = RoundedCornerShape(8.dp),
+                        visible = closeFocused,
+                        unitDp = v6Metrics.unitDp,
+                        isTelevision = isTelevision,
+                    )
                     .clickable(role = Role.Button, onClick = onClose)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
@@ -1831,16 +1884,25 @@ private fun MovieDownloadPanelAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val isTelevision = LocalAdaptiveUi.current.isTelevision
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(50)
     Row(
         modifier = modifier
             .clip(shape)
-            .background(if (focused) Color(0xFF2A281B) else Color(0xFF151711))
+            .background(if (focused) v6.focusFill else v6.raised)
+            .v6FocusEdge(
+                shape = shape,
+                visible = focused,
+                unitDp = v6Metrics.unitDp,
+                isTelevision = isTelevision,
+            )
             .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) colors.goldBright else colors.gold.copy(alpha = .42f),
+                width = if (focused) 0.dp else 1.dp,
+                color = if (focused) Color.Transparent else v6.rule,
                 shape = shape,
             )
             .focusRequester(requester)

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -19,7 +20,7 @@ import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 @Composable
 fun TvFittedBrandMark(modifier: Modifier = Modifier) {
     Image(
-        painter = painterResource(R.drawable.hulk_sa_tv_mark_fitted),
+        painter = rememberVectorPainter(rememberV6HeaderVector(R.drawable.hulk_sa_tv_mark_fitted)),
         contentDescription = "NEO 4K",
         modifier = modifier,
         contentScale = ContentScale.Fit,

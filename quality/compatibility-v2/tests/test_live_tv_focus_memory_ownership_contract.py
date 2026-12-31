@@ -107,8 +107,15 @@ class LiveTvFocusMemoryOwnershipContractTest(unittest.TestCase):
             live,
         )
         self.assertIn("onUserFocus = liveFocusOwner::cancelForUserDeparture", live)
-        self.assertIn("onFocused = {\n                                        liveFocusOwner.cancelForUserDeparture()", live)
-        self.assertIn("onFocused = {\n                            liveFocusOwner.cancelForUserDeparture()", live)
+        self.assertGreaterEqual(
+            len(
+                __import__("re").findall(
+                    r"onFocused\s*=\s*\{\s*liveFocusOwner\.cancelForUserDeparture\(\)",
+                    live,
+                )
+            ),
+            2,
+        )
         self.assertIn("val attemptToken = liveFocusOwner.attemptToken()", live)
         self.assertIn("if (!liveFocusOwner.isCurrent(attemptToken)) return@LaunchedEffect", live)
         self.assertIn(

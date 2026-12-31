@@ -16,6 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.absoluteOffset
 import sa.hulksa.player.ui.adaptive.V6HeaderUtilityPolicy
 import sa.hulksa.player.ui.adaptive.V6CategoryPaneMode
+import sa.hulksa.player.ui.adaptive.V6PaneRect
 import sa.hulksa.player.ui.adaptive.V6ScreenPaneMode
 import sa.hulksa.player.ui.adaptive.v6CategoryPaneMode
 import sa.hulksa.player.ui.adaptive.v6ContentGridColumns
@@ -176,6 +177,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -199,6 +203,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -264,6 +269,9 @@ import sa.hulksa.player.data.resolveGrowthAction
 import sa.hulksa.player.model.CapabilityFinding
 import sa.hulksa.player.model.CapabilityStatus
 import sa.hulksa.player.model.Catalog
+import sa.hulksa.player.data.VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID
+import sa.hulksa.player.data.providerContentIdentity
+import sa.hulksa.player.data.providerStableIdentity
 import sa.hulksa.player.model.Category
 import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
@@ -293,11 +301,13 @@ import sa.hulksa.player.ui.adaptive.v6WindowBucket
 import sa.hulksa.player.ui.components.BrandLogo
 import sa.hulksa.player.ui.components.BrandBadge
 import sa.hulksa.player.ui.components.TvFittedBrandMark
+import sa.hulksa.player.ui.components.rememberV6HeaderVector
 import sa.hulksa.player.ui.components.TvRailBrandTile
 import sa.hulksa.player.ui.components.TvRailDestinationItem
 import sa.hulksa.player.ui.components.TvRailSurface
 import sa.hulksa.player.ui.components.ChannelLogo
 import sa.hulksa.player.ui.components.ChannelListItem
+import sa.hulksa.player.ui.components.V6EmptyState
 import sa.hulksa.player.ui.components.UniversalPosterCard
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
 import sa.hulksa.player.ui.components.SeriesCatalogBoxedCard
@@ -312,6 +322,7 @@ import sa.hulksa.player.ui.components.V6_CATEGORY_ROW_HORIZONTAL_PADDING_U
 import sa.hulksa.player.ui.components.v6FocusEdge
 import sa.hulksa.player.ui.components.v6FocusEdgeWidthDp
 import sa.hulksa.player.ui.components.v6FocusFillColor
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.components.goldFocusEdge
 import sa.hulksa.player.ui.components.HulkTextField
 import sa.hulksa.player.ui.components.LiveChannelHomeCard
@@ -328,6 +339,7 @@ import sa.hulksa.player.ui.components.homeChannelTitleLineHeightSp
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayChannelName
 import sa.hulksa.player.ui.theme.v6DisplayTitle
@@ -811,6 +823,10 @@ data class NavigationPosition(
     val rowIndex: Int = 0,
     val itemKey: String = "",
     val itemIndex: Int = 0,
+    /** Saved LazyGrid first-visible viewport index for exact search restoration; -1 when unused. */
+    val viewportItemIndex: Int = -1,
+    /** Saved LazyGrid first-visible pixel offset paired with [viewportItemIndex]. */
+    val viewportItemScrollOffset: Int = 0,
 )
 
 private data class TvContentFocusHandoffRequest(
@@ -887,8 +903,17 @@ class NavigationMemoryStore {
         itemIndex: Int,
         rowKey: String = "",
         rowIndex: Int = 0,
+        viewportItemIndex: Int = -1,
+        viewportItemScrollOffset: Int = 0,
     ) {
-        positions[destination] = NavigationPosition(rowKey, rowIndex, itemKey, itemIndex)
+        positions[destination] = NavigationPosition(
+            rowKey,
+            rowIndex,
+            itemKey,
+            itemIndex,
+            viewportItemIndex,
+            viewportItemScrollOffset,
+        )
     }
 
     internal fun cachedCatalogModel(input: CatalogScreenModelInput): KeyedCatalogScreenModel? =
@@ -1294,6 +1319,8 @@ internal fun MainShellScreen(
     onActionNotice: (String, ImageVector) -> Unit,
     mobileHomeFocusRequester: FocusRequester? = null,
     v6MetricsOverride: sa.hulksa.player.ui.adaptive.V6AdaptiveMetrics? = null,
+    liveCanonicalCatalog: Catalog? = null,
+    liveRecentChannelIds: List<Int> = emptyList(),
 ) {
     val colors = LocalHulkColors.current
     val context = LocalContext.current
@@ -1608,6 +1635,8 @@ internal fun MainShellScreen(
                         initialAllFocusPending = currentTvCatalogInitialFocusPending,
                         downloadsExitFocusRequester = tvRailFocusRequesters[MainDestination.DOWNLOADS],
                         tvSettingsEntryFocusRequester = tvSettingsEntryFocusRequester,
+                        liveCanonicalCatalog = liveCanonicalCatalog,
+                        liveRecentChannelIds = liveRecentChannelIds,
                     )
                     }
                 }
@@ -1676,6 +1705,8 @@ internal fun MainShellScreen(
                         homeRemovalInputGuard = homeRemovalInputGuard,
                         homeSectionManagerRequester = homeSectionManagerRequester,
                         homeSectionManagerRequestId = homeSectionManagerRequestId,
+                        liveCanonicalCatalog = liveCanonicalCatalog,
+                        liveRecentChannelIds = liveRecentChannelIds,
                     )
                 }
                 if (
@@ -1946,6 +1977,8 @@ private fun DestinationContent(
     initialAllFocusPending: Boolean = false,
     downloadsExitFocusRequester: FocusRequester? = null,
     tvSettingsEntryFocusRequester: FocusRequester? = null,
+    liveCanonicalCatalog: Catalog? = null,
+    liveRecentChannelIds: List<Int> = emptyList(),
 ) {
     val ownedSettingsEntryFocusRequester = remember { FocusRequester() }
     val settingsEntryFocusRequester =
@@ -1985,6 +2018,8 @@ private fun DestinationContent(
             isTv = isTv,
             navigationMemory = navigationMemory,
             favorites = favoriteSnapshot,
+            canonicalCatalog = liveCanonicalCatalog,
+            recentChannelIds = liveRecentChannelIds,
             onSelectCategory = onSelectCategory,
             onSearch = onSearch,
             onOpen = onOpen,
@@ -7595,6 +7630,10 @@ private fun V6CategoryPane(
     showHeader: Boolean = true,
     onManageCategories: (() -> Unit)? = null,
     manageCategoriesRequester: FocusRequester? = null,
+    recentCategoryId: String = CONTINUE_CATEGORY_ID,
+    showRecent: Boolean = true,
+    countTag: String = "v6-category-count",
+    manageTag: String = "v6-catalog-manage",
 ) {
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
@@ -7614,7 +7653,10 @@ private fun V6CategoryPane(
     }
     val orderedIds = remember(serverCategories) { serverCategories.map(Category::id) }
     var paneHasFocus by remember { mutableStateOf(false) }
-    val leadingIds = remember { listOf<String?>(null, FAVORITES_CATEGORY_ID, CONTINUE_CATEGORY_ID) }
+    val leadingIds = remember(showRecent, recentCategoryId) {
+        listOf<String?>(null, FAVORITES_CATEGORY_ID) +
+            if (showRecent) listOf(recentCategoryId) else emptyList()
+    }
     val tightRowSpacing = isTv || v6Metrics.fontScale >= 1.5f
 
     fun selectedFocusTarget(): CategoryFocusTarget? {
@@ -7626,7 +7668,7 @@ private fun V6CategoryPane(
         val requester = when (selectedId) {
             null -> allFocusRequester
             FAVORITES_CATEGORY_ID -> favoritesFocusRequester
-            CONTINUE_CATEGORY_ID -> recentFocusRequester
+            recentCategoryId -> recentFocusRequester
             else -> selectedId?.let(categoryFocusRequesters::get)
         } ?: return null
         return CategoryFocusTarget(selectedId, targetIndex, requester)
@@ -7637,7 +7679,7 @@ private fun V6CategoryPane(
         return when (val origin = focusRestoreController.retainedOriginCategoryId) {
             null -> allFocusRequester
             FAVORITES_CATEGORY_ID -> favoritesFocusRequester
-            CONTINUE_CATEGORY_ID -> recentFocusRequester
+            recentCategoryId -> recentFocusRequester
             else -> categoryFocusRequesters[origin]
         }
     }
@@ -7693,7 +7735,9 @@ private fun V6CategoryPane(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.testTag("v6-category-count"),
+            modifier = Modifier.testTag("v6-category-count").let { base ->
+                if (countTag == "v6-category-count") base else Modifier.testTag(countTag)
+            },
         )
     }
 
@@ -7728,7 +7772,13 @@ private fun V6CategoryPane(
                             Modifier.focusRequester(manageCategoriesRequester)
                         } else {
                             Modifier
-                        }).testTag("v6-catalog-manage"),
+                        }).then(
+                            if (manageTag == "v6-catalog-manage") {
+                                Modifier.testTag("v6-catalog-manage")
+                            } else {
+                                Modifier.testTag("v6-live-category-manage")
+                            },
+                        ),
                         visualSizeDp = v6CatalogLocalControlSizeDp(unit),
                         touchMinimum = !isTv,
                         isTelevision = adaptiveUi.isTelevision,
@@ -7834,22 +7884,24 @@ private fun V6CategoryPane(
                     ),
                 )
             }
-            item(key = "v6-cat-recent") {
-                V6CategoryRow(
-                    label = "متابعة المشاهدة",
-                    selected = selectedId == CONTINUE_CATEGORY_ID,
-                    onClick = { onSelect(CONTINUE_CATEGORY_ID) },
-                    iconRes = R.drawable.v6_ic_clock,
-                    isTv = isTv,
-                    tightSpacing = tightRowSpacing,
-                    onFocusChanged = { focusRestoreController.onTargetFocusChanged(CONTINUE_CATEGORY_ID, it) },
-                    trailing = { CategoryCount(counts?.recent, selectedId == CONTINUE_CATEGORY_ID) },
-                    modifier = Modifier.categoryChipFocus(
-                        isTv, CONTINUE_CATEGORY_ID, selectedId, paneHasFocus,
-                        recentFocusRequester, focusRestoreController,
-                        categoryBarHasFocusProvider = { paneHasFocus },
-                    ),
-                )
+            if (showRecent) {
+                item(key = "v6-cat-recent") {
+                    V6CategoryRow(
+                        label = "متابعة المشاهدة",
+                        selected = selectedId == recentCategoryId,
+                        onClick = { onSelect(recentCategoryId) },
+                        iconRes = R.drawable.v6_ic_clock,
+                        isTv = isTv,
+                        tightSpacing = tightRowSpacing,
+                        onFocusChanged = { focusRestoreController.onTargetFocusChanged(recentCategoryId, it) },
+                        trailing = { CategoryCount(counts?.recent, selectedId == recentCategoryId) },
+                        modifier = Modifier.categoryChipFocus(
+                            isTv, recentCategoryId, selectedId, paneHasFocus,
+                            recentFocusRequester, focusRestoreController,
+                            categoryBarHasFocusProvider = { paneHasFocus },
+                        ),
+                    )
+                }
             }
             itemsIndexed(serverCategories, key = { _, category -> category.id }) { _, category ->
                 V6CategoryRow(
@@ -8036,12 +8088,156 @@ internal fun liveCatalogErrorCopy(offline: Boolean, serverMessage: String?): Liv
         )
     }
 
+/**
+ * Pure V6 Live vertical category counts keyed by stable category id (null = All).
+ *
+ * Counts are derived from canonical deduplicated provider membership only; temporary decoration
+ * for the Recent view (which moves a canonical channel copy into a synthetic category) must never
+ * change any category's count. Virtual category membership and profile-scoped recent history are
+ * inputs from their existing owners rather than inferred from presented item category ids.
+ */
+internal fun v6LiveCategoryCounts(
+    catalog: Catalog?,
+    favorites: CatalogFavoriteSnapshot,
+    serverCategories: List<Category>,
+    recentChannelIds: List<Int> = emptyList(),
+    virtualChannelIds: List<Int> = emptyList(),
+): Map<String?, Int> {
+    val canonicalItems = catalog?.items.orEmpty()
+        .distinctBy { it.providerStableIdentity() }
+    val perCategory = canonicalItems.groupingBy { it.categoryId }.eachCount()
+    val byStreamIdentity = canonicalItems.associateBy {
+        providerContentIdentity(ContentType.LIVE, it.id)
+    }
+    val recentCount = recentChannelIds
+        .asSequence()
+        .mapNotNull { streamId ->
+            byStreamIdentity[providerContentIdentity(ContentType.LIVE, streamId)]
+        }
+        .map { it.providerStableIdentity() }
+        .distinct()
+        .count()
+    return buildMap {
+        put(null, canonicalItems.size)
+        put(FAVORITES_CATEGORY_ID, canonicalItems.count { favorites.contains(it) })
+        put(LIVE_TV_PRO_MAIN_RECENT_CATEGORY, recentCount)
+        serverCategories.forEach { category ->
+            val count = if (category.id == VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID) {
+                canonicalItems.count { it.id in virtualChannelIds }
+            } else {
+                perCategory[category.id] ?: 0
+            }
+            put(category.id, count)
+        }
+    }
+}
+
+@Composable
+private fun LiveV6CategoryPane(
+    allCategories: List<Category>,
+    serverCategories: List<Category>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit,
+    isTv: Boolean,
+    focusRestoreController: CategoryFocusRestoreController,
+    initialAllFocusRequester: FocusRequester?,
+    initialAllFocusPending: Boolean,
+    noticeRetryRequester: FocusRequester?,
+    onManageCategories: (() -> Unit)?,
+    manageCategoriesRequester: FocusRequester?,
+    counts: Map<String?, Int>,
+    modifier: Modifier = Modifier,
+    showHeader: Boolean = true,
+    requestInitialFocus: Boolean = false,
+) {
+    val recentAvailable = allCategories.any { it.id == LIVE_TV_PRO_MAIN_RECENT_CATEGORY }
+    val catalogCounts = remember(serverCategories, counts) {
+        CatalogCategoryCounts(
+            all = counts[null] ?: 0,
+            favorites = counts[FAVORITES_CATEGORY_ID] ?: 0,
+            recent = counts[LIVE_TV_PRO_MAIN_RECENT_CATEGORY] ?: 0,
+            byCategory = serverCategories.associate { category ->
+                category.id to (counts[category.id] ?: 0)
+            },
+        )
+    }
+    V6CategoryPane(
+        serverCategories = serverCategories,
+        selectedId = selectedId,
+        onSelect = onSelect,
+        isTv = isTv,
+        focusRestoreController = focusRestoreController,
+        initialAllFocusRequester = initialAllFocusRequester,
+        initialAllFocusPending = initialAllFocusPending,
+        noticeRetryRequester = noticeRetryRequester,
+        modifier = modifier,
+        requestInitialFocus = requestInitialFocus,
+        allLabel = "كل القنوات",
+        counts = catalogCounts,
+        showHeader = showHeader,
+        onManageCategories = onManageCategories,
+        manageCategoriesRequester = manageCategoriesRequester,
+        recentCategoryId = LIVE_TV_PRO_MAIN_RECENT_CATEGORY,
+        showRecent = recentAvailable,
+        countTag = "v6-live-category-count",
+        manageTag = "v6-live-category-manage",
+    )
+}
+
+/** Distinct truthful Live empty-state copy for provider, favorites, recent, search and category. */
+internal data class LiveEmptyNotice(
+    val title: String,
+    val supportingText: String?,
+)
+
+internal fun liveEmptyNotice(
+    catalog: Catalog?,
+    selectedCategoryId: String?,
+    query: String,
+): LiveEmptyNotice {
+    val items = catalog?.items.orEmpty()
+    val trimmedQuery = query.trim()
+    return when {
+        catalog == null -> LiveEmptyNotice("لا توجد قنوات متاحة", "تعذر تجهيز قائمة القنوات")
+        items.isEmpty() -> LiveEmptyNotice(
+            "لا توجد قنوات متاحة",
+            "لم يتم اضافة قنوات من المزود بعد",
+        )
+        trimmedQuery.isNotEmpty() -> LiveEmptyNotice(
+            "لا توجد قنوات مطابقة",
+            "جرب اسما اخر او امسح البحث",
+        )
+        selectedCategoryId == FAVORITES_CATEGORY_ID -> LiveEmptyNotice(
+            "لا توجد قنوات في المفضلة",
+            "اضغط على القلب في اي قناة لحفظها هنا",
+        )
+        selectedCategoryId == LIVE_TV_PRO_MAIN_RECENT_CATEGORY -> LiveEmptyNotice(
+            "لا توجد قنوات في متابعة المشاهدة",
+            "ستظهر القنوات التي تشاهدها هنا",
+        )
+        selectedCategoryId == LIVE_TV_PRO_MAIN_CONTINUE_CATEGORY -> LiveEmptyNotice(
+            "لا توجد قنوات في متابعة المشاهدة",
+            "ستظهر القنوات التي شاهدتها هنا",
+        )
+        selectedCategoryId == VIRTUAL_FOREIGN_SPORTS_CATEGORY_ID -> LiveEmptyNotice(
+            "لا توجد قنوات رياضية اجنبية",
+            "لم يتم العثور على قنوات مطابقة من المزود",
+        )
+        else -> LiveEmptyNotice(
+            "لا توجد قنوات في هذه الفئة",
+            "اختر فئة اخرى او كل القنوات",
+        )
+    }
+}
+
 @Composable
 private fun LiveCatalogScreen(
     state: HulkUiState,
     isTv: Boolean,
     navigationMemory: NavigationMemoryStore,
     favorites: CatalogFavoriteSnapshot,
+    canonicalCatalog: Catalog? = null,
+    recentChannelIds: List<Int> = emptyList(),
     onSelectCategory: (String?) -> Unit,
     onSearch: (String) -> Unit,
     onOpen: (ContentItem) -> Unit,
@@ -8052,7 +8248,9 @@ private fun LiveCatalogScreen(
     initialAllFocusRequester: FocusRequester? = null,
     initialAllFocusPending: Boolean = false,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
     val context = LocalContext.current
     val catalog = state.catalogs[ContentType.LIVE]
     val virtualChannelIds = remember(state.liveForeignSports) {
@@ -8091,6 +8289,10 @@ private fun LiveCatalogScreen(
     val visible = exactVisible ?: navigationMemory.lastGoodLiveProjection(catalog).orEmpty()
     var showCategoryManager by remember { mutableStateOf(false) }
     var restoreManagerEntryFocus by remember { mutableStateOf(false) }
+    var liveSearchExpanded by remember { mutableStateOf(false) }
+    var liveSearchEditing by remember { mutableStateOf(false) }
+    var showLiveCategoryDrawer by remember { mutableStateOf(false) }
+    val liveCategoriesTriggerRequester = remember { FocusRequester() }
     // One shared committed order + hidden owner for the strip, the manager and the browser. The
     // manager interaction scope is captured when it opens so a later profile change cannot redirect
     // an in-flight write to a newer scope.
@@ -8118,6 +8320,125 @@ private fun LiveCatalogScreen(
     }
     val visibleServerCategories = remember(serverCategories, hiddenCategoryIds) {
         serverCategories.filterNot { it.id in hiddenCategoryIds }
+    }
+    val countCatalog = canonicalCatalog ?: catalog
+    val countServerCategories = remember(countCatalog?.categories, committedOrderIds) {
+        orderedLiveServerCategories(countCatalog?.categories.orEmpty(), committedOrderIds)
+    }
+    val adaptiveUi = LocalAdaptiveUi.current
+    val tvSafeInsets = remember(adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
+        tvPageSafeInsets(
+            screenWidthDp = adaptiveUi.screenWidthDp,
+            screenHeightDp = adaptiveUi.screenHeightDp,
+        )
+    }
+    // Accepted Movies/Series catalog adaptive gutter expressions, reused for Live category pane
+    // and compact drawer presentation so both surfaces share the same physical margins.
+    val catalogFamily = astraFamily(
+        v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, isTv, v6Metrics.hasFeatureData,
+    )
+    val catalogDesignPadDp = v6Metrics.unitDp * astraContentPaddingU(catalogFamily)
+    val catalogSafeHorizontalDp = if (isTv) tvSafeInsets.horizontalDp else {
+        maxOf(v6Metrics.insets.leftDp, v6Metrics.insets.rightDp)
+    }
+    val catalogSafeVerticalDp = if (isTv) tvSafeInsets.verticalDp else 0f
+    val catalogHorizontalPadDp = astraAppliedInset(catalogDesignPadDp, catalogSafeHorizontalDp)
+    val catalogTopPadDp = astraAppliedInset(v6Metrics.unitDp * 0.4f, catalogSafeVerticalDp)
+    val catalogBottomPadDp = astraAppliedInset(v6Metrics.unitDp * 1.65f, catalogSafeVerticalDp)
+    val liveCategoryCounts = remember(
+        countCatalog,
+        favorites,
+        countServerCategories,
+        recentChannelIds,
+        virtualChannelIds,
+    ) {
+        v6LiveCategoryCounts(
+            catalog = countCatalog,
+            favorites = favorites,
+            serverCategories = countServerCategories,
+            recentChannelIds = recentChannelIds,
+            virtualChannelIds = virtualChannelIds,
+        )
+    }
+    val liveDensityForPane = LocalDensity.current
+    val liveTextMeasurer = rememberTextMeasurer()
+    val livePaneTextStyle = LocalTextStyle.current
+    val liveCategoryAllCount = liveCategoryCounts[null]
+    val liveCategoryFavoritesCount = liveCategoryCounts[FAVORITES_CATEGORY_ID]
+    val liveCategoryRecentCount = liveCategoryCounts[LIVE_TV_PRO_MAIN_RECENT_CATEGORY]
+    val measuredLiveCategoryPaneMinWidthDp = remember(
+        isTv,
+        liveCategoryAllCount,
+        liveCategoryFavoritesCount,
+        liveCategoryRecentCount,
+        v6Metrics.unitDp,
+        liveDensityForPane,
+        livePaneTextStyle,
+        liveTextMeasurer,
+        catalogFamily,
+    ) {
+        if (!isTv) {
+            0f
+        } else {
+            val unit = v6Metrics.unitDp
+            val labelMedium = livePaneTextStyle.copy(
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            val labelSelected = labelMedium.copy(fontWeight = FontWeight.SemiBold)
+            val countStyle = labelMedium
+            fun measureDp(text: String, style: androidx.compose.ui.text.TextStyle): Float = with(liveDensityForPane) {
+                liveTextMeasurer.measure(
+                    text = AnnotatedString(text),
+                    style = style,
+                    maxLines = 1,
+                    softWrap = false,
+                ).size.width.toDp().value
+            }
+            val builtInLabels = listOf("كل القنوات", "المفضلة", "متابعة المشاهدة")
+            val builtInCounts = listOf(
+                liveCategoryAllCount,
+                liveCategoryFavoritesCount,
+                liveCategoryRecentCount,
+            )
+            val labelWidths = builtInLabels.map { label ->
+                val isolated = v6BidiIsolate(label)
+                v6CatalogBuiltInLabelWidthDp(
+                    normalWidthDp = measureDp(isolated, labelMedium),
+                    selectedWidthDp = measureDp(isolated, labelSelected),
+                )
+            }
+            val countWidths = builtInCounts.map { count ->
+                if (count == null) 0f else measureDp(v6BidiIsolate(formatCatalogCount(count)), countStyle)
+            }
+            val iconSizeDp = (unit * 1.55f).coerceIn(18f, 28f)
+            val contentGapDp = unit * V6_CATALOG_PANE_ROW_CONTENT_GAP_U
+            val rowPaddingDp = unit * V6_CATALOG_PANE_ROW_HORIZONTAL_PADDING_U
+            val listPaddingDp = unit * V6_CATALOG_PANE_LIST_HORIZONTAL_PADDING_U
+            val paneEndGapDp = unit * V6_CATALOG_PANE_GAP_U
+            v6CatalogCategoryPaneMinWidthDp(
+                iconSizeDp = iconSizeDp,
+                contentGapDp = contentGapDp,
+                rowHorizontalPaddingDp = rowPaddingDp,
+                listHorizontalPaddingDp = listPaddingDp,
+                paneEndGapDp = paneEndGapDp,
+                labelWidthsDp = labelWidths,
+                countWidthsDp = countWidths,
+            )
+        }
+    }
+    val liveCategoryPaneWidth = if (isTv) {
+        maxOf(
+            v6CatalogTvCategoryPaneWidthDp(
+                screenWidthDp = adaptiveUi.screenWidthDp,
+                screenHeightDp = adaptiveUi.screenHeightDp,
+                unitDp = v6Metrics.unitDp,
+            ),
+            measuredLiveCategoryPaneMinWidthDp,
+        ).dp
+    } else {
+        (v6Metrics.unitDp * 15f).coerceAtLeast(150f).dp
     }
     val manageCategoriesRequester = remember { FocusRequester() }
     val toggleCategoryVisibility: (String) -> Unit = { categoryId ->
@@ -8200,13 +8521,7 @@ private fun LiveCatalogScreen(
     LaunchedEffect(categoryFocusRestoreController.focusedCategoryId, liveFocusOwner.categoryRequest) {
         liveFocusOwner.onCategoryFocusChanged(categoryFocusRestoreController.focusedCategoryId)
     }
-    val adaptiveUi = LocalAdaptiveUi.current
-    val tvSafeInsets = remember(adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
-        tvPageSafeInsets(
-            screenWidthDp = adaptiveUi.screenWidthDp,
-            screenHeightDp = adaptiveUi.screenHeightDp,
-        )
-    }
+    val showTouchPreview = !isTv && adaptiveUi.screenWidthDp >= 600
     LaunchedEffect(listState, visible, isTv) {
         if (isTv) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }.collect { index ->
@@ -8402,14 +8717,434 @@ private fun LiveCatalogScreen(
         }
     }
 
+    BackHandler(enabled = showLiveCategoryDrawer) {
+        showLiveCategoryDrawer = false
+        runCatching { liveCategoriesTriggerRequester.requestFocus() }
+    }
+    val liveDensity = LocalDensity.current
+    var liveRootBoundsInWindow by remember { mutableStateOf(Rect.Zero) }
+    val livePanePlan = v6LocalPanePlan(
+        paneBoundsPx = v6Metrics.paneBoundsPx,
+        rootBoundsPx = liveRootBoundsInWindow,
+        density = liveDensity.density,
+        posture = v6Metrics.posture,
+        hasSeparatingFeature = v6Metrics.hasSeparatingFeature,
+        fallbackWidthDp = v6Metrics.usableWidthDp,
+        fallbackHeightDp = v6Metrics.usableHeightDp,
+        minPrimaryWidthDp = 240f,
+        minSecondaryWidthDp = 200f,
+    )
+    val liveBookSplit = livePanePlan.mode == V6ScreenPaneMode.BOOK_SPLIT
+    val liveTabletopStack = livePanePlan.mode == V6ScreenPaneMode.TABLETOP_STACK
+    val liveSingleLargestPane = livePanePlan.mode == V6ScreenPaneMode.SINGLE_LARGEST
+    val liveWideThreeColumn = !isTv && !liveBookSplit && !liveTabletopStack &&
+        !liveSingleLargestPane &&
+        v6Metrics.usableWidthDp >= 1060f &&
+        v6Metrics.usableHeightDp >= 500f
+    val showPersistentCategoryPane = isTv || liveWideThreeColumn
+    val liveTwoPane = !isTv && !liveBookSplit && !liveTabletopStack &&
+        !liveSingleLargestPane && !liveWideThreeColumn &&
+        v6Metrics.usableWidthDp > v6Metrics.usableHeightDp &&
+        v6Metrics.usableWidthDp >= 600f
+    val liveEmptyCopy = remember(catalog, state.selectedCategoryId, state.searchQuery) {
+        liveEmptyNotice(catalog, state.selectedCategoryId, state.searchQuery)
+    }
+    val exactPreviewState = remember(previewState, exactVisible) {
+        derivedStateOf {
+            val preview = previewState.value ?: return@derivedStateOf null
+            exactVisible?.firstOrNull { liveChannelKey(it) == liveChannelKey(preview) }
+        }
+    }
+    val liveListShape = RoundedCornerShape(
+        (v6Metrics.unitDp * 1.25f).coerceIn(12f, 20f).dp,
+    )
+    val manageLiveCategories: () -> Unit = {
+        liveFocusOwner.cancelForUserDeparture()
+        managerScope = context.liveCategoryStateScope()
+        restoreManagerEntryFocus = true
+        showCategoryManager = true
+    }
+    val onPreviewToggleFavorite: (ContentItem) -> Unit = { channel ->
+        if (
+            isTv &&
+            state.selectedCategoryId == FAVORITES_CATEGORY_ID &&
+            favorites.contains(channel)
+        ) {
+            beginLiveFavoriteRemoval(
+                origin = LiveFavoriteMutationOrigin.PREVIEW,
+                channel = channel,
+                fallbackKey = null,
+            )
+        } else {
+            liveFavoriteMutation = liveFavoriteMutation.clear()
+            onToggleFavorite(channel)
+        }
+    }
     // Any focus leaving the Live screen is a deliberate departure, including the navigation
     // rail. The first focus gain is required so initial composition on another surface cannot
     // consume entry restoration before it starts.
     var liveContentHadFocus by remember { mutableStateOf(false) }
-    Column(
+
+    @Composable
+    fun LiveHeaderBlock() {
+        Box(
+            Modifier.onFocusChanged {
+                if (it.hasFocus) liveFocusOwner.cancelForUserDeparture()
+            },
+        ) {
+            V6CatalogHeader(
+                title = "البث المباشر",
+                resultsLabel = "البث المباشر",
+                resultCount = visible.size,
+                query = state.searchQuery,
+                onSearch = onSearch,
+                searchExpanded = liveSearchExpanded,
+                onSearchExpandedChange = {
+                    liveSearchExpanded = it
+                    if (!it) liveSearchEditing = false
+                },
+                searchEditing = liveSearchEditing,
+                onSearchEditingChange = { liveSearchEditing = it },
+                onSearchDone = { liveSearchEditing = false },
+                onRefresh = onRefresh,
+                isTv = isTv,
+                refreshRequester = refreshRequester,
+                countUnit = "قناة",
+                onOpenCategories = if (!isTv && !showPersistentCategoryPane) {
+                    { showLiveCategoryDrawer = true }
+                } else {
+                    null
+                },
+                categoriesOpen = showLiveCategoryDrawer,
+                categoriesRequester = liveCategoriesTriggerRequester,
+                downOverrideRequester = noticeRetryRequester.takeIf { liveError && catalog != null },
+                onMoveToCategories = if (isTv) {
+                    categoryFocusRestoreController::requestFromSource
+                } else {
+                    null
+                },
+            )
+        }
+        if (liveError && catalog != null) {
+            Spacer(Modifier.height(9.dp))
+            MoviesErrorNotice(
+                title = liveErrorCopy.title,
+                body = liveErrorCopy.body,
+                onRetry = onRefresh,
+                isTv = isTv,
+                networkFailure = liveOfflineError,
+                showRetry = liveFailure?.retryable ?: state.errorRetryable,
+                retryRequester = noticeRetryRequester,
+                onRetryFocusChanged = {
+                    noticeRetryFocused = it
+                    if (it) liveFocusOwner.cancelForUserDeparture()
+                },
+                onRetryUp = { runCatching { refreshRequester.requestFocus() }.getOrDefault(false) },
+                onRetryDown = { categoryFocusRestoreController.requestFromSource() },
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+
+    @Composable
+    fun LiveChannelsPane(modifier: Modifier = Modifier) {
+        Box(modifier.testTag("v6-live-channels-pane")) {
+            when {
+                visible.isEmpty() && exactVisible == null -> LoadingRing(
+                    label = "جاري تجهيز القنوات…",
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                visible.isEmpty() -> {
+                    val empty = liveEmptyCopy ?: LiveEmptyNotice("لا توجد قنوات متاحة", null)
+                    val title = if (liveError) liveErrorCopy.title else empty.title
+                    val supporting = if (liveError) liveErrorCopy.body else empty.supportingText
+                    V6EmptyState(
+                        text = title,
+                        supportingText = supporting,
+                        iconRes = R.drawable.v6_ic_live,
+                    )
+                }
+                else -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(liveListShape)
+                        .background(v6.sheet.copy(alpha = .72f))
+                        .border(1.dp, v6.rule, liveListShape)
+                        .padding(8.dp),
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .saveFocusedChildOnExit(liveListSaveFocusRequester)
+                            .onPreviewKeyEvent { event ->
+                                event.type == KeyEventType.KeyDown &&
+                                    event.key == Key.DirectionUp &&
+                                    focusedChannelIndex[0] == 0 &&
+                                    categoryFocusRestoreController.requestFromSource()
+                            },
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
+                        itemsIndexed(visible, key = { _, channel -> channel.id }) { index, channel ->
+                            val key = liveChannelKey(channel)
+                            val restore = key == liveFocusKey ||
+                                (liveFocusKey.isBlank() && index == rememberedIndex)
+                            val selected by remember(previewState, channel.id) {
+                                derivedStateOf { isLivePreviewSelected(previewState.value, channel) }
+                            }
+                            val liveFavoriteRemoval = isTv &&
+                                state.selectedCategoryId == FAVORITES_CATEGORY_ID &&
+                                favorites.contains(channel)
+                            ChannelListItem(
+                                item = channel,
+                                selected = selected,
+                                onFocused = {
+                                    liveFocusOwner.cancelForUserDeparture()
+                                    focusedChannelIndex[0] = index
+                                    previewState.value = channel
+                                    navigationMemory.save(MainDestination.LIVE, key, index)
+                                },
+                                onClick = { onOpen(channel) },
+                                modifier = Modifier.restoreFocus(restore, channelRequester).focusProperties {
+                                    left = playRequester
+                                },
+                                isFavorite = favorites.contains(channel),
+                                onLongClick = {
+                                    liveFavoriteMutation = liveFavoriteMutation.clear()
+                                    onToggleFavorite(channel)
+                                },
+                                onRemoteLongClick = {
+                                    if (liveFavoriteRemoval) {
+                                        val fallbackKey = liveRemovalHandoff(visible, key)
+                                            ?.fallbackKey
+                                        beginFavoritesRemovalLongPress(
+                                            enabled = true,
+                                            beginGuard = onFavoritesRemovalStarted,
+                                            toggleFavorite = {
+                                                beginLiveFavoriteRemoval(
+                                                    origin = LiveFavoriteMutationOrigin.ROW,
+                                                    channel = channel,
+                                                    fallbackKey = fallbackKey,
+                                                )
+                                            },
+                                        )
+                                    } else {
+                                        liveFavoriteMutation = liveFavoriteMutation.clear()
+                                        onToggleFavorite(channel)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun LivePreviewPane(modifier: Modifier = Modifier) {
+        Box(modifier.testTag("v6-live-preview-pane")) {
+            if (catalog != null && visible.isEmpty() && exactVisible?.isEmpty() == true) {
+                V6EmptyState(
+                    text = "لا توجد قناة للمعاينة",
+                    supportingText = liveEmptyCopy?.supportingText,
+                    iconRes = R.drawable.v6_ic_live,
+                )
+            } else {
+                LivePreviewStage(
+                    previewState = exactPreviewState,
+                    favorites = favorites,
+                    channelRequester = channelRequester,
+                    playRequester = playRequester,
+                    favoriteRequester = favoriteRequester,
+                    onOpen = onOpen,
+                    onToggleFavorite = onPreviewToggleFavorite,
+                    onUserFocus = liveFocusOwner::cancelForUserDeparture,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun LiveCatalogBody(modifier: Modifier = Modifier) {
+        if (showPersistentCategoryPane && catalog != null) {
+            // Accepted Movies/Series persistent category layout: catalog root safe/design gutters,
+            // physical-right category pane, 1dp utility divider with V6_CATALOG_PANE_GAP_U on both
+            // sides, and content column (header + channels + preview) on the physical left.
+            Row(
+                modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = (if (isTv) catalogSafeHorizontalDp else catalogHorizontalPadDp).dp,
+                        end = catalogHorizontalPadDp.dp,
+                        top = catalogTopPadDp.dp,
+                        bottom = catalogBottomPadDp.dp,
+                    ),
+            ) {
+                Box(
+                    Modifier
+                        .width(liveCategoryPaneWidth)
+                        .fillMaxHeight()
+                        .padding(end = (v6Metrics.unitDp * V6_CATALOG_PANE_GAP_U).dp)
+                        .testTag("v6-live-category-pane"),
+                ) {
+                    LiveV6CategoryPane(
+                        allCategories = catalog.categories,
+                        serverCategories = visibleServerCategories,
+                        selectedId = state.selectedCategoryId,
+                        onSelect = selectCategoryAndEnterContent,
+                        isTv = isTv,
+                        focusRestoreController = categoryFocusRestoreController,
+                        initialAllFocusRequester = initialAllFocusRequester,
+                        initialAllFocusPending = initialAllFocusPending,
+                        noticeRetryRequester = noticeRetryRequester.takeIf { liveError && catalog != null },
+                        onManageCategories = manageLiveCategories,
+                        manageCategoriesRequester = manageCategoriesRequester,
+                        counts = liveCategoryCounts,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(v6.utility),
+                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(start = (v6Metrics.unitDp * V6_CATALOG_PANE_GAP_U).dp),
+                ) {
+                    LiveHeaderBlock()
+                    Row(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // RTL Row: first child is physical RIGHT = channels; preview physical LEFT.
+                        LiveChannelsPane(
+                            Modifier.weight(1f).fillMaxHeight().padding(bottom = 12.dp),
+                        )
+                        LivePreviewPane(
+                            Modifier.weight(1.55f).fillMaxHeight().padding(bottom = 12.dp),
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(modifier) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isTv) {
+                                Modifier.padding(
+                                    start = TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP.dp,
+                                    top = tvSafeInsets.verticalDp.dp,
+                                )
+                            } else {
+                                Modifier.padding(horizontal = MOBILE_SECTION_HORIZONTAL_PADDING)
+                            },
+                        ),
+                ) {
+                    LiveHeaderBlock()
+                }
+                when {
+                    catalog == null && ContentType.LIVE in state.loadingTypes -> LoadingRing(
+                        label = "جاري تحميل القنوات…",
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 90.dp),
+                    )
+                    catalog == null && liveError -> MoviesOfflineEmptyState(
+                        onRetry = onRefresh,
+                        modifier = Modifier.padding(top = 40.dp),
+                        title = liveErrorCopy.title,
+                        body = liveErrorCopy.body,
+                        networkFailure = liveOfflineError,
+                        showRetry = liveFailure?.retryable ?: state.errorRetryable,
+                    )
+                    liveTwoPane -> Row(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = MOBILE_SECTION_HORIZONTAL_PADDING),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // RTL Row: first child is physical RIGHT = channels; preview is physical LEFT.
+                        LiveChannelsPane(
+                            Modifier.weight(1f).fillMaxHeight().padding(bottom = 12.dp),
+                        )
+                        LivePreviewPane(
+                            Modifier.weight(1.15f).fillMaxHeight().padding(bottom = 12.dp),
+                        )
+                    }
+                    catalog != null -> {
+                        if (visible.isEmpty()) {
+                            val empty = liveEmptyCopy ?: LiveEmptyNotice("لا توجد قنوات متاحة", null)
+                            V6EmptyState(
+                                text = if (liveError) liveErrorCopy.title else empty.title,
+                                supportingText = if (liveError) liveErrorCopy.body else empty.supportingText,
+                                iconRes = R.drawable.v6_ic_live,
+                            )
+                        } else {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.saveFocusedChildOnExit(liveListSaveFocusRequester),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                contentPadding = PaddingValues(bottom = 24.dp),
+                            ) {
+                                if (showTouchPreview) {
+                                    item(key = "live_touch_preview") {
+                                        val preview = exactPreviewState.value ?: exactVisible?.firstOrNull()
+                                        if (preview != null) {
+                                            LiveStage(
+                                                item = preview,
+                                                isFavorite = favorites.contains(preview),
+                                                channelRequester = channelRequester,
+                                                playRequester = playRequester,
+                                                favoriteRequester = favoriteRequester,
+                                                onWatch = { onOpen(preview) },
+                                                onToggleFavorite = { onToggleFavorite(preview) },
+                                                onUserFocus = liveFocusOwner::cancelForUserDeparture,
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                itemsIndexed(visible, key = { _, channel -> channel.id }) { index, channel ->
+                                    ChannelListItem(
+                                        item = channel,
+                                        selected = false,
+                                        onFocused = {
+                                            liveFocusOwner.cancelForUserDeparture()
+                                            previewState.value = channel
+                                            navigationMemory.save(MainDestination.LIVE, "${channel.type}:${channel.id}", index)
+                                        },
+                                        onClick = { onOpen(channel) },
+                                        isFavorite = favorites.contains(channel),
+                                        onLongClick = {
+                                            liveFavoriteMutation = liveFavoriteMutation.clear()
+                                            onToggleFavorite(channel)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Box(
         Modifier
             .fillMaxSize()
             .background(colors.background)
+            .onGloballyPositioned { coordinates ->
+                val bounds = coordinates.boundsInWindow()
+                if (bounds != liveRootBoundsInWindow) liveRootBoundsInWindow = bounds
+            }
             .onFocusChanged { focusState ->
                 if (focusState.hasFocus) {
                     liveContentHadFocus = true
@@ -8418,228 +9153,230 @@ private fun LiveCatalogScreen(
                     liveFocusOwner.cancelForUserDeparture()
                 }
             },
+        contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    if (isTv) {
-                        Modifier.padding(
-                            start = TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP.dp,
-                            top = tvSafeInsets.verticalDp.dp,
-                        )
-                    } else {
-                        Modifier.padding(horizontal = MOBILE_SECTION_HORIZONTAL_PADDING)
-                    },
-                ),
-        ) {
-            CatalogHeader(
-                title = "البث المباشر",
-                resultCount = visible.size,
-                query = state.searchQuery,
-                onSearch = onSearch,
-                onRefresh = onRefresh,
-                isTv = isTv,
-                onMoveToCategories = categoryFocusRestoreController::requestFromSource,
-                onManageCategories = {
-                    liveFocusOwner.cancelForUserDeparture()
-                    managerScope = context.liveCategoryStateScope()
-                    restoreManagerEntryFocus = true
-                    showCategoryManager = true
-                },
-                manageCategoriesRequester = manageCategoriesRequester,
-                searchIcon = Icons.Rounded.Search,
-                toolbarIconTint = colors.gold,
-                countUnit = "قناة",
-                refreshRequester = refreshRequester,
-                downOverrideRequester = noticeRetryRequester.takeIf { liveError && catalog != null },
-                onUserFocus = liveFocusOwner::cancelForUserDeparture,
-            )
-            if (liveError && catalog != null) {
-                Spacer(Modifier.height(9.dp))
-                MoviesErrorNotice(
-                    title = liveErrorCopy.title,
-                    body = liveErrorCopy.body,
-                    onRetry = onRefresh,
-                    isTv = isTv,
-                    networkFailure = liveOfflineError,
-                    showRetry = liveFailure?.retryable ?: state.errorRetryable,
-                    retryRequester = noticeRetryRequester,
-                    onRetryFocusChanged = {
-                        noticeRetryFocused = it
-                        if (it) liveFocusOwner.cancelForUserDeparture()
-                    },
-                    onRetryUp = { runCatching { refreshRequester.requestFocus() }.getOrDefault(false) },
-                    onRetryDown = { categoryFocusRestoreController.requestFromSource() },
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            LiveCategoryBar(
-                categories = catalog?.categories.orEmpty(),
-                serverCategories = visibleServerCategories,
-                selectedId = state.selectedCategoryId,
-                onSelect = selectCategoryAndEnterContent,
-                isTv = isTv,
-                focusRestoreController = categoryFocusRestoreController,
-                initialAllFocusRequester = initialAllFocusRequester,
-                initialAllFocusPending = initialAllFocusPending,
-                noticeRetryRequester = noticeRetryRequester.takeIf { liveError && catalog != null },
-            )
-            Spacer(Modifier.height(6.dp))
-        }
-        if (catalog == null && ContentType.LIVE in state.loadingTypes) {
-            LoadingRing(label = "جاري تحميل القنوات…", modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 90.dp))
-        } else if (catalog == null && liveError) {
-            MoviesOfflineEmptyState(
-                onRetry = onRefresh,
-                modifier = Modifier.padding(top = 40.dp),
-                title = liveErrorCopy.title,
-                body = liveErrorCopy.body,
-                networkFailure = liveOfflineError,
-                showRetry = liveFailure?.retryable ?: state.errorRetryable,
-            )
-        } else if (visible.isEmpty()) {
-            EmptyState("لا توجد قنوات مطابقة")
-        } else if (isTv) {
-            Row(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(
-                        start = TV_PAGE_GUTTER,
-                        end = TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP.dp,
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(20.dp - TV_PAGE_GUTTER),
-            ) {
-                Box(Modifier.weight(0.4f).fillMaxHeight().padding(bottom = 12.dp)) {
+        when {
+            liveBookSplit && catalog != null -> {
+                val right = livePanePlan.primary
+                val left = livePanePlan.secondary ?: livePanePlan.primary
+                Box(
+                    Modifier
+                        .absoluteOffset(right.leftDp.dp, right.topDp.dp)
+                        .size(right.widthDp.dp, right.heightDp.dp)
+                        .testTag("v6-live-book-right"),
+                ) {
                     Column(
-                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
-                            .background(Color(0x6611120D))
-                            .border(1.dp, colors.gold.copy(alpha = .18f), RoundedCornerShape(18.dp))
-                            .padding(8.dp),
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = (v6Metrics.unitDp * 0.55f).dp),
                     ) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .saveFocusedChildOnExit(liveListSaveFocusRequester)
-                                .onPreviewKeyEvent { event ->
-                                    event.type == KeyEventType.KeyDown &&
-                                        event.key == Key.DirectionUp &&
-                                        focusedChannelIndex[0] == 0 &&
-                                        categoryFocusRestoreController.requestFromSource()
-                                },
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                            contentPadding = PaddingValues(bottom = 24.dp),
-                        ) {
-                            itemsIndexed(visible, key = { _, channel -> channel.id }) { index, channel ->
-                                val key = liveChannelKey(channel)
-                                val restore = key == liveFocusKey ||
-                                    (liveFocusKey.isBlank() && index == rememberedIndex)
-                                val selected by remember(previewState, channel.id) {
-                                    derivedStateOf { isLivePreviewSelected(previewState.value, channel) }
-                                }
-                                val liveFavoriteRemoval = isTv &&
-                                    state.selectedCategoryId == FAVORITES_CATEGORY_ID &&
-                                    favorites.contains(channel)
-                                ChannelListItem(
-                                    item = channel,
-                                    selected = selected,
-                                    onFocused = {
-                                        liveFocusOwner.cancelForUserDeparture()
-                                        focusedChannelIndex[0] = index
-                                        previewState.value = channel
-                                        navigationMemory.save(MainDestination.LIVE, key, index)
-                                    },
-                                    onClick = { onOpen(channel) },
-                                    modifier = Modifier.restoreFocus(restore, channelRequester).focusProperties {
-                                        left = playRequester
-                                    },
-                                    isFavorite = favorites.contains(channel),
-                                    onLongClick = {
-                                        liveFavoriteMutation = liveFavoriteMutation.clear()
-                                        onToggleFavorite(channel)
-                                    },
-                                    onRemoteLongClick = {
-                                        if (liveFavoriteRemoval) {
-                                            val fallbackKey = liveRemovalHandoff(visible, key)
-                                                ?.fallbackKey
-                                            beginFavoritesRemovalLongPress(
-                                                enabled = true,
-                                                beginGuard = onFavoritesRemovalStarted,
-                                                toggleFavorite = {
-                                                    beginLiveFavoriteRemoval(
-                                                        origin = LiveFavoriteMutationOrigin.ROW,
-                                                        channel = channel,
-                                                        fallbackKey = fallbackKey,
-                                                    )
-                                                },
-                                            )
-                                        } else {
-                                            liveFavoriteMutation = liveFavoriteMutation.clear()
-                                            onToggleFavorite(channel)
-                                        }
-                                    },
-                                )
-                            }
+                        LiveHeaderBlock()
+                        when {
+                            catalog == null && ContentType.LIVE in state.loadingTypes -> LoadingRing(
+                                label = "جاري تحميل القنوات…",
+                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 90.dp),
+                            )
+                            catalog == null && liveError -> MoviesOfflineEmptyState(
+                                onRetry = onRefresh,
+                                modifier = Modifier.padding(top = 40.dp),
+                                title = liveErrorCopy.title,
+                                body = liveErrorCopy.body,
+                                networkFailure = liveOfflineError,
+                                showRetry = liveFailure?.retryable ?: state.errorRetryable,
+                            )
+                            else -> LiveChannelsPane(
+                                Modifier.weight(1f).fillMaxWidth().padding(bottom = 12.dp),
+                            )
                         }
                     }
                 }
                 Box(
                     Modifier
-                        .weight(0.6f)
-                        .fillMaxHeight()
-                        .padding(bottom = 12.dp),
+                        .absoluteOffset(left.leftDp.dp, left.topDp.dp)
+                        .size(left.widthDp.dp, left.heightDp.dp)
+                        .padding((v6Metrics.unitDp * 0.55f).dp)
+                        .testTag("v6-live-book-left"),
                 ) {
-                    LivePreviewStage(
-                        previewState = previewState,
-                        favorites = favorites,
-                        channelRequester = channelRequester,
-                        playRequester = playRequester,
-                        favoriteRequester = favoriteRequester,
-                        onOpen = onOpen,
-                        onToggleFavorite = { channel ->
-                            if (
-                                isTv &&
-                                state.selectedCategoryId == FAVORITES_CATEGORY_ID &&
-                                favorites.contains(channel)
-                            ) {
-                                beginLiveFavoriteRemoval(
-                                    origin = LiveFavoriteMutationOrigin.PREVIEW,
-                                    channel = channel,
-                                    fallbackKey = null,
-                                )
-                            } else {
-                                liveFavoriteMutation = liveFavoriteMutation.clear()
-                                onToggleFavorite(channel)
-                            }
-                        },
-                        onUserFocus = liveFocusOwner::cancelForUserDeparture,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    LivePreviewPane(Modifier.fillMaxSize())
                 }
             }
+            liveTabletopStack || liveSingleLargestPane -> {
+                val lower = livePanePlan.primary
+                if (liveTabletopStack) {
+                    livePanePlan.secondary?.let { upper ->
+                        Box(
+                            Modifier
+                                .absoluteOffset(upper.leftDp.dp, upper.topDp.dp)
+                                .size(upper.widthDp.dp, upper.heightDp.dp)
+                                .testTag("v6-live-tabletop-context"),
+                        ) {
+                            V6PaneContextSurface(
+                                title = previewState.value?.let { v6DisplayChannelName(it.name) }
+                                    ?: "البث المباشر",
+                                isTv = isTv,
+                            )
+                        }
+                    }
+                }
+                Box(
+                    Modifier
+                        .absoluteOffset(lower.leftDp.dp, lower.topDp.dp)
+                        .size(lower.widthDp.dp, lower.heightDp.dp)
+                        .testTag("v6-live-interactive-pane"),
+                ) {
+                    LiveCatalogBody(Modifier.fillMaxSize())
+                }
+            }
+            else -> LiveCatalogBody(Modifier.fillMaxSize())
+        }
+    }
+    if (showLiveCategoryDrawer) {
+        val unit = v6Metrics.unitDp
+        val closeDrawer: () -> Unit = {
+            showLiveCategoryDrawer = false
+            runCatching { liveCategoriesTriggerRequester.requestFocus() }
+        }
+        val openDrawerManage: () -> Unit = {
+            liveFocusOwner.cancelForUserDeparture()
+            managerScope = context.liveCategoryStateScope()
+            restoreManagerEntryFocus = true
+            showCategoryManager = true
+        }
+        val drawerSafePane: V6PaneRect? = when (livePanePlan.mode) {
+            V6ScreenPaneMode.BOOK_SPLIT,
+            V6ScreenPaneMode.TABLETOP_STACK,
+            V6ScreenPaneMode.SINGLE_LARGEST,
+            -> livePanePlan.primary
+            else -> null
+        }
+        val liveRootLeftDp = if (liveRootBoundsInWindow.width > 1f) {
+            liveRootBoundsInWindow.left / liveDensity.density
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.saveFocusedChildOnExit(liveListSaveFocusRequester),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
+            0f
+        }
+        val drawerPaneModifier = if (drawerSafePane != null) {
+            val safeLeft = maxOf(drawerSafePane.leftDp, v6Metrics.insets.leftDp - liveRootLeftDp)
+            val safeRight = minOf(
+                drawerSafePane.rightDp,
+                v6Metrics.widthDp - v6Metrics.insets.rightDp - liveRootLeftDp,
+            ).coerceAtLeast(safeLeft + 1f)
+            Modifier
+                .absoluteOffset(safeLeft.dp, drawerSafePane.topDp.dp)
+                .size((safeRight - safeLeft).dp, drawerSafePane.heightDp.dp)
+                .testTag("v6-live-category-drawer-pane")
+        } else {
+            Modifier.fillMaxSize()
+        }
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = AbsoluteAlignment.TopLeft,
+        ) {
+            // Full-window sibling backdrop: physical taps outside dismiss without merging semantics.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xA8030303))
+                    .pointerInput(Unit) { detectTapGestures { closeDrawer() } },
+            )
+            BoxWithConstraints(
+                modifier = drawerPaneModifier,
+                contentAlignment = AbsoluteAlignment.CenterRight,
             ) {
-                itemsIndexed(visible, key = { _, channel -> channel.id }) { index, channel ->
-                    ChannelListItem(
-                        item = channel,
-                        selected = false,
-                        onFocused = {
-                            liveFocusOwner.cancelForUserDeparture()
-                            navigationMemory.save(MainDestination.LIVE, "${channel.type}:${channel.id}", index)
+                val sheetShape = RoundedCornerShape((unit * 1.85f).coerceIn(12f, 30f).dp)
+                val preferredWidth = if (catalogFamily == AstraDeviceFamily.PHONE_FLAT) unit * 30f else unit * 27f
+                // A constrained fold pane already excludes horizontal safe insets; continuous
+                // layouts keep their accepted margin while respecting any non-zero horizontal inset.
+                val leftPadDp = if (drawerSafePane != null) {
+                    unit * 0.65f
+                } else {
+                    astraAppliedInset(unit * 0.65f, v6Metrics.insets.leftDp)
+                }
+                val rightPadDp = if (drawerSafePane != null) {
+                    unit * 0.65f
+                } else {
+                    astraAppliedInset(unit * 0.65f, v6Metrics.insets.rightDp)
+                }
+                val availableWidth = (maxWidth - (leftPadDp + rightPadDp).dp).coerceAtLeast(160.dp)
+                val sheetWidth = if (catalogFamily == AstraDeviceFamily.PHONE) {
+                    availableWidth
+                } else {
+                    minOf(availableWidth, preferredWidth.dp)
+                }
+                Column(
+                    modifier = Modifier
+                        .absolutePadding(
+                            left = leftPadDp.dp,
+                            right = rightPadDp.dp,
+                            top = (unit * 0.65f).dp,
+                            bottom = (unit * 0.65f).dp,
+                        )
+                        .width(sheetWidth.coerceAtLeast(160.dp))
+                        .fillMaxHeight()
+                        .clip(sheetShape)
+                        .background(v6.sheet)
+                        .border(1.dp, v6.rule, sheetShape)
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .padding(
+                            horizontal = (unit * 0.95f).coerceIn(12f, 22f).dp,
+                            vertical = (unit * 0.85f).coerceIn(10f, 20f).dp,
+                        ),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("v6-live-category-drawer-header")
+                            .heightIn(min = (unit * 3.3f).coerceIn(46f, 64f).dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "اختيار الفئة",
+                            color = v6.text,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.width((unit * 0.42f).coerceIn(4f, 10f).dp))
+                        V6ShellGlyphButton(
+                            painterRes = R.drawable.v6_header_ic_arrange,
+                            label = "ادارة الفئات",
+                            selected = false,
+                            onClick = openDrawerManage,
+                            modifier = Modifier.focusRequester(manageCategoriesRequester),
+                            visualSizeDp = v6CatalogLocalControlSizeDp(unit),
+                            touchMinimum = true,
+                            isTelevision = false,
+                            headerUtility = true,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        V6ShellGlyphButton(
+                            painterRes = R.drawable.v6_header_ic_close,
+                            label = "اغلاق",
+                            selected = false,
+                            onClick = closeDrawer,
+                            visualSizeDp = v6CatalogLocalControlSizeDp(unit),
+                            touchMinimum = true,
+                            isTelevision = false,
+                            headerUtility = true,
+                        )
+                    }
+                    LiveV6CategoryPane(
+                        allCategories = catalog?.categories.orEmpty(),
+                        serverCategories = visibleServerCategories,
+                        selectedId = state.selectedCategoryId,
+                        onSelect = { categoryId ->
+                            showLiveCategoryDrawer = false
+                            selectCategoryAndEnterContent(categoryId)
                         },
-                        onClick = { onOpen(channel) },
-                        isFavorite = favorites.contains(channel),
-                        onLongClick = {
-                            liveFavoriteMutation = liveFavoriteMutation.clear()
-                            onToggleFavorite(channel)
-                        },
+                        isTv = false,
+                        focusRestoreController = categoryFocusRestoreController,
+                        initialAllFocusRequester = initialAllFocusRequester,
+                        initialAllFocusPending = initialAllFocusPending,
+                        noticeRetryRequester = noticeRetryRequester.takeIf { liveError && catalog != null },
+                        onManageCategories = openDrawerManage,
+                        manageCategoriesRequester = manageCategoriesRequester,
+                        counts = liveCategoryCounts,
+                        modifier = Modifier.fillMaxSize(),
+                        showHeader = false,
+                        requestInitialFocus = true,
                     )
                 }
             }
@@ -8661,6 +9398,8 @@ private fun LiveCatalogScreen(
                 committedOrderIds = ids
                 context.saveLiveCommittedCategoryOrderIds(managerScope, ids)
             },
+            centeredTvPanel = isTv,
+            foldSafePane = liveBookSplit || liveTabletopStack || liveSingleLargestPane,
         )
     }
 }
@@ -8703,7 +9442,8 @@ private fun LiveStage(
     onUserFocus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
     Column(
         modifier = modifier.onFocusChanged { if (it.hasFocus) onUserFocus() },
         verticalArrangement = Arrangement.spacedBy(15.dp),
@@ -8711,9 +9451,9 @@ private fun LiveStage(
         Box(
             modifier = Modifier.fillMaxWidth().weight(1f)
                 .padding(end = TV_PAGE_GUTTER)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF0B0C09))
-                .border(1.dp, colors.gold.copy(alpha = .28f), RoundedCornerShape(20.dp)),
+                .clip(RoundedCornerShape((LocalV6AdaptiveMetrics.current.unitDp * 1.4f).coerceIn(14f, 26f).dp))
+                .background(v6.underlay)
+                .border(1.dp, v6.rule, RoundedCornerShape((LocalV6AdaptiveMetrics.current.unitDp * 1.4f).coerceIn(14f, 26f).dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (item == null) {
@@ -8740,10 +9480,11 @@ private fun LiveStage(
             ) {
                 Text(
                     text = v6BidiIsolate(v6DisplayChannelName(item.name)),
-                    color = colors.text,
+                    color = v6.text,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 3,
+                    softWrap = true,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
@@ -8754,7 +9495,7 @@ private fun LiveStage(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFD3262E)))
-                    Text("بث مباشر", color = colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("بث مباشر", color = v6.secondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
                 Spacer(Modifier.height(12.dp))
                 Box(
@@ -8770,14 +9511,14 @@ private fun LiveStage(
                             "تشغيل القناة", onWatch,
                             modifier = Modifier.weight(1f).height(50.dp).focusRequester(playRequester).focusProperties {
                                 left = favoriteRequester; right = channelRequester
-                            }, compact = true,
+                            }, compact = true, v6Style = true,
                             trailingIcon = Icons.Rounded.PlayArrow,
                         )
                         FocusButton(
                             "المفضلة", onToggleFavorite,
                             modifier = Modifier.weight(1f).height(50.dp).focusRequester(favoriteRequester).focusProperties {
                                 left = channelRequester; right = playRequester
-                            }, primary = false, outlined = true, compact = true,
+                            }, primary = false, outlined = true, compact = true, v6Style = true,
                             trailingIcon = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
                             trailingIconTint = if (isFavorite) colors.gold else null,
                         )
@@ -8877,6 +9618,8 @@ private fun FavoritesTypeFilterBar(
                 primary = selected == filter,
                 compact = true,
                 scaleOnFocus = false,
+                v6Style = true,
+                v6Selected = selected == filter,
                 textSizeSp = itemMetrics.textSizeSp,
                 textLineHeightSp = 15,
                 modifier = Modifier
@@ -8889,23 +9632,52 @@ private fun FavoritesTypeFilterBar(
 
 @Composable
 private fun FavoritesEmptyState(message: String) {
-    val colors = LocalHulkColors.current
-    Column(
-        modifier = Modifier.fillMaxSize().padding(vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        BrandLogo(Modifier.size(70.dp).graphicsLayer { alpha = .65f })
-        Spacer(Modifier.height(10.dp))
-        Text(message, color = colors.textMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
+    V6EmptyState(
+        text = message,
+        iconRes = R.drawable.v6_ic_favorites,
+        supportingText = "اضغط على القلب في اي محتوى لحفظه هنا",
+    )
+}
+
+@Composable
+private fun FavoritesEmptyCatalogState(onRefresh: () -> Unit) {
+    val colors = v6SurfaceColors()
+    val retryRequester = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(20.dp),
+        ) {
+            V6EmptyState(
+                text = "لا يوجد محتوى متاح الآن",
+                supportingText = "تعذر تحميل الكتالوج لعرض المفضلة",
+                iconRes = R.drawable.v6_ic_favorites,
+                modifier = Modifier.height(150.dp),
+            )
+            FocusButton(
+                text = "تحديث المحتويات",
+                onClick = onRefresh,
+                primary = true,
+                compact = true,
+                v6Style = true,
+                modifier = Modifier.focusRequester(retryRequester),
+            )
+        }
     }
 }
 
 @Composable
 private fun FavoritesFilteredEmptyState(message: String) {
-    val colors = LocalHulkColors.current
+    val v6 = LocalHulkV6Colors.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(message, color = colors.textMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text(
+            text = message,
+            color = v6.secondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -8921,7 +9693,9 @@ private fun FavoritesScreen(
     onRefresh: () -> Unit,
     onRetryCatalog: (ContentType) -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     val tvSafeInsets = remember(adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
         tvPageSafeInsets(
@@ -8974,6 +9748,8 @@ private fun FavoritesScreen(
     } else {
         state.errorRetryable
     }
+    val catalogsEmpty = state.catalogs.isEmpty() ||
+        state.catalogs.values.all { it.items.isEmpty() }
     val resolving = state.loadingTypes.isNotEmpty()
     val errorCopy = if (offline) {
         MoviesErrorCopy(
@@ -9017,6 +9793,7 @@ private fun FavoritesScreen(
                     if (isTv) {
                         Modifier.padding(
                             start = TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP.dp,
+                            end = TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP.dp,
                             top = tvSafeInsets.verticalDp.dp,
                         )
                     } else {
@@ -9024,22 +9801,30 @@ private fun FavoritesScreen(
                     },
                 ),
         ) {
-            Column {
-                Text(
-                    FAVORITES_TITLE,
-                    color = colors.text,
-                    fontSize = if (isTv) 27.sp else MOBILE_SECTION_TITLE_SIZE,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    FAVORITES_SUBTITLE,
-                    color = colors.textMuted,
-                    fontSize = if (isTv) 11.sp else MOBILE_SECTION_COUNT_SIZE,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy((v6Metrics.unitDp * 0.55f).dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        FAVORITES_TITLE,
+                        color = v6.text,
+                        fontSize = if (isTv) 27.sp else MOBILE_SECTION_TITLE_SIZE,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        FAVORITES_SUBTITLE,
+                        color = v6.secondary,
+                        fontSize = if (isTv) 11.sp else MOBILE_SECTION_COUNT_SIZE,
+                    )
+                }
                 Text(
                     "${content.size} ${favoritesCountUnit(activeFilter)}",
-                    color = colors.textMuted,
-                    fontSize = if (isTv) 11.sp else MOBILE_SECTION_COUNT_SIZE,
+                    color = v6.secondary,
+                    fontSize = if (isTv) 12.sp else MOBILE_SECTION_COUNT_SIZE,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -9103,6 +9888,9 @@ private fun FavoritesScreen(
                     body = null,
                     networkFailure = offline,
                     showRetry = favoritesRetryable,
+                )
+                allContent?.isEmpty() == true && catalogsEmpty -> FavoritesEmptyCatalogState(
+                    onRefresh = favoritesRetryAction,
                 )
                 allContent?.isEmpty() == true -> FavoritesEmptyState("لم تضف اي محتوى الى المفضلة بعد")
                 else -> FavoritesFilteredEmptyState(favoritesTypeEmptyMessage(activeFilter))
@@ -12229,7 +13017,7 @@ private fun LiveCategoryBar(
         if (recentCategory != null) {
             item {
                 FocusButton(
-                    "اخر مشاهدة",
+                    "متابعة المشاهدة",
                     { onSelect(recentCategory.id) },
                     primary = selectedId == recentCategory.id,
                     compact = true,
@@ -12418,6 +13206,7 @@ internal fun CategoryManagerDialog(
     liveStyle: Boolean = false,
     onCommitOrder: ((List<String>) -> Unit)? = null,
     centeredTvPanel: Boolean = false,
+    foldSafePane: Boolean = false,
 ) {
     val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
@@ -12562,15 +13351,57 @@ internal fun CategoryManagerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .padding(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = AbsoluteAlignment.TopLeft,
+        ) {
+            val windowWidthDp = maxWidth.value
+            val windowHeightDp = maxHeight.value
+            val foldPlan = if (foldSafePane) {
+                v6LocalPanePlan(
+                    paneBoundsPx = v6Metrics.paneBoundsPx,
+                    rootBoundsPx = Rect(
+                        0f,
+                        0f,
+                        with(density) { windowWidthDp.dp.toPx() },
+                        with(density) { windowHeightDp.dp.toPx() },
+                    ),
+                    density = density.density,
+                    posture = v6Metrics.posture,
+                    hasSeparatingFeature = v6Metrics.hasSeparatingFeature,
+                    fallbackWidthDp = windowWidthDp,
+                    fallbackHeightDp = windowHeightDp,
+                )
+            } else {
+                null
+            }
+            val constrainedPane = foldPlan
+                ?.takeIf { it.mode != V6ScreenPaneMode.CONTINUOUS }
+                ?.primary
+            val paneModifier = if (constrainedPane != null) {
+                val safeLeft = maxOf(constrainedPane.leftDp, v6Metrics.insets.leftDp)
+                val safeRight = minOf(
+                    constrainedPane.rightDp,
+                    v6Metrics.widthDp - v6Metrics.insets.rightDp,
+                ).coerceAtLeast(safeLeft + 1f)
+                val safeTop = maxOf(constrainedPane.topDp, v6Metrics.insets.topDp)
+                val safeBottom = minOf(
+                    constrainedPane.bottomDp,
+                    v6Metrics.heightDp - v6Metrics.insets.effectiveBottomDp,
+                ).coerceAtLeast(safeTop + 1f)
+                Modifier
+                    .absoluteOffset(safeLeft.dp, safeTop.dp)
+                    .size((safeRight - safeLeft).dp, (safeBottom - safeTop).dp)
+                    .testTag("category-manager-fold-pane")
+            } else {
+                Modifier.fillMaxSize().safeDrawingPadding()
+            }
+            BoxWithConstraints(
+                modifier = paneModifier.padding(
                     horizontal = baseOuterMarginDp.dp,
                     vertical = outerVerticalMarginDp.dp,
                 ),
-            contentAlignment = if (centeredTvPanel) Alignment.Center else AbsoluteAlignment.CenterRight,
-        ) {
+                contentAlignment = if (centeredTvPanel) Alignment.Center else AbsoluteAlignment.CenterRight,
+            ) {
             val catalogFamily = astraFamily(
                 v6Metrics.usableWidthDp, v6Metrics.usableHeightDp, adaptiveUi.isTelevision, v6Metrics.hasFeatureData,
             )
@@ -12709,6 +13540,7 @@ internal fun CategoryManagerDialog(
                     moving = movingId != null,
                     reorderEnabled = reorderEnabled,
                 )
+            }
             }
         }
     }
@@ -13270,6 +14102,67 @@ private fun V6UnreadBadge(
 }
 
 @Composable
+private fun V6HeaderTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    textSizeSp: TextUnit,
+    horizontalPaddingDp: Dp?,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val adaptiveUi = LocalAdaptiveUi.current
+    val density = LocalDensity.current
+    val underlinePx = with(density) {
+        (v6Metrics.unitDp * 0.18f).coerceAtLeast(2f).dp.toPx()
+    }
+    var focused by remember { mutableStateOf(false) }
+    val showFocused = focused && adaptiveUi.showFocusHighlights
+    val shape = RoundedCornerShape(12.dp)
+    val display = v6BidiIsolate(label)
+    Text(
+        text = display,
+        color = if (selected) v6.action else v6.text,
+        fontSize = textSizeSp,
+        fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+        maxLines = 1,
+        modifier = modifier
+            .clip(shape)
+            .v6FocusEdge(
+                shape = shape,
+                visible = showFocused,
+                unitDp = v6Metrics.unitDp,
+                isTelevision = adaptiveUi.isTelevision,
+            )
+            .then(
+                if (selected) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        if (size.width > 0f) {
+                            drawRect(
+                                color = v6.action,
+                                topLeft = Offset(0f, size.height - underlinePx),
+                                size = Size(size.width, underlinePx),
+                            )
+                        }
+                    }
+                } else Modifier,
+            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = display
+                this.selected = selected
+            }
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(
+                horizontal = horizontalPaddingDp ?: 12.dp,
+                vertical = 9.dp,
+            ),
+    )
+}
+
+@Composable
 private fun V6ShellGlyphButton(
     painterRes: Int,
     label: String,
@@ -13288,68 +14181,70 @@ private fun V6ShellGlyphButton(
     var focused by remember { mutableStateOf(false) }
     val showFocused = focused && adaptiveUi.showFocusHighlights
     val touchSize = if (touchMinimum) maxOf(visualSizeDp, 48.dp) else maxOf(visualSizeDp, 40.dp)
-    // The clickable focus state layer draws over its content. Keep the badge as a sibling above
-    // that layer so its #DC2626 fill, #FFFFFF digits and header-background cutout stay exact when
-    // the bell is focused.
-    Box(
-        modifier = Modifier.size(touchSize),
-        contentAlignment = Alignment.Center,
-    ) {
+    val interactiveModifier = Modifier
+        .then(modifier)
+        .onFocusChanged {
+            focused = it.isFocused
+        }
+        .semantics(mergeDescendants = true) {
+            contentDescription = label
+            if (unreadCount > 0) stateDescription = "$unreadCount غير مقروء"
+        }
+        .clickable(role = Role.Button, onClick = onClick)
+    val glyphContent: @Composable () -> Unit = {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .then(modifier)
-                .onFocusChanged {
-                    focused = it.isFocused
-                }
-                .semantics(mergeDescendants = true) {
-                    contentDescription = label
-                    if (unreadCount > 0) stateDescription = "$unreadCount غير مقروء"
-                }
-                .clickable(role = Role.Button, onClick = onClick),
+                .size(visualSizeDp)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        showFocused && selected -> v6.selectedFocusFill
+                        showFocused -> v6.focusFill
+                        selected -> v6.tint
+                        else -> v6.utility
+                    },
+                )
+                .v6FocusEdge(
+                    shape = CircleShape,
+                    visible = showFocused,
+                    unitDp = v6Metrics.unitDp,
+                    isTelevision = isTelevision,
+                )
+                .border(
+                    width = if (showFocused) 0.dp else 1.dp,
+                    color = when {
+                        showFocused -> Color.Transparent
+                        headerUtility && selected -> v6.action.copy(alpha = .38f)
+                        headerUtility -> Color.White.copy(alpha = .035f)
+                        else -> v6.rule
+                    },
+                    shape = CircleShape,
+                ),
             contentAlignment = Alignment.Center,
         ) {
+            Icon(
+                imageVector = rememberV6HeaderVector(painterRes),
+                contentDescription = null,
+                tint = if (selected) v6.action else v6.text,
+                modifier = Modifier.size((visualSizeDp * 0.55f).coerceIn(16.dp, 34.dp)),
+            )
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(touchSize)
+            .then(if (unreadCount > 0) Modifier else interactiveModifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (unreadCount > 0) {
+            // The clickable focus layer wraps only the visual circle; the badge stays a sibling
+            // above it so its fill/digits/cutout remain exact when the bell is focused.
             Box(
-                modifier = Modifier
-                    .size(visualSizeDp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            showFocused && selected -> v6.selectedFocusFill
-                            showFocused -> v6.focusFill
-                            selected -> v6.tint
-                            else -> v6.utility
-                        },
-                    )
-                    .v6FocusEdge(
-                        shape = CircleShape,
-                        visible = showFocused,
-                        unitDp = v6Metrics.unitDp,
-                        isTelevision = isTelevision,
-                    )
-                    .border(
-                        width = if (showFocused) 0.dp else 1.dp,
-                        color = when {
-                            showFocused -> Color.Transparent
-                            headerUtility && selected -> v6.action.copy(alpha = .38f)
-                            headerUtility -> Color.White.copy(alpha = .035f)
-                            else -> v6.rule
-                        },
-                        shape = CircleShape,
-                    ),
+                modifier = Modifier.fillMaxSize().then(interactiveModifier),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    painter = painterResource(painterRes),
-                    contentDescription = null,
-                    tint = if (selected) v6.action else v6.text,
-                    modifier = Modifier.size((visualSizeDp * 0.55f).coerceIn(16.dp, 34.dp)),
-                )
+                glyphContent()
             }
-        }
-        if (unreadCount > 0) {
-            // An unclipped sibling of the independently clipped circular surface, above the
-            // clickable focus layer, so multi-digit badges never inherit circle clipping.
             V6UnreadBadge(
                 unreadCount = unreadCount,
                 maxContainerDp = touchSize.value,
@@ -13358,6 +14253,8 @@ private fun V6ShellGlyphButton(
                     .align(AbsoluteAlignment.TopRight)
                     .testTag("v6-unread-badge"),
             )
+        } else {
+            glyphContent()
         }
     }
 }
@@ -13438,6 +14335,8 @@ private fun V6HeaderMenuRow(
     }
 }
 
+private val V6_TAB_NATURAL_WIDTH_CACHE = java.util.concurrent.ConcurrentHashMap<String, Float>()
+
 @Composable
 internal fun HorizonV6ShellHeader(
     selected: MainDestination,
@@ -13452,6 +14351,7 @@ internal fun HorizonV6ShellHeader(
     notificationBellModifier: Modifier = Modifier,
     onManageHomeSections: (() -> Unit)? = null,
     homeManageSectionsRequester: FocusRequester? = null,
+    downFocusRequester: FocusRequester? = null,
 ) {
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
@@ -13560,19 +14460,25 @@ internal fun HorizonV6ShellHeader(
     fun naturalTabWidth(label: String): Float {
         // Measure the exact rendered label style (including the integer-sp size used by
         // FocusButton and the bidi-isolated display string) so header fit uses actual widths.
-        val textPx = textMeasurer.measure(
-            text = AnnotatedString(v6BidiIsolate(label)),
-            style = TextStyle(
-                fontSize = tabFontSp.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            maxLines = 1,
-        ).size.width
-        return with(density) { textPx.toDp().value } + tabExtraWidthDp
+        // The four primary labels and style inputs are stable; cache the deterministic width
+        // across compositions/mounts to avoid reshaping the same Arabic labels repeatedly.
+        val cacheKey = "$label|$tabFontSp|$tabExtraWidthDp|${density.density}|${density.fontScale}"
+        return V6_TAB_NATURAL_WIDTH_CACHE.getOrPut(cacheKey) {
+            val textPx = textMeasurer.measure(
+                text = AnnotatedString(v6BidiIsolate(label)),
+                style = TextStyle(
+                    fontSize = tabFontSp.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            ).size.width
+            with(density) { textPx.toDp().value } + tabExtraWidthDp
+        }
     }
 
     var headerRegionFocused by remember { mutableStateOf(false) }
-    BoxWithConstraints(
+    val headerAvailableWidthDp = (v6Metrics.widthDp - horizontalPadding.value * 2f).coerceAtLeast(1f)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(v6.underlay)
@@ -13622,7 +14528,7 @@ internal fun HorizonV6ShellHeader(
         )
         val showTabs = spec.showTabs
         val fit = v6HeaderUtilityPolicy(
-            availableWidthDp = maxWidth.value - horizontalPadding.value * 2f,
+            availableWidthDp = headerAvailableWidthDp,
             markWidthDp = markSize.value,
             brandGapDp = brandGap.value,
             tabWidthsDp = primaryWidths,
@@ -13696,14 +14602,7 @@ internal fun HorizonV6ShellHeader(
                     .padding(horizontal = horizontalPadding, vertical = verticalPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(markSize)
-                        .semantics { contentDescription = "NEO 4K" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TvFittedBrandMark(Modifier.fillMaxSize())
-                }
+                TvFittedBrandMark(Modifier.size(markSize))
                 if (showTabs) {
                     Spacer(Modifier.width(brandGap))
                     Row(
@@ -13713,8 +14612,7 @@ internal fun HorizonV6ShellHeader(
                                 .horizontalScroll(tabScrollState)
                                 .testTag("v6-shell-header-tabs")
                         } else {
-                            Modifier.onSizeChanged { tabsViewportWidthPx = it.width }
-                                .testTag("v6-shell-header-tabs")
+                            Modifier.testTag("v6-shell-header-tabs")
                         },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(tabGap),
@@ -13724,12 +14622,19 @@ internal fun HorizonV6ShellHeader(
                             var tabModifier = if (requester != null) {
                                 Modifier.focusRequester(requester)
                             } else Modifier
-                            tabModifier = tabModifier
-                                .onSizeChanged { size ->
+                            if (flexibleTabs) {
+                                tabModifier = tabModifier.onSizeChanged { size ->
                                     if (actualTabWidthsPx[destination] != size.width) {
                                         actualTabWidthsPx[destination] = size.width
                                     }
                                 }
+                            }
+                            tabModifier = tabModifier
+                                .then(
+                                    if (downFocusRequester != null) {
+                                        Modifier.focusProperties { down = downFocusRequester }
+                                    } else Modifier,
+                                )
                                 .onFocusChanged { focusState ->
                                     if (focusState.isFocused) {
                                         focusedTab = destination
@@ -13737,18 +14642,12 @@ internal fun HorizonV6ShellHeader(
                                         focusedTab = null
                                     }
                                 }
-                            FocusButton(
-                                text = label,
+                            V6HeaderTab(
+                                label = label,
+                                selected = selected == destination,
                                 onClick = { onSelect(destination) },
                                 modifier = tabModifier,
-                                primary = false,
-                                compact = true,
-                                scaleOnFocus = false,
-                                v6Style = true,
-                                v6Selected = selected == destination,
-                                v6ActiveUnderline = selected == destination,
-                                v6UnderlineOnlySelection = true,
-                                textSizeValueSp = tabFontSp.sp,
+                                textSizeSp = tabFontSp.sp,
                                 horizontalPaddingDp = tabHorizontalPaddingDp,
                             )
                         }
@@ -13767,6 +14666,9 @@ internal fun HorizonV6ShellHeader(
                             ?: utility.destination?.let { destinationFocusRequesters[it] }
                         var modifier: Modifier = Modifier
                         if (requester != null) modifier = modifier.focusRequester(requester)
+                        if (downFocusRequester != null) {
+                            modifier = modifier.focusProperties { down = downFocusRequester }
+                        }
                         if (utility.unread) modifier = modifier.then(notificationBellModifier)
                         V6ShellGlyphButton(
                             painterRes = utility.painterRes,

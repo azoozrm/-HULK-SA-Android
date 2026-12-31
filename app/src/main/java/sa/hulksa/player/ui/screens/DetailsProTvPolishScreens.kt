@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +94,8 @@ import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
 import sa.hulksa.player.ui.components.SeriesCatalogBoxedCard
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
@@ -247,7 +250,7 @@ private fun MovieDetailsProTvPolished(
     onOpenRelated: (ContentItem) -> Unit,
     onRetryDetails: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val adaptive = LocalAdaptiveUi.current
     val context = LocalContext.current
     val movieMetadataStore = remember(context) { HomeHeroMetadataStore.get(context) }
@@ -463,40 +466,78 @@ private fun MovieDetailsProTvPolished(
         initialFocusPending = false
     }
 
-    LazyColumn(
-        state = pageListState,
-        modifier = Modifier.fillMaxSize().background(colors.background),
-        contentPadding = PaddingValues(bottom = 28.dp),
-    ) {
-        item(key = "movie_tv_polished_hero") {
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        // Approved V6 detail landscape: artwork retains the physical LEFT 54% pane under a
+        // matte fade; the reading, action and tab column occupies the physical RIGHT 49% pane.
+        Box(
+            Modifier
+                .align(AbsoluteAlignment.CenterLeft)
+                .fillMaxHeight()
+                .fillMaxWidth(V6_DETAILS_ARTWORK_FRACTION)
+                .background(LocalHulkV6Colors.current.underlay),
+        ) {
+            if (!backdrop.isNullOrBlank()) {
+                AsyncImage(
+                    model = backdrop,
+                    contentDescription = v6DisplayTitle(item.name),
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                BrandLogo(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(190.dp)
+                        .graphicsLayer { alpha = .20f },
+                )
+            }
             Box(
                 Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.Transparent,
+                                colors.background.copy(alpha = .55f),
+                                colors.background,
+                            ),
+                        ),
+                    ),
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = .28f),
+                                Color.Transparent,
+                                colors.background.copy(alpha = .82f),
+                            ),
+                        ),
+                    ),
+            )
+        }
+        LazyColumn(
+            state = pageListState,
+            modifier = Modifier
+                .align(AbsoluteAlignment.CenterRight)
+                .fillMaxHeight()
+                .fillMaxWidth(V6_DETAILS_READING_FRACTION)
+                .background(colors.background),
+            contentPadding = PaddingValues(bottom = 28.dp),
+        ) {
+        item(key = "movie_tv_polished_hero") {
+            Column(
+                modifier = Modifier
                     .fillMaxWidth()
-                    .height(movieHeroHeightDp.dp)
-                    .background(Color(0xFF080906)),
+                    .padding(top = 22.dp, bottom = 8.dp),
             ) {
-                if (!backdrop.isNullOrBlank()) {
-                    AsyncImage(
-                        model = backdrop,
-                        contentDescription = v6DisplayTitle(item.name),
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    BrandLogo(
-                        Modifier
-                            .align(Alignment.Center)
-                            .size(210.dp)
-                            .graphicsLayer { alpha = .16f },
-                    )
-                }
-                DetailsTvHeroScrim()
-
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = metrics.horizontalPaddingDp.dp, vertical = 18.dp),
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FocusButton(
@@ -505,11 +546,8 @@ private fun MovieDetailsProTvPolished(
                         primary = false,
                         outlined = true,
                         compact = true,
-                        onFocused = {
-                            // Deliberate Back focus cancels the pending primary-action grant;
-                            // late episode data must never pull focus away from Back.
-                            initialFocusPending = false
-                        },
+                        v6Style = true,
+                        onFocused = { initialFocusPending = false },
                         modifier = Modifier
                             .focusRequester(backRequester)
                             .focusProperties {
@@ -520,97 +558,124 @@ private fun MovieDetailsProTvPolished(
                             },
                     )
                     Spacer(Modifier.weight(1f))
-                    BrandBadge(Modifier.size(52.dp), light = true)
+                    BrandBadge(Modifier.size(42.dp), light = true)
                 }
-
-                Column(
+                Spacer(Modifier.height(16.dp))
+                Row(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(
-                            start = metrics.horizontalPaddingDp.dp,
-                            end = metrics.horizontalPaddingDp.dp,
-                            bottom = 22.dp,
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Box(
+                        Modifier
+                            .width(26.dp)
+                            .height(2.dp)
+                            .background(colors.gold),
+                    )
                     Text(
-                        text = v6BidiIsolate(v6DisplayTitle(item.name)),
-                        color = Color.White,
-                        fontSize = metrics.titleSizeSp.sp,
-                        lineHeight = (metrics.titleSizeSp + 5).sp,
-                        fontWeight = FontWeight.Black,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(.86f),
+                        text = "فيلم",
+                        color = colors.text,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
-                    Spacer(Modifier.height(9.dp))
-                    MovieDetailsHeroMetadataRow(
-                        item = item,
-                        genre = details?.genre ?: item.genre,
-                        durationLabel = detailsTvDuration(
-                            technical.durationMs ?: detailsTvParseDurationMs(details?.duration),
-                        ),
-                        qualityLabel = technical.quality,
-                        ratingLabel = detailsTvRating(item.rating),
-                        isTv = true,
-                        modifier = Modifier.fillMaxWidth(.9f),
-                    )
-                    if (progress != null && historyEntry != null) {
-                        Spacer(Modifier.height(10.dp))
-                        MovieInlineResumeStrip(
-                            positionMs = historyEntry.positionMs,
-                            durationMs = historyEntry.durationMs,
-                            progress = progress,
-                            isTv = true,
-                            modifier = Modifier.fillMaxWidth(.72f),
+                    (details?.genre ?: item.genre)?.trim()?.takeIf(String::isNotBlank)?.let { genre ->
+                        Text(
+                            text = "/",
+                            color = colors.gold,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = v6BidiIsolate(genre),
+                            color = colors.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
-                    Spacer(Modifier.height(13.dp))
-                    MovieDetailsActionsBar(
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = v6BidiIsolate(v6DisplayTitle(item.name)),
+                    color = colors.text,
+                    fontSize = metrics.titleSizeSp.sp,
+                    lineHeight = (metrics.titleSizeSp + 5).sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Right,
+                    softWrap = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+                MovieDetailsHeroMetadataRow(
+                    item = item,
+                    genre = details?.genre ?: item.genre,
+                    durationLabel = detailsTvDuration(
+                        technical.durationMs ?: detailsTvParseDurationMs(details?.duration),
+                    ),
+                    qualityLabel = technical.quality,
+                    ratingLabel = detailsTvRating(item.rating),
+                    isTv = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                )
+                if (progress != null && historyEntry != null) {
+                    Spacer(Modifier.height(10.dp))
+                    MovieInlineResumeStrip(
+                        positionMs = historyEntry.positionMs,
+                        durationMs = historyEntry.durationMs,
+                        progress = progress,
                         isTv = true,
-                        rowFraction = .72f,
-                        minimumActionHeightDp = movieActionHeightDp(isTv = true, compactHeight = false),
-                        resumePositionMs = if (progress != null && historyEntry != null) {
-                            historyEntry.positionMs
-                        } else {
-                            null
-                        },
-                        isFavorite = isFavorite,
-                        download = download,
-                        playRequester = playRequester,
-                        favoriteRequester = favoriteRequester,
-                        downloadRequester = downloadRequester,
-                        upRequester = backRequester,
-                        tabsDownRequester = if (errorMessage != null) {
-                            detailsErrorRetryRequester
-                        } else {
-                            tabRequesters.getValue(MovieDetailsTab.STORY)
-                        },
-                        onActionFocused = {
-                            heroReturnRequester = it
-                            if (initialFocusPending && it != playRequester) {
-                                initialFocusPending = false
-                            }
-                        },
-                        onWatchActionPlaced = {
-                            watchActionPlaced = true
-                            hulkPerfLog { "detailsWatchPlaced type=MOVIE id=${item.id}" }
-                        },
-                        onPlay = onPlay,
-                        onToggleFavorite = onToggleFavorite,
-                        onDownload = onDownload,
-                        onOpenDownloadPanel = { showDownloadPanel = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
                     )
                 }
-
+                Spacer(Modifier.height(14.dp))
+                MovieDetailsActionsBar(
+                    isTv = true,
+                    rowFraction = 1f,
+                    minimumActionHeightDp = movieActionHeightDp(isTv = true, compactHeight = false),
+                    resumePositionMs = if (progress != null && historyEntry != null) {
+                        historyEntry.positionMs
+                    } else {
+                        null
+                    },
+                    isFavorite = isFavorite,
+                    download = download,
+                    playRequester = playRequester,
+                    favoriteRequester = favoriteRequester,
+                    downloadRequester = downloadRequester,
+                    upRequester = backRequester,
+                    tabsDownRequester = if (errorMessage != null) {
+                        detailsErrorRetryRequester
+                    } else {
+                        tabRequesters.getValue(MovieDetailsTab.STORY)
+                    },
+                    onActionFocused = {
+                        heroReturnRequester = it
+                        if (initialFocusPending && it != playRequester) {
+                            initialFocusPending = false
+                        }
+                    },
+                    onWatchActionPlaced = {
+                        watchActionPlaced = true
+                        hulkPerfLog { "detailsWatchPlaced type=MOVIE id=${item.id}" }
+                    },
+                    onPlay = onPlay,
+                    onToggleFavorite = onToggleFavorite,
+                    onDownload = onDownload,
+                    onOpenDownloadPanel = { showDownloadPanel = true },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
                 if (isLoading) {
                     LoadingRing(
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .background(Color.Black.copy(alpha = .42f), RoundedCornerShape(18.dp))
-                            .padding(18.dp),
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
                         label = "جاري تجهيز التفاصيل…",
                     )
                 }
@@ -673,7 +738,7 @@ private fun MovieDetailsProTvPolished(
                 MovieDetailsStoryContent(
                     plot = details?.plot ?: item.plot,
                     isTv = true,
-                    horizontalPaddingDp = (metrics.horizontalPaddingDp + 90),
+                    horizontalPaddingDp = 8,
                 )
             }
             MovieDetailsTab.INFORMATION -> item(key = "movie_tv_polished_information") {
@@ -686,7 +751,7 @@ private fun MovieDetailsProTvPolished(
                     qualityLabel = technical.quality,
                     ratingLabel = detailsTvRating(item.rating),
                     releaseYearLabel = details?.releaseDate,
-                    horizontalPaddingDp = (metrics.horizontalPaddingDp + 90),
+                    horizontalPaddingDp = 8,
                     isTv = true,
                 )
             }
@@ -708,6 +773,7 @@ private fun MovieDetailsProTvPolished(
                     )
                 }
             }
+        }
         }
     }
 
@@ -846,7 +912,7 @@ private fun SeriesDetailsProTvPolished(
     onOpenRelated: (ContentItem) -> Unit,
     onRetryDetails: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val adaptive = LocalAdaptiveUi.current
     val context = LocalContext.current
     val metrics = detailsTvPolishMetrics(adaptive.screenWidthDp, adaptive.screenHeightDp)
@@ -924,7 +990,8 @@ private fun SeriesDetailsProTvPolished(
     val backRequester = remember(series.id) { FocusRequester() }
     val playRequester = remember(series.id) { FocusRequester() }
     var watchActionPlaced by remember(series.id) { mutableStateOf(false) }
-    var initialFocusPending by remember(series.id) { mutableStateOf(true) }
+    var initialFocusPending by rememberSaveable(series.id) { mutableStateOf(true) }
+    var downloadPanelEpisodeId by remember(series.id) { mutableStateOf<Int?>(null) }
     LaunchedEffect(series.id) {
         hulkPerfLog { "detailsScreen type=SERIES id=${series.id} composed" }
     }
@@ -990,6 +1057,10 @@ private fun SeriesDetailsProTvPolished(
         mutableStateOf<DetailsTvSeasonFocusRequest?>(null)
     }
     val lastEpisodeFocusBySeason = remember(series.id) { mutableMapOf<Int, Int>() }
+    // Exact playback-return owner: survives the controlled player round-trip via the existing
+    // series SaveableStateProvider; restored focus is consumed once and never steals later input.
+    var returnEpisodeId by rememberSaveable(series.id) { mutableIntStateOf(-1) }
+    var returnEpisodeFocusPending by rememberSaveable(series.id) { mutableStateOf(false) }
 
     fun cancelPendingLazyTransfer() {
         lazyFocusOwner.invalidate()
@@ -1209,6 +1280,59 @@ private fun SeriesDetailsProTvPolished(
         }
     }
 
+    // Returning from controlled playback restores the exact activated episode card, even when the
+    // series was opened normally without a deep-link target. Tab, season and scroll are already
+    // preserved by SaveableStateProvider; this effect only grants the exact card focus once.
+    LaunchedEffect(
+        returnEpisodeFocusPending,
+        returnEpisodeId,
+        selectedTab,
+        selectedSeason,
+        visibleEpisodes,
+        metrics.episodeColumns,
+        errorMessage,
+    ) {
+        if (!returnEpisodeFocusPending) return@LaunchedEffect
+        val episode = ordered.firstOrNull { it.id == returnEpisodeId }
+        if (episode == null) {
+            returnEpisodeFocusPending = false
+            return@LaunchedEffect
+        }
+        if (selectedTab != SeriesDetailsTab.EPISODES) {
+            selectedTab = SeriesDetailsTab.EPISODES
+            return@LaunchedEffect
+        }
+        if (selectedSeason != episode.season) {
+            selectedSeason = episode.season
+            return@LaunchedEffect
+        }
+        val targetIndex = visibleEpisodes.indexOfFirst { it.id == episode.id }
+        if (targetIndex < 0) return@LaunchedEffect
+        val targetRowIndex = targetIndex / metrics.episodeColumns
+        val rowKey = "series_tv_polished_episode_row_${selectedSeason}_$targetRowIndex"
+        withFrameNanos { }
+        if (listState.layoutInfo.visibleItemsInfo.none { it.key == rowKey }) {
+            val targetTabsIndex = seriesDetailsTabsItemIndex(errorMessage != null)
+            listState.scrollToItem(targetTabsIndex + 2 + targetRowIndex)
+            snapshotFlow {
+                listState.layoutInfo.visibleItemsInfo.any { it.key == rowKey }
+            }.first { it }
+        }
+        val requester = episodeCardRequesters.getOrNull(targetIndex)
+        if (requester == null) {
+            returnEpisodeFocusPending = false
+            return@LaunchedEffect
+        }
+        var granted = false
+        repeat(3) { attempt ->
+            if (!granted) {
+                delay(if (attempt == 0) DETAILS_TV_POLISH_FOCUS_DELAY_MS else 32L)
+                granted = runCatching { requester.requestFocus() }.getOrDefault(false)
+            }
+        }
+        if (granted) returnEpisodeFocusPending = false
+    }
+
     LaunchedEffect(pendingSeasonFocus, listState, seasonListState) {
         val request = pendingSeasonFocus ?: return@LaunchedEffect
         try {
@@ -1371,40 +1495,76 @@ private fun SeriesDetailsProTvPolished(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().background(colors.background),
-        contentPadding = PaddingValues(bottom = 30.dp),
-    ) {
-                item(key = "series_tv_polished_hero") {
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        Box(
+            Modifier
+                .align(AbsoluteAlignment.CenterLeft)
+                .fillMaxHeight()
+                .fillMaxWidth(V6_DETAILS_ARTWORK_FRACTION)
+                .background(LocalHulkV6Colors.current.underlay),
+        ) {
+            if (!backdrop.isNullOrBlank()) {
+                AsyncImage(
+                    model = backdrop,
+                    contentDescription = v6DisplayTitle(series.name),
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                BrandLogo(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(190.dp)
+                        .graphicsLayer { alpha = .20f },
+                )
+            }
             Box(
                 Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.Transparent,
+                                colors.background.copy(alpha = .55f),
+                                colors.background,
+                            ),
+                        ),
+                    ),
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = .28f),
+                                Color.Transparent,
+                                colors.background.copy(alpha = .82f),
+                            ),
+                        ),
+                    ),
+            )
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .align(AbsoluteAlignment.CenterRight)
+                .fillMaxHeight()
+                .fillMaxWidth(V6_DETAILS_READING_FRACTION)
+                .background(colors.background),
+            contentPadding = PaddingValues(bottom = 30.dp),
+        ) {
+        item(key = "series_tv_polished_hero") {
+            Column(
+                modifier = Modifier
                     .fillMaxWidth()
-                    .height(movieCompactHeroHeightDp(adaptive.screenHeightDp).dp)
-                    .background(Color(0xFF080906)),
+                    .padding(top = 22.dp, bottom = 8.dp),
             ) {
-                if (!backdrop.isNullOrBlank()) {
-                    AsyncImage(
-                        model = backdrop,
-                        contentDescription = v6DisplayTitle(series.name),
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    BrandLogo(
-                        Modifier
-                            .align(Alignment.Center)
-                            .size(210.dp)
-                            .graphicsLayer { alpha = .16f },
-                    )
-                }
-                DetailsTvHeroScrim()
-
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = metrics.horizontalPaddingDp.dp, vertical = 18.dp),
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FocusButton(
@@ -1413,11 +1573,8 @@ private fun SeriesDetailsProTvPolished(
                         primary = false,
                         outlined = true,
                         compact = true,
-                        onFocused = {
-                            // Deliberate Back focus cancels the pending primary-action grant;
-                            // late episode data must never pull focus away from Back.
-                            initialFocusPending = false
-                        },
+                        v6Style = true,
+                        onFocused = { initialFocusPending = false },
                         modifier = Modifier
                             .focusRequester(backRequester)
                             .focusProperties {
@@ -1428,89 +1585,116 @@ private fun SeriesDetailsProTvPolished(
                             },
                     )
                     Spacer(Modifier.weight(1f))
-                    BrandBadge(Modifier.size(52.dp), light = true)
+                    BrandBadge(Modifier.size(42.dp), light = true)
                 }
-
-                Column(
+                Spacer(Modifier.height(16.dp))
+                Row(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(
-                            start = metrics.horizontalPaddingDp.dp,
-                            end = metrics.horizontalPaddingDp.dp,
-                            bottom = 22.dp,
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Box(
+                        Modifier
+                            .width(26.dp)
+                            .height(2.dp)
+                            .background(colors.gold),
+                    )
                     Text(
-                        text = v6BidiIsolate(v6DisplayTitle(series.name)),
-                        color = Color.White,
-                        fontSize = metrics.titleSizeSp.sp,
-                        lineHeight = (metrics.titleSizeSp + 5).sp,
-                        fontWeight = FontWeight.Black,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(.86f),
+                        text = "مسلسل",
+                        color = colors.text,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
-                    Spacer(Modifier.height(9.dp))
-                    SeriesDetailsHeroMetadataRow(
-                        series = series,
-                        genre = details?.genre ?: series.genre,
-                        qualityLabel = technical.quality,
-                        ratingLabel = detailsTvRating(series.rating),
-                        episodeCount = ordered.size,
-                        seasonCount = technical.seasonCount ?: seasons.size,
-                        isTv = true,
-                        modifier = Modifier.fillMaxWidth(.9f),
-                    )
-                    if (resumePair != null) {
-                        Spacer(Modifier.height(10.dp))
-                        MovieInlineResumeStrip(
-                            positionMs = resumePair.second.positionMs,
-                            durationMs = resumePair.second.durationMs,
-                            progress = resumePair.third,
-                            isTv = true,
-                            modifier = Modifier.fillMaxWidth(.72f),
+                    (details?.genre ?: series.genre)?.trim()?.takeIf(String::isNotBlank)?.let { genre ->
+                        Text(
+                            text = "/",
+                            color = colors.gold,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = v6BidiIsolate(genre),
+                            color = colors.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
-                    Spacer(Modifier.height(13.dp))
-                    SeriesDetailsActionsBar(
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = v6BidiIsolate(v6DisplayTitle(series.name)),
+                    color = colors.text,
+                    fontSize = metrics.titleSizeSp.sp,
+                    lineHeight = (metrics.titleSizeSp + 5).sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Right,
+                    softWrap = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+                SeriesDetailsHeroMetadataRow(
+                    series = series,
+                    genre = details?.genre ?: series.genre,
+                    qualityLabel = technical.quality,
+                    ratingLabel = detailsTvRating(series.rating),
+                    episodeCount = ordered.size,
+                    seasonCount = technical.seasonCount ?: seasons.size,
+                    isTv = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                )
+                if (resumePair != null) {
+                    Spacer(Modifier.height(10.dp))
+                    MovieInlineResumeStrip(
+                        positionMs = resumePair.second.positionMs,
+                        durationMs = resumePair.second.durationMs,
+                        progress = resumePair.third,
                         isTv = true,
-                        rowFraction = .72f,
-                        minimumActionHeightDp = movieActionHeightDp(isTv = true, compactHeight = false),
-                        resumePositionMs = resumePair?.second?.positionMs,
-                        isFavorite = isFavorite,
-                        notificationsEnabled = notificationsEnabled,
-                        notificationToggleAvailable = notificationToggleAvailable,
-                        playRequester = playRequester,
-                        favoriteRequester = favoriteRequester,
-                        notificationRequester = notificationRequester,
-                        upRequester = backRequester,
-                        tabsDownRequester = heroDownTarget,
-                        onActionFocused = {
-                            heroReturnRequester = it
-                            seriesDetailsNoteNewFocusOwner(focusRestoration)
-                            if (initialFocusPending && it != playRequester) {
-                                initialFocusPending = false
-                            }
-                        },
-                        onWatchActionPlaced = {
-                            watchActionPlaced = true
-                            hulkPerfLog { "detailsWatchPlaced type=SERIES id=${series.id}" }
-                        },
-                        onPlay = { currentEpisode?.let(onPlay) },
-                        onToggleFavorite = onToggleFavorite,
-                        onToggleNotifications = onToggleNotifications,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
                     )
                 }
-
+                Spacer(Modifier.height(14.dp))
+                SeriesDetailsActionsBar(
+                    isTv = true,
+                    rowFraction = 1f,
+                    minimumActionHeightDp = movieActionHeightDp(isTv = true, compactHeight = false),
+                    resumePositionMs = resumePair?.second?.positionMs,
+                    isFavorite = isFavorite,
+                    notificationsEnabled = notificationsEnabled,
+                    notificationToggleAvailable = notificationToggleAvailable,
+                    playRequester = playRequester,
+                    favoriteRequester = favoriteRequester,
+                    notificationRequester = notificationRequester,
+                    upRequester = backRequester,
+                    tabsDownRequester = heroDownTarget,
+                    onActionFocused = {
+                        heroReturnRequester = it
+                        seriesDetailsNoteNewFocusOwner(focusRestoration)
+                        if (initialFocusPending && it != playRequester) {
+                            initialFocusPending = false
+                        }
+                    },
+                    onWatchActionPlaced = {
+                        watchActionPlaced = true
+                        hulkPerfLog { "detailsWatchPlaced type=SERIES id=${series.id}" }
+                    },
+                    onPlay = { currentEpisode?.let(onPlay) },
+                    onToggleFavorite = onToggleFavorite,
+                    onToggleNotifications = onToggleNotifications,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
                 if (isLoading) {
                     LoadingRing(
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .background(Color.Black.copy(alpha = .42f), RoundedCornerShape(18.dp))
-                            .padding(18.dp),
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
                         label = "جاري تجهيز تفاصيل المسلسل…",
                     )
                 }
@@ -1579,7 +1763,7 @@ private fun SeriesDetailsProTvPolished(
                 MovieDetailsStoryContent(
                     plot = details?.plot ?: series.plot,
                     isTv = true,
-                    horizontalPaddingDp = (metrics.horizontalPaddingDp + 90),
+                    horizontalPaddingDp = 8,
                     emptyMessage = "لا يوجد وصف متاح لهذا المسلسل",
                 )
             }
@@ -1592,7 +1776,7 @@ private fun SeriesDetailsProTvPolished(
                     episodeCount = ordered.size,
                     qualityLabel = technical.quality,
                     ratingLabel = detailsTvRating(series.rating),
-                    horizontalPaddingDp = (metrics.horizontalPaddingDp + 90),
+                    horizontalPaddingDp = 8,
                     isTv = true,
                 )
             }
@@ -1660,6 +1844,7 @@ private fun SeriesDetailsProTvPolished(
                                 itemsIndexed(seasons, key = { _, season -> season }) { index, season ->
                                     val requester = seasonRequesters[index]
                                     FocusButton(
+            v6Style = true,
                                         text = "الموسم $season",
                                         onClick = { selectedSeason = season },
                                         primary = selectedSeason == season,
@@ -1702,6 +1887,12 @@ private fun SeriesDetailsProTvPolished(
                                 }
                             }
                         }
+                    }
+                }
+
+                if (visibleEpisodes.isEmpty()) {
+                    item(key = "series_tv_polished_episodes_empty") {
+                        MovieDetailsEmptyTabMessage("لا توجد حلقات متاحة", isTv = true)
                     }
                 }
 
@@ -1782,8 +1973,18 @@ private fun SeriesDetailsProTvPolished(
                                         if (focused) lastEpisodeFocusBySeason[episode.season] = episode.id
                                     },
                                     onCancelPendingMove = { cancelPendingLazyTransfer() },
-                                    onPlay = { onPlay(episode) },
-                                    onDownload = { onDownload(episode) },
+                                    onPlay = {
+                                        returnEpisodeId = episode.id
+                                        returnEpisodeFocusPending = true
+                                        onPlay(episode)
+                                    },
+                                    onDownload = {
+                                        if (download != null) {
+                                            downloadPanelEpisodeId = episode.id
+                                        } else {
+                                            onDownload(episode)
+                                        }
+                                    },
                                     onCancelDownload = { onCancelDownload(episode) },
                                 )
                             }
@@ -1795,6 +1996,26 @@ private fun SeriesDetailsProTvPolished(
                 }
             }
         }
+    }
+    }
+    val panelEpisode = downloadPanelEpisodeId?.let { id -> ordered.firstOrNull { it.id == id } }
+    val panelDownload = panelEpisode?.let { ep ->
+        downloads.firstOrNull { it.historyKey == "SERIES:${ep.id}" }
+    }
+    if (panelEpisode != null && panelDownload != null && panelDownload.status != OfflineStatus.COMPLETED) {
+        MovieDownloadPanelDialog(
+            download = panelDownload,
+            isTv = true,
+            onPauseResumeRetry = {
+                onDownload(panelEpisode)
+                downloadPanelEpisodeId = null
+            },
+            onCancel = {
+                onCancelDownload(panelEpisode)
+                downloadPanelEpisodeId = null
+            },
+            onDismiss = { downloadPanelEpisodeId = null },
+        )
     }
 }
 
@@ -1894,7 +2115,7 @@ private fun DetailsTvEpisodeUnit(
 
 @Composable
 private fun DetailsTvInfoItem(label: String, value: String, modifier: Modifier) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(modifier) {
         Text(label, color = colors.goldBright, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(1.dp))
@@ -1922,7 +2143,7 @@ private fun DetailsTvRelatedMovies(
     onOpen: (ContentItem) -> Unit,
     showTitle: Boolean = true,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(
         Modifier
             .fillMaxWidth()
@@ -1976,7 +2197,7 @@ private fun DetailsTvRelatedSeries(
     onOpen: (ContentItem) -> Unit,
     showTitle: Boolean = true,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(Modifier.fillMaxWidth().padding(top = if (showTitle) 12.dp else 6.dp, bottom = 18.dp)) {
         if (showTitle) {
             Text(
@@ -2015,7 +2236,7 @@ private fun DetailsTvRelatedSeries(
 
 @Composable
 private fun DetailsTvHeroScrim() {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(

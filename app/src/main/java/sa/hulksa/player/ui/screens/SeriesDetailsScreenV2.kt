@@ -76,6 +76,8 @@ import sa.hulksa.player.ui.components.InfoPill
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.SeriesPosterCard
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
@@ -107,7 +109,7 @@ fun SeriesDetailsScreenV2(
     onToggleRelatedFavorite: (ContentItem) -> Unit,
     onOpenRelated: (ContentItem) -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val context = LocalContext.current
     val metadataStore = remember(context) { SeriesCardMetadataStore.get(context) }
     val metadataOwner = metadataStore.currentOwner()
@@ -342,7 +344,7 @@ private fun SeriesHeroV2(
     onToggleFavorite: () -> Unit,
     onToggleNotifications: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val backdrop = details?.backdropUrl ?: series.backdropUrl ?: series.posterUrl
     val heroEpisode = targetEpisode ?: resumeEpisode ?: firstEpisode
     val progress = resumeEntry?.seriesWatchProgress()
@@ -353,7 +355,7 @@ private fun SeriesHeroV2(
         Modifier
             .fillMaxWidth()
             .height(if (isTv) 466.dp else 514.dp)
-            .background(Color(0xFF090A08)),
+            .background(LocalHulkV6Colors.current.underlay),
     ) {
         if (!backdrop.isNullOrBlank()) {
             AsyncImage(
@@ -482,6 +484,7 @@ private fun SeriesHeroV2(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     FocusButton(
+            v6Style = true,
                         text = if (targetEpisode != null) {
                             "▶ مشاهدة الحلقة الجديدة"
                         } else if (resumeEpisode != null && resumeEntry != null) {
@@ -579,6 +582,7 @@ private fun SeriesHeroV2(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     FocusButton(
+            v6Style = true,
                         text = if (isFavorite) "★ في المفضلة" else "+ المفضلة",
                         onClick = onToggleFavorite,
                         primary = false,
@@ -596,6 +600,7 @@ private fun SeriesHeroV2(
                             },
                     )
                     FocusButton(
+            v6Style = true,
                         text = seriesNotificationButtonLabel(notificationsEnabled, isTv),
                         onClick = onToggleNotifications,
                         enabled = notificationsEnabled || notificationToggleAvailable,
@@ -649,6 +654,7 @@ private fun SeriesAdjacentEpisodeButtonV2(
     modifier: Modifier = Modifier,
 ) {
     FocusButton(
+            v6Style = true,
         text = episode?.let { "$label · S${it.season} E${it.episodeNumber}" } ?: label,
         onClick = { episode?.let(onPlay) },
         enabled = episode != null,
@@ -704,7 +710,7 @@ private fun SeriesEpisodesHeaderV2(
     errorMessage: String?,
     onSelectSeason: (Int) -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(
         Modifier
             .fillMaxWidth()
@@ -747,10 +753,11 @@ private fun SeriesEpisodesHeaderV2(
             ) {
                 items(seasons, key = { it }) { season ->
                     FocusButton(
-                        "الموسم ${latinSeriesInt(season)}",
-                        { onSelectSeason(season) },
+                        text = "الموسم ${latinSeriesInt(season)}",
+                        onClick = { onSelectSeason(season) },
                         primary = selectedSeason == season,
                         compact = true,
+                        v6Style = true,
                     )
                 }
             }
@@ -997,7 +1004,7 @@ private fun RelatedSeriesRowV2(
     onOpen: (ContentItem) -> Unit,
     isTv: Boolean,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(
         Modifier
             .fillMaxWidth()

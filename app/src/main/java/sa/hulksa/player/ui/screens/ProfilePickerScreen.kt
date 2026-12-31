@@ -80,12 +80,20 @@ import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 import sa.hulksa.player.ui.adaptive.tvPremiumWindowPolicy
 import sa.hulksa.player.ui.components.BrandLogo
 import sa.hulksa.player.ui.components.EntryActionButton
+import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.EntryBackAction
 import sa.hulksa.player.ui.components.EntryNotice
 import sa.hulksa.player.ui.components.EntrySwitchVisual
 import sa.hulksa.player.ui.components.ProfileAvatar
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.components.entryPanelMaxWidthDp
+import sa.hulksa.player.ui.components.v6CanvasSurface
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 
 internal data class ProfilePickerTvMetrics(
     val horizontalPaddingDp: Float,
@@ -198,7 +206,7 @@ fun ProfilePickerScreen(
     onCreateProfile: () -> Unit = {},
     onManageProfiles: () -> Unit = {},
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val context = LocalContext.current
     val adaptiveUi = LocalAdaptiveUi.current
     val profilePreferencesStore = remember(context) { ProfilePreferencesStore(context) }
@@ -500,7 +508,7 @@ private fun ProfilePickerHeading(
     tvLogoWidth: Dp = headerMarkSize,
     tvLogoHeight: Dp = headerMarkSize,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     BrandLogo(
         modifier = Modifier
             .size(
@@ -568,14 +576,10 @@ private fun ProfilePickerStatus(
     compactMobile: Boolean,
     expandedPanel: Boolean,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     when {
-        isSwitching -> Text(
-            text = "جار تبديل الملف الشخصي...",
-            color = colors.goldBright,
-            fontSize = if (isTv) 14.sp else 13.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
+        isSwitching -> LoadingRing(
+            label = "جار تبديل الملف الشخصي...",
         )
         !errorMessage.isNullOrBlank() -> EntryNotice(
             message = errorMessage,
@@ -605,7 +609,7 @@ private fun ProfileEntryOptionsPanel(
     onSelectDefaultProfile: (String?) -> Unit,
     onClose: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val firstFocusRequester = remember { FocusRequester() }
     val panelShape = RoundedCornerShape(if (isTv) 24.dp else 20.dp)
 
@@ -641,9 +645,7 @@ private fun ProfileEntryOptionsPanel(
                     )
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
-                    .clip(panelShape)
-                    .background(colors.surface.copy(alpha = .98f))
-                    .border(1.dp, colors.gold.copy(alpha = .30f), panelShape)
+                    .v6SheetSurface(panelShape)
                     .verticalScroll(rememberScrollState())
                     .padding(
                         horizontal = if (isTv) 24.dp else 18.dp,
@@ -776,7 +778,7 @@ private fun ProfileEntryOptionsPanel(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .width(1.dp)
-                                .background(colors.line.copy(alpha = .35f)),
+                                .background(colors.line),
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             body()
@@ -790,6 +792,14 @@ private fun ProfileEntryOptionsPanel(
                         body()
                     }
                 }
+                Spacer(Modifier.height(if (isTv) 16.dp else 12.dp))
+                EntryActionButton(
+                    text = "حفظ",
+                    onClick = onClose,
+                    primary = true,
+                    minHeightDp = actionFloorDp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -804,7 +814,7 @@ private fun EntryToggleRow(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     Row(
@@ -812,11 +822,13 @@ private fun EntryToggleRow(
             .heightIn(min = 48.dp)
             .focusRequester(focusRequester)
             .clip(shape)
-            .background(if (focused) colors.gold.copy(alpha = .08f) else colors.surfaceRaised.copy(alpha = .55f))
-            .border(
-                if (focused) 2.dp else 1.dp,
-                if (focused) colors.goldBright else Color.White.copy(alpha = .08f),
-                shape,
+            .background(if (focused) LocalHulkV6Colors.current.focusFill else colors.surfaceRaised)
+            .then(
+                if (focused) {
+                    Modifier.v6FocusEdge(shape, true, LocalV6AdaptiveMetrics.current.unitDp, isTv)
+                } else {
+                    Modifier.border(1.dp, LocalHulkV6Colors.current.rule, shape)
+                },
             )
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
@@ -863,7 +875,7 @@ private fun EntryPreferenceRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     Row(
@@ -872,19 +884,22 @@ private fun EntryPreferenceRow(
             .clip(shape)
             .background(
                 when {
-                    selected -> colors.gold.copy(alpha = .12f)
-                    focused -> colors.gold.copy(alpha = .08f)
-                    else -> colors.surfaceRaised.copy(alpha = .55f)
+                    focused -> LocalHulkV6Colors.current.focusFill
+                    selected -> colors.surfaceRaised
+                    else -> colors.surface
                 },
             )
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = when {
-                    focused -> colors.goldBright
-                    selected -> colors.gold.copy(alpha = .55f)
-                    else -> Color.White.copy(alpha = .08f)
+            .then(
+                if (focused) {
+                    Modifier.v6FocusEdge(
+                        shape,
+                        true,
+                        LocalV6AdaptiveMetrics.current.unitDp,
+                        LocalAdaptiveUi.current.isTelevision,
+                    )
+                } else {
+                    Modifier.border(1.dp, LocalHulkV6Colors.current.rule, shape)
                 },
-                shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
@@ -952,7 +967,7 @@ private fun AddProfileCard(
     focusBorderDp: Float,
     onClick: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember { mutableStateOf(false) }
     ProfilePickerItemFrame(
         isTv = isTv,
@@ -1009,7 +1024,7 @@ private fun ProfilePickerCard(
     focusBorderDp: Float,
     onClick: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember(profile.id) { mutableStateOf(false) }
     ProfilePickerItemFrame(
         isTv = isTv,
@@ -1038,8 +1053,8 @@ private fun ProfilePickerCard(
                 fontSize = if (isTv) 17.sp else 15.sp,
                 fontWeight = FontWeight.Black,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 3,
+                softWrap = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         },
@@ -1093,7 +1108,7 @@ private fun ProfilePickerItemFrame(
     label: @Composable () -> Unit,
     badge: @Composable () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val badgeSlot = if (isTv) 22.dp else 20.dp
     Column(
         modifier = Modifier
@@ -1121,19 +1136,26 @@ private fun ProfilePickerItemFrame(
             modifier = Modifier
                 .size(avatarSizeDp.dp)
                 .clip(CircleShape)
-                .background(colors.surface.copy(alpha = .72f))
-                .border(
-                    width = when {
-                        focused -> focusBorderDp.dp
-                        active -> 2.dp
-                        else -> 1.dp
+                .background(LocalHulkV6Colors.current.raised)
+                .then(
+                    if (focused) {
+                        Modifier.v6FocusEdge(
+                            shape = CircleShape,
+                            visible = true,
+                            unitDp = LocalV6AdaptiveMetrics.current.unitDp,
+                            isTelevision = isTv,
+                        )
+                    } else {
+                        Modifier.border(
+                            width = if (active) 2.dp else 1.dp,
+                            color = if (active) {
+                                LocalHulkV6Colors.current.action
+                            } else {
+                                LocalHulkV6Colors.current.rule
+                            },
+                            shape = CircleShape,
+                        )
                     },
-                    color = when {
-                        focused -> colors.goldBright
-                        active -> colors.gold.copy(alpha = .65f)
-                        else -> Color.White.copy(alpha = .12f)
-                    },
-                    shape = CircleShape,
                 )
                 .padding(3.dp),
             contentAlignment = Alignment.Center,

@@ -45,8 +45,10 @@ class SingleMobileNavigationOwnerContractTest(unittest.TestCase):
         search = self.read(SMART_SEARCH)
 
         self.assertNotIn("SmartSearchBottomNavigation", search)
-        self.assertIn("SmartSearchRail(", search)
-        self.assertIn("if (useRail) {", search)
+        # Astra V6: global Search uses the shared persistent shell header on every family;
+        # the legacy TV rail function may remain defined for unported callers but is not composed.
+        self.assertIn("HorizonV6ShellHeader(", search)
+        self.assertNotIn("SmartSearchRail(\n                    isTv", search)
 
     def test_bottom_clearance_is_reserved_without_a_second_navigation_control(self) -> None:
         nav = self.read(BOTTOM_NAV)
@@ -96,11 +98,10 @@ class SingleMobileNavigationOwnerContractTest(unittest.TestCase):
         self.assertIn("initialAllFocusRequester = tvCatalogAllFocusRequesters[state.destination]", shell)
         self.assertIn(".focusRequester(currentTvContentFocusRequester)", shell)
 
-        use_rail = search.index("if (useRail) {")
-        smart_rail = search.index("SmartSearchRail(")
+        search_header = search.index("HorizonV6ShellHeader(")
         search_spacer = search.index("stableMobileNavigationReservedHeight(")
-        self.assertLess(use_rail, smart_rail)
-        self.assertLess(smart_rail, search_spacer)
+        self.assertLess(search_header, search_spacer)
+        self.assertNotIn("if (useRail) {", search)
 
 
 if __name__ == "__main__":

@@ -435,10 +435,15 @@ fun FocusButton(
     } else {
         FontWeight.Bold
     }
-    val scale by animateFloatAsState(
-        if (showFocused && scaleOnFocus && !v6Style) 1.035f else 1f,
-        label = "buttonScale",
-    )
+    val animateScale = scaleOnFocus && !v6Style
+    val scale = if (animateScale) {
+        animateFloatAsState(
+            if (showFocused) 1.035f else 1f,
+            label = "buttonScale",
+        ).value
+    } else {
+        1f
+    }
     val background = when {
         !enabled -> (if (v6Style) v6.raised else colors.surfaceRaised).copy(alpha = if (v6Style) .38f else .5f)
         v6Style && primary -> v6.action
@@ -461,15 +466,34 @@ fun FocusButton(
         else -> colors.text
     }
 
+    val borderWidth = when {
+        v6Style -> if (showFocused) 0.dp else if (outlined) 1.dp else 0.dp
+        showFocused && primary -> 0.dp
+        showFocused -> 2.dp
+        accent -> 1.5.dp
+        outlined -> 1.dp
+        else -> 0.dp
+    }
+    val borderColor = when {
+        v6Style -> if (showFocused) Color.Transparent else if (outlined) v6.rule else Color.Transparent
+        showFocused -> colors.goldBright
+        accent -> colors.goldBright.copy(alpha = .88f)
+        outlined -> colors.gold.copy(alpha = .42f)
+        else -> Color.Transparent
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(
+                if (animateScale) {
+                    Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                } else Modifier,
+            )
             .clip(shape)
-            .background(background)
+            .then(if (background != Color.Transparent) Modifier.background(background) else Modifier)
             .then(
                 if (v6Style) {
                     Modifier.v6FocusEdge(
@@ -482,34 +506,25 @@ fun FocusButton(
                     Modifier.goldFocusEdge(shape = shape, visible = showFocused && primary)
                 },
             )
-            .border(
-                width = when {
-                    v6Style -> if (showFocused) 0.dp else if (outlined) 1.dp else 0.dp
-                    showFocused && primary -> 0.dp
-                    showFocused -> 2.dp
-                    accent -> 1.5.dp
-                    outlined -> 1.dp
-                    else -> 0.dp
-                },
-                color = when {
-                    v6Style -> if (showFocused) Color.Transparent else if (outlined) v6.rule else Color.Transparent
-                    showFocused -> colors.goldBright
-                    accent -> colors.goldBright.copy(alpha = .88f)
-                    outlined -> colors.gold.copy(alpha = .42f)
-                    else -> Color.Transparent
-                },
-                shape = shape,
+            .then(
+                if (borderWidth > 0.dp && borderColor != Color.Transparent) {
+                    Modifier.border(width = borderWidth, color = borderColor, shape = shape)
+                } else Modifier,
             )
-            .drawWithContent {
-                drawContent()
-                if (v6Style && v6ActiveUnderline && size.width > v6UnderlineInsetPx * 2f) {
-                    drawRect(
-                        color = v6.action,
-                        topLeft = Offset(v6UnderlineInsetPx, size.height - v6UnderlinePx),
-                        size = Size(size.width - v6UnderlineInsetPx * 2f, v6UnderlinePx),
-                    )
-                }
-            }
+            .then(
+                if (v6Style && v6ActiveUnderline) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        if (size.width > v6UnderlineInsetPx * 2f) {
+                            drawRect(
+                                color = v6.action,
+                                topLeft = Offset(v6UnderlineInsetPx, size.height - v6UnderlinePx),
+                                size = Size(size.width - v6UnderlineInsetPx * 2f, v6UnderlinePx),
+                            )
+                        }
+                    }
+                } else Modifier,
+            )
             .semantics(mergeDescendants = true) {
                 contentDescription = v6BidiIsolate(text)
                 if (v6Style) this.selected = v6Selected
@@ -518,7 +533,11 @@ fun FocusButton(
                 focused = it.isFocused
                 if (it.isFocused) onFocused?.invoke()
             }
-            .onPreviewKeyEvent { e -> if(enabled && onLongClick!=null && e.type==KeyEventType.KeyDown && (e.key==Key.Enter||e.key==Key.DirectionCenter)){onLongClick();true}else false }
+            .then(
+                if (onLongClick != null) {
+                    Modifier.onPreviewKeyEvent { e -> if(enabled && e.type==KeyEventType.KeyDown && (e.key==Key.Enter||e.key==Key.DirectionCenter)){onLongClick();true}else false }
+                } else Modifier,
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(
                 horizontal = horizontalPaddingDp ?: if (compact) 12.dp else 21.dp,
