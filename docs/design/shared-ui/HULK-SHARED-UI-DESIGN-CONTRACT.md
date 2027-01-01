@@ -1,5 +1,9 @@
 # HULK SA Android — Shared UI Design Contract
 
+**[Astra Horizon Gold V6 · interactive reference](astra-v6/Astra-V6-layout.html)** · [319 screen states](astra-v6/states.md) · [Use and verification](astra-v6/README.md)
+
+For migrated V6 screens, start with §21 and the latest applicable owner amendments.
+
 Version 5 · NEO 4K neutral surfaces and gold accents, owner direction 2026-11-19.
 Movies foundation and the 2026-10-08 Live category adoption remain in force.
 
@@ -2011,6 +2015,17 @@ exact-candidate owner visual acceptance PENDING.
 ## 21. Horizon Gold V6 adoption (owner-approved 2026-12-23)
 
 ### 21.1 Identity, binding and precedence
+
+For every in-scope V6 UI task, identify the [screen states](astra-v6/states.md) and device
+mode in the task packet. Open the [offline Astra prototype](astra-v6/Astra-V6-layout.html)
+at those states before implementation and review. Record the state IDs, observed differences
+and explicit owner overrides. If the reference cannot be rendered, report that limitation.
+Builds and test counts alone cannot establish visual parity. Existing capture and acceptance
+authority still applies.
+
+The [public layout edition](astra-v6/README.md) replaces only five demonstration images
+with neutral surfaces. Use the original freeze for artwork and crop decisions. The digest
+below identifies the original archive, not the public HTML.
 
 This section records scoped adoption of the owner-approved Horizon Gold V6 design freeze:
 
