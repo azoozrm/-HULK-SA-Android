@@ -6,12 +6,14 @@ import org.junit.Test
 
 class ProfilePickerTvPremiumTest {
     @Test
-    fun compactTvKeepsExtraSafeSpaceAndSmallerCards() {
+    fun compactTvKeepsAstraPaddingAndScaledAvatars() {
         val compact = profilePickerTvMetrics(screenWidthDp = 960, screenHeightDp = 540)
         val standard = profilePickerTvMetrics(screenWidthDp = 1280, screenHeightDp = 720)
 
-        assertTrue(compact.horizontalPaddingDp >= 28f)
-        assertTrue(compact.verticalPaddingDp >= 18f)
+        assertEquals(35.75f, compact.horizontalPaddingDp, 0.05f)
+        assertEquals(33f, compact.verticalPaddingDp, 0.05f)
+        assertEquals(93.5f, compact.avatarSizeDp, 0.05f)
+        assertEquals(116.6f, compact.cardWidthDp, 0.05f)
         assertTrue(compact.cardWidthDp < standard.cardWidthDp)
         assertTrue(compact.avatarSizeDp < standard.avatarSizeDp)
     }
@@ -23,7 +25,7 @@ class ProfilePickerTvPremiumTest {
 
         assertTrue(large.cardWidthDp > standard.cardWidthDp)
         assertTrue(large.avatarSizeDp > standard.avatarSizeDp)
-        assertTrue(large.rowPaddingDp > standard.rowPaddingDp)
+        assertTrue(large.horizontalPaddingDp > standard.horizontalPaddingDp)
         assertEquals(standard.focusBorderDp, large.focusBorderDp, 0.001f)
     }
 

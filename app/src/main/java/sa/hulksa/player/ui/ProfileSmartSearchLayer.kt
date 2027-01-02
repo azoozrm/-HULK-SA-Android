@@ -1,6 +1,7 @@
 package sa.hulksa.player.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -26,6 +28,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -37,12 +42,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tv
@@ -66,6 +74,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -82,11 +93,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,6 +125,7 @@ import sa.hulksa.player.model.ContentType
 import sa.hulksa.player.ui.adaptive.HulkNavigationType
 import sa.hulksa.player.ui.adaptive.HulkWindowWidthClass
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.components.BrandLogo
 import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.components.HulkTextField
@@ -118,6 +135,8 @@ import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
 import sa.hulksa.player.ui.components.SeriesCatalogBoxedCard
 import sa.hulksa.player.ui.components.TvRailDestinationItem
 import sa.hulksa.player.ui.components.TvRailSurface
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.screens.CatalogFavoriteSnapshot
 import sa.hulksa.player.ui.screens.FAVORITES_MOBILE_BOTTOM_PADDING
 import sa.hulksa.player.ui.screens.FAVORITES_MOBILE_HORIZONTAL_PADDING
@@ -130,6 +149,7 @@ import sa.hulksa.player.ui.screens.MOBILE_SECTION_COUNT_SIZE
 import sa.hulksa.player.ui.screens.MOBILE_SECTION_HORIZONTAL_PADDING
 import sa.hulksa.player.ui.screens.MOBILE_SECTION_TITLE_SIZE
 import sa.hulksa.player.ui.screens.MOVIE_COMPACT_ARTWORK_MIN_HEIGHT_DP
+import sa.hulksa.player.ui.screens.HorizonV6ShellHeader
 import sa.hulksa.player.ui.screens.MoviesErrorNotice
 import sa.hulksa.player.ui.screens.MoviesOfflineEmptyState
 import sa.hulksa.player.ui.screens.NavigationMemoryStore
@@ -157,6 +177,10 @@ import sa.hulksa.player.ui.screens.tvCatalogMetrics
 import sa.hulksa.player.ui.screens.tvPageSafeInsets
 import sa.hulksa.player.ui.screens.tvRailMetrics
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6BidiIsolate
+import sa.hulksa.player.ui.theme.v6SurfaceColors
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 
 private data class SmartSearchDestination(
     val destination: MainDestination,
@@ -169,21 +193,40 @@ private enum class SmartSearchFilter(
     val label: String,
 ) {
     ALL(null, "الكل"),
-    MOVIES(ContentType.MOVIE, "الافلام"),
-    SERIES(ContentType.SERIES, "المسلسلات"),
-    LIVE(ContentType.LIVE, "القنوات"),
+    MOVIES(ContentType.MOVIE, "افلام"),
+    SERIES(ContentType.SERIES, "مسلسلات"),
+    LIVE(ContentType.LIVE, "قنوات"),
     ;
 
     fun accepts(type: ContentType): Boolean = contentType == null || contentType == type
 }
 
+/**
+ * Independent bounded projections for Search. ALL and each content type keep their own per-rank
+ * and overall caps so one type can never consume another type's eligible result slots.
+ */
+internal data class SmartSearchProjectionResult(
+    val all: List<ContentItem> = emptyList(),
+    val movies: List<ContentItem> = emptyList(),
+    val series: List<ContentItem> = emptyList(),
+    val live: List<ContentItem> = emptyList(),
+) {
+    fun resultsFor(type: ContentType?): List<ContentItem> = when (type) {
+        null -> all
+        ContentType.MOVIE -> movies
+        ContentType.SERIES -> series
+        ContentType.LIVE -> live
+    }
+
+    fun countFor(type: ContentType?): Int = resultsFor(type).size
+}
+
 private data class SmartSearchSnapshot(
     val query: String = "",
-    val filter: SmartSearchFilter = SmartSearchFilter.ALL,
-    val results: List<ContentItem> = emptyList(),
+    val projection: SmartSearchProjectionResult = SmartSearchProjectionResult(),
 )
 
-private data class SmartSearchIndexEntry(
+internal data class SmartSearchIndexEntry(
     val item: ContentItem,
     val normalizedName: String,
     val titleTokens: List<String>,
@@ -195,7 +238,7 @@ private data class SmartSearchIndexEntry(
     val phoneticPhrase: String,
 )
 
-private data class SmartSearchIndex(
+internal data class SmartSearchIndex(
     val entries: List<SmartSearchIndexEntry> = emptyList(),
 )
 
@@ -226,9 +269,12 @@ internal fun ProfileSmartSearchLayer(
     onToggleFavorite: (ContentItem) -> Unit,
     onSwitchProfile: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenNotifications: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     val historyStore = remember(context) { ProfileContentSearchHistoryStore(context) }
     val profileStore = remember(context) { ProfileStore(context) }
@@ -248,9 +294,6 @@ internal fun ProfileSmartSearchLayer(
         )
     }
     val recentEntries = remember(activeProfileId, historyRevision) { historyStore.recent() }
-    val visibleRecentEntries = remember(recentEntries, selectedFilter) {
-        recentEntries.filter { selectedFilter.accepts(it.contentType) }
-    }
     var lastSearchQuery by remember(activeProfileId, navigationMemory) {
         mutableStateOf(state.searchQuery)
     }
@@ -286,62 +329,73 @@ internal fun ProfileSmartSearchLayer(
         }
     }
     val searchSnapshot by produceState(
-        initialValue = SmartSearchSnapshot(filter = selectedFilter),
+        initialValue = SmartSearchSnapshot(),
         key1 = searchIndex,
-        key2 = settledQuery to selectedFilter,
+        key2 = settledQuery,
     ) {
         val preparedIndex = searchIndex
         value = if (
             settledQuery.length < SMART_SEARCH_MIN_QUERY_LENGTH ||
             preparedIndex == null
         ) {
-            SmartSearchSnapshot(filter = selectedFilter)
+            SmartSearchSnapshot(query = settledQuery)
         } else {
             withContext(Dispatchers.Default) {
                 SmartSearchSnapshot(
                     query = settledQuery,
-                    filter = selectedFilter,
-                    results = boundedSmartSearch(preparedIndex, settledQuery, selectedFilter),
+                    projection = boundedSmartSearchProjections(preparedIndex, settledQuery),
                 )
             }
         }
     }
-    val results = if (
-        query == settledQuery &&
-        searchSnapshot.query == settledQuery &&
-        searchSnapshot.filter == selectedFilter
-    ) {
-        searchSnapshot.results
+    val searchSnapshotCurrent =
+        query == settledQuery && searchSnapshot.query == settledQuery
+    val results = if (searchSnapshotCurrent) {
+        searchSnapshot.projection.resultsFor(selectedFilter.contentType)
     } else {
         emptyList()
+    }
+    val filterCounts = remember(searchSnapshotCurrent, searchSnapshot) {
+        if (searchSnapshotCurrent) {
+            SmartSearchFilter.entries.associateWith { filter ->
+                searchSnapshot.projection.countFor(filter.contentType)
+            }
+        } else {
+            emptyMap()
+        }
     }
     val displayResults = remember(results) {
         orderMixedContentVodFirst(results) { it.type }
     }
-    val displayRecentEntries = remember(visibleRecentEntries) {
-        orderMixedContentVodFirst(visibleRecentEntries) { it.contentType }
+    // Idle history is the complete active-profile history regardless of the previous results
+    // filter; filter tabs are hidden while the query is blank, so no invisible filter may drop
+    // history rows.
+    val displayRecentEntries = remember(recentEntries) {
+        orderMixedContentVodFirst(recentEntries) { it.contentType }
     }
     val searchPending = query.length >= SMART_SEARCH_MIN_QUERY_LENGTH &&
         (searchIndex == null ||
             settledQuery != query ||
-            searchSnapshot.query != settledQuery ||
-            searchSnapshot.filter != selectedFilter)
+            searchSnapshot.query != settledQuery)
     val relevantCatalogLoading = selectedFilter.contentType
         ?.let { it in state.loadingTypes }
         ?: state.loadingTypes.isNotEmpty()
     val loadingCatalogs = query.length >= SMART_SEARCH_MIN_QUERY_LENGTH &&
         relevantCatalogLoading && results.isEmpty()
     val imeVisible = !isTv && WindowInsets.isImeVisible
-    val useRail = adaptiveUi.navigationType == HulkNavigationType.RAIL
 
     val searchFieldRequester = remember { FocusRequester() }
+    val headerFocusRequester = remember { FocusRequester() }
     val firstResultRequester = remember { FocusRequester() }
     val firstRecentRequester = remember { FocusRequester() }
-    val railSearchRequester = remember { FocusRequester() }
     val filterRequesters = remember {
         SmartSearchFilter.entries.associateWith { FocusRequester() }
     }
-    var railReturnRequester by remember(activeProfileId) { mutableStateOf<FocusRequester?>(null) }
+    // Exact return target from the persistent V6 shell header (active search field, filter,
+    // result, history row or microphone) replaces the retired Search-only rail refs.
+    var contentReturnRequester by remember(activeProfileId) {
+        mutableStateOf<FocusRequester?>(null)
+    }
 
     LaunchedEffect(isTv, activeProfileId, initialFocusAcquired) {
         if (!isTv || initialFocusAcquired) return@LaunchedEffect
@@ -371,136 +425,703 @@ internal fun ProfileSmartSearchLayer(
         }
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.background),
+            .background(v6.canvas),
     ) {
-        if (useRail) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .focusProperties {
-                        if (isTv) onEnter = { searchFieldRequester.requestFocus() }
-                    }
-                    .focusGroup(),
-            ) {
-                SmartSearchRail(
-                    isTv = isTv,
-                    selected = MainDestination.SEARCH,
-                    searchFieldRequester = searchFieldRequester,
-                    searchRailRequester = railSearchRequester,
-                    contentReturnRequester = railReturnRequester ?: searchFieldRequester,
-                    preferSearchFieldOnEnter = isTv && !initialFocusAcquired,
-                    onSelectDestination = onSelectDestination,
-                    onSwitchProfile = onSwitchProfile,
+        // Astra V6 persistent shell: one shared header owns navigation and utilities on every
+        // family; the old Search-only rail is retired from V6 presentation.
+        HorizonV6ShellHeader(
+            selected = MainDestination.SEARCH,
+            downloadsEnabled = state.operations.features.downloadsEnabled,
+            unreadNotificationCount = state.unreadNotificationCount,
+            onSelect = onSelectDestination,
+            onSwitchProfile = onSwitchProfile,
+            onOpenNotifications = { onOpenNotifications?.invoke() },
+            onRefresh = onRefresh,
+            destinationFocusRequesters = mapOf(
+                MainDestination.SEARCH to headerFocusRequester,
+            ),
+            onHeaderFocused = {},
+            downFocusRequester = contentReturnRequester ?: searchFieldRequester,
+        )
+        SmartSearchContent(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .then(if (isTv) Modifier else Modifier.imePadding()),
+            state = state,
+            isTv = isTv,
+            recentEntries = displayRecentEntries,
+            results = displayResults,
+            selectedFilter = selectedFilter,
+            filterCounts = filterCounts,
+            filterRequesters = filterRequesters,
+            searchPending = searchPending,
+            loadingCatalogs = loadingCatalogs,
+            imeVisible = imeVisible,
+            onRefresh = onRefresh,
+            navigationMemory = navigationMemory,
+            searchFieldRequester = searchFieldRequester,
+            headerFocusRequester = headerFocusRequester,
+            firstResultRequester = firstResultRequester,
+            firstRecentRequester = firstRecentRequester,
+            favorites = favoriteSnapshot,
+            onSearch = onSearch,
+            onSearchFieldFocusChanged = { focused ->
+                if (focused) {
+                    onInitialFocusAcquired()
+                    contentReturnRequester = searchFieldRequester
+                }
+            },
+            onContentFocusTargetChanged = { requester ->
+                contentReturnRequester = requester
+            },
+            onFilterSelected = { filter ->
+                selectedFilter = filter
+                navigationMemory.save(
+                    destination = MainDestination.SEARCH,
+                    itemKey = "",
+                    itemIndex = 0,
+                    rowKey = filter.name,
                 )
-                SmartSearchContent(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    state = state,
-                    isTv = isTv,
-                    recentEntries = displayRecentEntries,
-                    results = displayResults,
-                    selectedFilter = selectedFilter,
-                    filterRequesters = filterRequesters,
-                    searchPending = searchPending,
-                    loadingCatalogs = loadingCatalogs,
-                    imeVisible = imeVisible,
-                    onRefresh = onRefresh,
-                    navigationMemory = navigationMemory,
-                    searchFieldRequester = searchFieldRequester,
-                    firstResultRequester = firstResultRequester,
-                    firstRecentRequester = firstRecentRequester,
-                    railSearchRequester = if (isTv) railSearchRequester else null,
-                    favorites = favoriteSnapshot,
-                    onSearch = onSearch,
-                    onSearchFieldFocusChanged = { focused ->
-                        if (focused) {
-                            onInitialFocusAcquired()
-                            railReturnRequester = searchFieldRequester
+            },
+            onOpenResult = recordAndOpen,
+            onOpenRecent = openRecent,
+            onRemoveRecent = { entry ->
+                historyStore.remove(entry.contentType, entry.contentId)
+                historyRevision++
+            },
+            onClearRecent = {
+                historyStore.clear()
+                historyRevision++
+            },
+            onToggleFavorite = onToggleFavorite,
+        )
+        if (!imeVisible) {
+            Spacer(
+                Modifier
+                    .navigationBarsPadding()
+                    .height(
+                        stableMobileNavigationReservedHeight(
+                            windowWidthDp = adaptiveUi.screenWidthDp,
+                            downloadsEnabled = state.operations.features.downloadsEnabled,
+                        ),
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AstraTvSearchEmptyState(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = v6SurfaceColors()
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = Color(0xFFE6C352),
+            modifier = Modifier.size((unit * 2.36f).dp),
+        )
+        Spacer(Modifier.height((unit * .65f).dp))
+        Text(
+            text = text,
+            color = colors.text,
+            fontSize = (unit * 1.27f).sp,
+            lineHeight = (unit * 1.27f * 1.5f).sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun AstraTvCountedTextTabs(
+    selected: SmartSearchFilter,
+    counts: Map<SmartSearchFilter, Int>,
+    requesters: Map<SmartSearchFilter, FocusRequester>,
+    searchFieldRequester: FocusRequester,
+    downRequester: FocusRequester?,
+    onContentFocusTargetChanged: (FocusRequester) -> Unit,
+    onSelect: (SmartSearchFilter) -> Unit,
+) {
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().focusGroup(),
+        horizontalArrangement = Arrangement.spacedBy((unit * 1.5f).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(SmartSearchFilter.entries, key = SmartSearchFilter::name) { filter ->
+            val active = selected == filter
+            val index = SmartSearchFilter.entries.indexOf(filter)
+            val requester = requesters.getValue(filter)
+            val leftNeighbor = SmartSearchFilter.entries.getOrNull(index + 1)
+            val rightNeighbor = SmartSearchFilter.entries.getOrNull(index - 1)
+            var focused by remember(filter) { mutableStateOf(false) }
+            val shape = RoundedCornerShape((unit * .65f).dp)
+            Box(
+                modifier = Modifier
+                    .clip(shape)
+                    .background(if (focused) v6.focusFill else Color.Transparent)
+                    .v6FocusEdge(shape, focused, unitDp = unit, isTelevision = true)
+                    .focusRequester(requester)
+                    .focusProperties {
+                        up = searchFieldRequester
+                        down = downRequester ?: FocusRequester.Cancel
+                        left = leftNeighbor?.let(requesters::getValue) ?: FocusRequester.Cancel
+                        right = rightNeighbor?.let(requesters::getValue) ?: FocusRequester.Cancel
+                    }
+                    .onFocusChanged { state ->
+                        focused = state.isFocused
+                        if (state.isFocused) onContentFocusTargetChanged(requester)
+                    }
+                    .semantics {
+                        this.selected = active
+                        contentDescription = "${filter.label} ${counts[filter] ?: 0}"
+                    }
+                    .clickable(role = Role.Tab, onClick = { onSelect(filter) })
+                    .drawWithContent {
+                        drawContent()
+                        if (active) {
+                            val underline = 3.dp.toPx()
+                            drawRect(
+                                color = Color(0xFFE6C352),
+                                topLeft = Offset(0f, size.height - underline),
+                                size = Size(size.width, underline),
+                            )
                         }
                     },
-                    onContentFocusTargetChanged = { requester ->
-                        railReturnRequester = requester
-                    },
-                    onFilterSelected = { filter ->
-                        selectedFilter = filter
-                        navigationMemory.save(
-                            destination = MainDestination.SEARCH,
-                            itemKey = "",
-                            itemIndex = 0,
-                            rowKey = filter.name,
-                        )
-                    },
-                    onOpenResult = recordAndOpen,
-                    onOpenRecent = openRecent,
-                    onRemoveRecent = { entry ->
-                        historyStore.remove(entry.contentType, entry.contentId)
-                        historyRevision++
-                    },
-                    onClearRecent = {
-                        historyStore.clear()
-                        historyRevision++
-                    },
-                    onToggleFavorite = onToggleFavorite,
+            ) {
+                Text(
+                    text = "${filter.label} ${counts[filter] ?: 0}",
+                    color = if (active) Color(0xFFE6C352) else Color(0xFFC0BAAE),
+                    fontSize = (unit * 1f).sp,
+                    lineHeight = (unit * 1.6f).sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(
+                        start = (unit * .57f).dp,
+                        end = (unit * .57f).dp,
+                        top = (unit * .62f).dp,
+                        bottom = (unit * .75f).dp,
+                    ),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun AstraTvClearHistoryButton(
+    requester: FocusRequester,
+    searchFieldRequester: FocusRequester,
+    downRequester: FocusRequester?,
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(v6.utility)
+            .border(1.dp, v6.rule, shape)
+            .v6FocusEdge(shape, focused, unitDp = unit, isTelevision = true)
+            .focusRequester(requester)
+            .focusProperties {
+                up = searchFieldRequester
+                down = downRequester ?: FocusRequester.Cancel
+                left = FocusRequester.Cancel
+                right = FocusRequester.Cancel
+            }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .semantics(mergeDescendants = true) { contentDescription = "مسح السجل" }
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = (unit * 1.4f).dp, vertical = (unit * .64f).dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((unit * .65f).dp),
+    ) {
+        Text(
+            text = "مسح السجل",
+            color = colors.text,
+            fontSize = (unit * 1f).sp,
+            lineHeight = (unit * 1.7f).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Icon(
+            imageVector = Icons.Rounded.DeleteOutline,
+            contentDescription = null,
+            tint = colors.text,
+            modifier = Modifier.size((unit * 1.1f).dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AstraTvSmartSearchContent(
+    modifier: Modifier,
+    state: HulkUiState,
+    isTv: Boolean,
+    recentEntries: List<ProfileContentSearchHistoryEntry>,
+    results: List<ContentItem>,
+    selectedFilter: SmartSearchFilter,
+    filterCounts: Map<SmartSearchFilter, Int>,
+    filterRequesters: Map<SmartSearchFilter, FocusRequester>,
+    searchPending: Boolean,
+    loadingCatalogs: Boolean,
+    onRefresh: () -> Unit,
+    navigationMemory: NavigationMemoryStore,
+    searchFieldRequester: FocusRequester,
+    headerFocusRequester: FocusRequester,
+    firstResultRequester: FocusRequester,
+    firstRecentRequester: FocusRequester,
+    favorites: CatalogFavoriteSnapshot,
+    onSearch: (String) -> Unit,
+    onSearchFieldFocusChanged: (Boolean) -> Unit,
+    onContentFocusTargetChanged: (FocusRequester) -> Unit,
+    onFilterSelected: (SmartSearchFilter) -> Unit,
+    onOpenResult: (ContentItem) -> Unit,
+    onOpenRecent: (ProfileContentSearchHistoryEntry) -> Unit,
+    onRemoveRecent: (ProfileContentSearchHistoryEntry) -> Unit,
+    onClearRecent: () -> Unit,
+    onToggleFavorite: (ContentItem) -> Unit,
+) {
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val adaptiveUi = LocalAdaptiveUi.current
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
+    val phoneWidth = adaptiveUi.screenWidthDp < 600
+    val horizontalPadDp = if (phoneWidth) unit * 1.27f else unit * 3.25f
+    val networkUsable by rememberUsableNetworkState()
+    val errorMessage = state.errorMessage
+    val offline = errorMessage != null && !networkUsable
+    val retryRequester = remember { FocusRequester() }
+    val query = state.searchQuery
+    val queryEligible = query.trim().length >= SMART_SEARCH_MIN_QUERY_LENGTH
+    val selectedFilterRequester = filterRequesters.getValue(selectedFilter)
+    var tvEditing by remember { mutableStateOf(false) }
+    val clearAllRequester = remember { FocusRequester() }
+    val historyKeys = remember(recentEntries) { recentEntries.map { it.stableKey } }
+    val historyRequesters = remember(historyKeys, firstRecentRequester) {
+        historyKeys.mapIndexed { index, _ ->
+            if (index == 0) firstRecentRequester else FocusRequester()
+        }
+    }
+    val historyDeleteRequesters = remember(historyKeys) {
+        historyKeys.map { FocusRequester() }
+    }
+    val rememberedSearchPosition = navigationMemory.position(MainDestination.SEARCH)
+    val rememberedItemKey = rememberedSearchPosition.itemKey
+    val rememberedViewportIndex = rememberedSearchPosition.viewportItemIndex
+    val rememberedViewportOffset = rememberedSearchPosition.viewportItemScrollOffset
+    val restoreKey = remember(rememberedItemKey, recentEntries) {
+        rememberedItemKey.takeIf { key ->
+            key.isNotBlank() && recentEntries.any { "history:${it.stableKey}" == key }
+        }
+    }
+    val resultRestoreKey = remember(rememberedItemKey, results) {
+        rememberedItemKey.takeIf { key ->
+            key.isNotBlank() && results.any { "result:${it.type}:${it.id}" == key }
+        }
+    }
+    var focusedHistoryKey by remember { mutableStateOf<String?>(null) }
+    var focusedHistoryIndex by remember { mutableIntStateOf(-1) }
+    val previousHistoryKeys = remember { mutableStateOf(historyKeys) }
+    LaunchedEffect(historyKeys) {
+        val previous = previousHistoryKeys.value
+        previousHistoryKeys.value = historyKeys
+        val removedKey = focusedHistoryKey
+        val wasRemoval = removedKey != null && removedKey in previous && removedKey !in historyKeys
+        if (!wasRemoval) return@LaunchedEffect
+        withFrameNanos { }
+        if (historyKeys.isEmpty()) {
+            focusedHistoryKey = null
+            focusedHistoryIndex = -1
+            runCatching { searchFieldRequester.requestFocus() }
         } else {
-            Column(Modifier.fillMaxSize()) {
-                SmartSearchContent(
-                    modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
-                    state = state,
-                    isTv = false,
-                    recentEntries = displayRecentEntries,
-                    results = displayResults,
-                    selectedFilter = selectedFilter,
-                    filterRequesters = filterRequesters,
-                    searchPending = searchPending,
-                    loadingCatalogs = loadingCatalogs,
-                    imeVisible = imeVisible,
-                    onRefresh = onRefresh,
-                    navigationMemory = navigationMemory,
-                    searchFieldRequester = searchFieldRequester,
-                    firstResultRequester = firstResultRequester,
-                    firstRecentRequester = firstRecentRequester,
-                    railSearchRequester = null,
-                    favorites = favoriteSnapshot,
-                    onSearch = onSearch,
-                    onSearchFieldFocusChanged = { focused ->
-                        if (focused) onInitialFocusAcquired()
-                    },
-                    onContentFocusTargetChanged = {},
-                    onFilterSelected = { filter ->
-                        selectedFilter = filter
-                        navigationMemory.save(
-                            destination = MainDestination.SEARCH,
-                            itemKey = "",
-                            itemIndex = 0,
-                            rowKey = filter.name,
+            val oldIndex = previous.indexOf(removedKey).coerceAtLeast(0)
+            val nextIndex = oldIndex.coerceIn(0, historyKeys.lastIndex)
+            runCatching { historyRequesters.getOrNull(nextIndex)?.requestFocus() }
+            focusedHistoryKey = historyKeys[nextIndex]
+            focusedHistoryIndex = nextIndex
+        }
+    }
+    LaunchedEffect(restoreKey, historyKeys) {
+        if (restoreKey == null || tvEditing || focusedHistoryKey != null) return@LaunchedEffect
+        val index = historyKeys.indexOf(restoreKey.removePrefix("history:"))
+        if (index < 0) return@LaunchedEffect
+        withFrameNanos { }
+        runCatching { historyRequesters.getOrNull(index)?.requestFocus() }
+    }
+    val totalMatches = filterCounts[SmartSearchFilter.ALL] ?: results.size
+    val hasVisibleTabs = queryEligible && totalMatches > 0 && !searchPending
+    val firstFilterRequester = if (queryEligible) selectedFilterRequester else null
+
+    Column(
+        modifier = modifier
+            .background(colors.background)
+            .padding(horizontal = horizontalPadDp.dp, vertical = (unit * .5f).dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = (unit * 3.5f).dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = "البحث",
+                color = colors.text,
+                fontSize = (unit * 1.72f).sp,
+                lineHeight = (unit * 1.72f * 1.5f).sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.height((unit * 1.2f).dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            SmartSearchInput(
+                value = query,
+                onValueChange = onSearch,
+                isTv = true,
+                editing = tvEditing,
+                onEditingChange = { tvEditing = it },
+                hasResults = results.isNotEmpty(),
+                hasRecent = query.isBlank() && recentEntries.isNotEmpty(),
+                searchFieldRequester = searchFieldRequester,
+                headerFocusRequester = headerFocusRequester,
+                firstFilterRequester = firstFilterRequester,
+                firstResultRequester = firstResultRequester,
+                firstRecentRequester = firstRecentRequester,
+                onFocusStateChanged = onSearchFieldFocusChanged,
+                onContentFocusTargetChanged = onContentFocusTargetChanged,
+                modifier = if (phoneWidth) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier
+                        .widthIn(max = (unit * 53f).dp)
+                        .fillMaxWidth()
+                },
+            )
+        }
+        Spacer(Modifier.height((unit * 2.3f).dp))
+
+        when {
+            !queryEligible && query.isBlank() -> {
+                if (recentEntries.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = (unit * 3.5f).dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "عمليات البحث الاخيرة",
+                            color = colors.text,
+                            fontSize = (unit * 1.72f).sp,
+                            lineHeight = (unit * 1.72f * 1.5f).sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.weight(1f),
                         )
-                    },
-                    onOpenResult = recordAndOpen,
-                    onOpenRecent = openRecent,
-                    onRemoveRecent = { entry ->
-                        historyStore.remove(entry.contentType, entry.contentId)
-                        historyRevision++
-                    },
-                    onClearRecent = {
-                        historyStore.clear()
-                        historyRevision++
-                    },
-                    onToggleFavorite = onToggleFavorite,
+                        AstraTvClearHistoryButton(
+                            requester = clearAllRequester,
+                            searchFieldRequester = searchFieldRequester,
+                            downRequester = historyRequesters.firstOrNull(),
+                            onFocused = { onContentFocusTargetChanged(clearAllRequester) },
+                            onClick = onClearRecent,
+                        )
+                    }
+                    Spacer(Modifier.height((unit * 1.2f).dp))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = (unit * 47f).dp)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            recentEntries.forEachIndexed { index, entry ->
+                                val rowRequester = historyRequesters[index]
+                                val deleteRequester = historyDeleteRequesters[index]
+                                val upMain = if (index > 0) {
+                                    historyRequesters[index - 1]
+                                } else {
+                                    searchFieldRequester
+                                }
+                                val downMain = if (index < recentEntries.lastIndex) {
+                                    historyRequesters[index + 1]
+                                } else {
+                                    FocusRequester.Cancel
+                                }
+                                val upDelete = if (index > 0) {
+                                    historyDeleteRequesters[index - 1]
+                                } else {
+                                    clearAllRequester
+                                }
+                                val downDelete = if (index < recentEntries.lastIndex) {
+                                    historyDeleteRequesters[index + 1]
+                                } else {
+                                    FocusRequester.Cancel
+                                }
+                                val key = "history:${entry.stableKey}"
+                                var mainFocused by remember(entry.stableKey) { mutableStateOf(false) }
+                                var deleteFocused by remember(entry.stableKey) { mutableStateOf(false) }
+                                val rowShape = RoundedCornerShape((unit * .6f).dp)
+                                Column(Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = (unit * .56f).dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy((unit * .85f).dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = (unit * 3.2f).dp)
+                                                .clip(rowShape)
+                                                .v6FocusEdge(
+                                                    shape = rowShape,
+                                                    visible = mainFocused,
+                                                    unitDp = unit,
+                                                    isTelevision = true,
+                                                )
+                                                .focusRequester(rowRequester)
+                                                .focusProperties {
+                                                    up = upMain
+                                                    down = downMain
+                                                    left = deleteRequester
+                                                    right = FocusRequester.Cancel
+                                                }
+                                                .onFocusChanged { focusState ->
+                                                    mainFocused = focusState.isFocused
+                                                    if (focusState.isFocused) {
+                                                        focusedHistoryKey = entry.stableKey
+                                                        focusedHistoryIndex = index
+                                                        onContentFocusTargetChanged(rowRequester)
+                                                        navigationMemory.save(
+                                                            destination = MainDestination.SEARCH,
+                                                            itemKey = key,
+                                                            itemIndex = index,
+                                                            rowKey = selectedFilter.name,
+                                                        )
+                                                    }
+                                                }
+                                                .semantics(mergeDescendants = true) {
+                                                    contentDescription = v6DisplayTitle(entry.title)
+                                                }
+                                                .clickable(role = Role.Button) { onOpenRecent(entry) }
+                                                .padding(horizontal = (unit * .4f).dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy((unit * .85f).dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Schedule,
+                                                contentDescription = null,
+                                                tint = Color(0xFFDFDACE),
+                                                modifier = Modifier.size((unit * 1.47f).dp),
+                                            )
+                                            Text(
+                                                text = v6DisplayTitle(entry.title),
+                                                color = colors.text,
+                                                fontSize = (unit * 1.15f).sp,
+                                                lineHeight = (unit * 1.15f * 1.6f).sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Start,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size((unit * 2.95f).dp)
+                                                .clip(CircleShape)
+                                                .v6FocusEdge(
+                                                    shape = CircleShape,
+                                                    visible = deleteFocused,
+                                                    unitDp = unit,
+                                                    isTelevision = true,
+                                                )
+                                                .focusRequester(deleteRequester)
+                                                .focusProperties {
+                                                    up = upDelete
+                                                    down = downDelete
+                                                    left = FocusRequester.Cancel
+                                                    right = rowRequester
+                                                }
+                                                .onFocusChanged { focusState ->
+                                                    deleteFocused = focusState.isFocused
+                                                    if (focusState.isFocused) {
+                                                        focusedHistoryKey = entry.stableKey
+                                                        focusedHistoryIndex = index
+                                                        onContentFocusTargetChanged(deleteRequester)
+                                                        navigationMemory.save(
+                                                            destination = MainDestination.SEARCH,
+                                                            itemKey = key,
+                                                            itemIndex = index,
+                                                            rowKey = selectedFilter.name,
+                                                        )
+                                                    }
+                                                }
+                                                .semantics(mergeDescendants = true) {
+                                                    contentDescription = "ازالة"
+                                                }
+                                                .clickable(role = Role.Button) { onRemoveRecent(entry) },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = null,
+                                                tint = Color(0xFFC0BAAE),
+                                                modifier = Modifier.size((unit * 1.2f).dp),
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(1.dp)
+                                            .background(v6.rule),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    AstraTvSearchEmptyState(
+                        text = "ابدا بكتابة اسم المحتوى",
+                        modifier = Modifier.padding(top = (unit * 4f).dp),
+                    )
+                }
+            }
+
+            !queryEligible -> {
+                AstraTvSearchEmptyState(
+                    text = "اكتب حرفين على الاقل",
+                    modifier = Modifier.padding(top = (unit * 4f).dp),
                 )
-                if (!imeVisible) {
-                    Spacer(
-                        Modifier
-                            .navigationBarsPadding()
-                            .height(
-                                stableMobileNavigationReservedHeight(
-                                    windowWidthDp = adaptiveUi.screenWidthDp,
-                                    downloadsEnabled = state.operations.features.downloadsEnabled,
-                                ),
-                            ),
+            }
+
+            searchPending || (loadingCatalogs && results.isEmpty()) -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = (unit * 4f).dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    LoadingRing()
+                    Spacer(Modifier.height((unit * .7f).dp))
+                    Text(
+                        text = "جاري البحث",
+                        color = colors.text,
+                        fontSize = (unit * 1.27f).sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            errorMessage != null && results.isEmpty() -> {
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MoviesOfflineEmptyState(
+                        onRetry = onRefresh,
+                        title = if (offline) {
+                            "لا يوجد اتصال بالانترنت ، تحقق من اتصالك وحاول مرة اخرى"
+                        } else {
+                            "تعذر تحميل المحتوى ، حاول مرة اخرى"
+                        },
+                        body = null,
+                        networkFailure = offline,
+                        retryRequester = retryRequester,
+                    )
+                }
+            }
+
+            !hasVisibleTabs -> {
+                AstraTvSearchEmptyState(
+                    text = "لا توجد نتائج لهذا البحث",
+                    modifier = Modifier.padding(top = (unit * 4f).dp),
+                )
+            }
+
+            else -> {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = (unit * .52f).dp),
+                ) {
+                    AstraTvCountedTextTabs(
+                        selected = selectedFilter,
+                        counts = filterCounts,
+                        requesters = filterRequesters,
+                        searchFieldRequester = searchFieldRequester,
+                        downRequester = if (results.isNotEmpty()) firstResultRequester else null,
+                        onContentFocusTargetChanged = onContentFocusTargetChanged,
+                        onSelect = onFilterSelected,
+                    )
+                }
+                Spacer(Modifier.height((unit * 1f).dp))
+                if (results.isEmpty()) {
+                    AstraTvSearchEmptyState(
+                        text = "لا توجد نتائج هنا",
+                        modifier = Modifier.padding(top = (unit * 2f).dp),
+                    )
+                } else {
+                    SmartSearchCatalogGrid(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        rows = results.map { SmartSearchGridRow.Result(it) },
+                        isTv = isTv,
+                        editing = false,
+                        restoreKey = resultRestoreKey,
+                        restoreViewportIndex = rememberedViewportIndex,
+                        restoreViewportOffset = rememberedViewportOffset,
+                        firstItemRequester = firstResultRequester,
+                        onFocusedRow = { index, key, viewportIndex, viewportOffset ->
+                            navigationMemory.save(
+                                destination = MainDestination.SEARCH,
+                                itemKey = key,
+                                itemIndex = index,
+                                rowKey = selectedFilter.name,
+                                viewportItemIndex = viewportIndex,
+                                viewportItemScrollOffset = viewportOffset,
+                            )
+                        },
+                        onMoveUpFromFirstRow = {
+                            runCatching { selectedFilterRequester.requestFocus() }.getOrDefault(false)
+                        },
+                        onContentFocusTargetChanged = onContentFocusTargetChanged,
+                        onOpenRow = { row ->
+                            (row as? SmartSearchGridRow.Result)?.let { onOpenResult(it.item) }
+                        },
+                        onDeleteRow = null,
+                        favorites = favorites,
+                        onToggleFavorite = onToggleFavorite,
                     )
                 }
             }
@@ -516,6 +1137,7 @@ private fun SmartSearchContent(
     recentEntries: List<ProfileContentSearchHistoryEntry>,
     results: List<ContentItem>,
     selectedFilter: SmartSearchFilter,
+    filterCounts: Map<SmartSearchFilter, Int>,
     filterRequesters: Map<SmartSearchFilter, FocusRequester>,
     searchPending: Boolean,
     loadingCatalogs: Boolean,
@@ -523,9 +1145,9 @@ private fun SmartSearchContent(
     onRefresh: () -> Unit,
     navigationMemory: NavigationMemoryStore,
     searchFieldRequester: FocusRequester,
+    headerFocusRequester: FocusRequester,
     firstResultRequester: FocusRequester,
     firstRecentRequester: FocusRequester,
-    railSearchRequester: FocusRequester?,
     favorites: CatalogFavoriteSnapshot,
     onSearch: (String) -> Unit,
     onSearchFieldFocusChanged: (Boolean) -> Unit,
@@ -537,7 +1159,38 @@ private fun SmartSearchContent(
     onClearRecent: () -> Unit,
     onToggleFavorite: (ContentItem) -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    run {
+        AstraTvSmartSearchContent(
+            modifier = modifier,
+            state = state,
+            isTv = isTv,
+            recentEntries = recentEntries,
+            results = results,
+            selectedFilter = selectedFilter,
+            filterCounts = filterCounts,
+            filterRequesters = filterRequesters,
+            searchPending = searchPending,
+            loadingCatalogs = loadingCatalogs,
+            onRefresh = onRefresh,
+            navigationMemory = navigationMemory,
+            searchFieldRequester = searchFieldRequester,
+            headerFocusRequester = headerFocusRequester,
+            firstResultRequester = firstResultRequester,
+            firstRecentRequester = firstRecentRequester,
+            favorites = favorites,
+            onSearch = onSearch,
+            onSearchFieldFocusChanged = onSearchFieldFocusChanged,
+            onContentFocusTargetChanged = onContentFocusTargetChanged,
+            onFilterSelected = onFilterSelected,
+            onOpenResult = onOpenResult,
+            onOpenRecent = onOpenRecent,
+            onRemoveRecent = onRemoveRecent,
+            onClearRecent = onClearRecent,
+            onToggleFavorite = onToggleFavorite,
+        )
+        return
+    }
+    val colors = v6SurfaceColors()
     val adaptiveUi = LocalAdaptiveUi.current
     val screenWidth = adaptiveUi.screenWidthDp
     val screenHeight = adaptiveUi.screenHeightDp
@@ -548,6 +1201,11 @@ private fun SmartSearchContent(
             screenWidthDp = screenWidth,
             screenHeightDp = screenHeight,
         )
+    }
+    // R02: one symmetric outer margin shared with Home/Movies/Series/Favorites, respecting safe
+    // bounds instead of the old asymmetric 14dp/inset mix.
+    val tvMarginDp = remember(screenWidth, screenHeight) {
+        maxOf(TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP, tvSafeInsets.horizontalDp)
     }
     val selectedFilterRequester = filterRequesters.getValue(selectedFilter)
     val networkUsable by rememberUsableNetworkState()
@@ -580,7 +1238,10 @@ private fun SmartSearchContent(
     }
     val hasRemovableHistory = recentEntries.isNotEmpty()
     // Restore the remembered card only while it still belongs to the current projection.
-    val rememberedItemKey = navigationMemory.position(MainDestination.SEARCH).itemKey
+    val rememberedSearchPosition = navigationMemory.position(MainDestination.SEARCH)
+    val rememberedItemKey = rememberedSearchPosition.itemKey
+    val rememberedViewportIndex = rememberedSearchPosition.viewportItemIndex
+    val rememberedViewportOffset = rememberedSearchPosition.viewportItemScrollOffset
     val restoreKey = remember(rememberedItemKey, gridRows) {
         rememberedItemKey.takeIf { key -> key.isNotBlank() && gridRows.any { it.key == key } }
     }
@@ -609,7 +1270,7 @@ private fun SmartSearchContent(
             .background(colors.background)
             .then(
                 if (isTv) {
-                    Modifier
+                    Modifier.padding(horizontal = tvMarginDp.dp)
                 } else {
                     Modifier.padding(horizontal = MOBILE_SECTION_HORIZONTAL_PADDING)
                 },
@@ -620,10 +1281,7 @@ private fun SmartSearchContent(
                 .fillMaxWidth()
                 .then(
                     if (isTv) {
-                        Modifier.padding(
-                            start = TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP.dp,
-                            top = tvSafeInsets.verticalDp.dp,
-                        )
+                        Modifier.padding(top = tvSafeInsets.verticalDp.dp)
                     } else {
                         Modifier
                     },
@@ -632,45 +1290,31 @@ private fun SmartSearchContent(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val stackToolbar = !isTv && maxWidth < SEARCH_TOOLBAR_STACK_WIDTH_DP.dp
                 if (isTv) {
-                    // Exact accepted Series field allocation: the field keeps the width its
-                    // CatalogHeader slot receives beside the title, management action, refresh
-                    // action and their accepted spacers. The action space toward physical LEFT
-                    // stays unused and no weight/fill may expand the field into it.
-                    val textMeasurer = rememberTextMeasurer()
-                    val baseTextStyle = LocalTextStyle.current
-                    val density = LocalDensity.current
-                    val manageActionWidth = remember(textMeasurer, baseTextStyle, density) {
-                        val captionWidth = textMeasurer.measure(
-                            text = AnnotatedString("ادارة الفئات"),
-                            style = baseTextStyle.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            maxLines = 1,
-                        ).size.width
-                        with(density) { captionWidth.toDp() } + 6.dp + 17.dp + 24.dp
-                    }
-                    val rowContentWidth = (maxWidth - TV_PAGE_GUTTER).coerceAtLeast(1.dp)
-                    val fieldWidth = (
-                        rowContentWidth - SEARCH_TITLE_SLOT_WIDTH_DP.dp -
-                            (SEARCH_HEADER_GAP_DP.dp - TV_PAGE_GUTTER) - manageActionWidth -
-                            SEARCH_HEADER_GAP_DP.dp - homeHeaderActionTouchSizeDp().dp -
-                            SEARCH_HEADER_GAP_DP.dp - TV_PAGE_GUTTER
-                        ).coerceAtLeast(120.dp).coerceAtMost(630.dp)
+                    // R02 TV Search header: «البحث» and the result count form one coherent group,
+                    // and the search field expands across the remaining safe content width.
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = TV_PAGE_GUTTER),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Start,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        SmartSearchToolbarTitle(
-                            title = "البحث",
-                            count = count,
-                            countUnit = countUnit,
-                            isTv = isTv,
-                        )
-                        Spacer(Modifier.width(SEARCH_HEADER_GAP_DP.dp - TV_PAGE_GUTTER))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "البحث",
+                                color = colors.text,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = v6BidiIsolate("$count $countUnit"),
+                                color = colors.textMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
                         SmartSearchInput(
                             value = query,
                             onValueChange = onSearch,
@@ -680,13 +1324,13 @@ private fun SmartSearchContent(
                             hasResults = results.isNotEmpty(),
                             hasRecent = query.isBlank() && recentEntries.isNotEmpty(),
                             searchFieldRequester = searchFieldRequester,
+                            headerFocusRequester = headerFocusRequester,
                             firstFilterRequester = selectedFilterRequester,
                             firstResultRequester = firstResultRequester,
                             firstRecentRequester = firstRecentRequester,
-                            railSearchRequester = railSearchRequester,
                             onFocusStateChanged = onSearchFieldFocusChanged,
                             onContentFocusTargetChanged = onContentFocusTargetChanged,
-                            modifier = Modifier.width(fieldWidth),
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 } else if (stackToolbar) {
@@ -707,10 +1351,10 @@ private fun SmartSearchContent(
                             hasResults = results.isNotEmpty(),
                             hasRecent = query.isBlank() && recentEntries.isNotEmpty(),
                             searchFieldRequester = searchFieldRequester,
+                            headerFocusRequester = headerFocusRequester,
                             firstFilterRequester = null,
                             firstResultRequester = firstResultRequester,
                             firstRecentRequester = firstRecentRequester,
-                            railSearchRequester = railSearchRequester,
                             onFocusStateChanged = onSearchFieldFocusChanged,
                             onContentFocusTargetChanged = onContentFocusTargetChanged,
                             modifier = Modifier.fillMaxWidth(),
@@ -737,10 +1381,10 @@ private fun SmartSearchContent(
                             hasResults = results.isNotEmpty(),
                             hasRecent = query.isBlank() && recentEntries.isNotEmpty(),
                             searchFieldRequester = searchFieldRequester,
+                            headerFocusRequester = headerFocusRequester,
                             firstFilterRequester = null,
                             firstResultRequester = firstResultRequester,
                             firstRecentRequester = firstRecentRequester,
-                            railSearchRequester = railSearchRequester,
                             onFocusStateChanged = onSearchFieldFocusChanged,
                             onContentFocusTargetChanged = onContentFocusTargetChanged,
                             modifier = Modifier.weight(1f).widthIn(max = 630.dp),
@@ -748,19 +1392,11 @@ private fun SmartSearchContent(
                     }
                 }
             }
-            Spacer(Modifier.height(if (compactContent) 6.dp else 8.dp))
+            Spacer(Modifier.height(if (compactContent) 4.dp else 4.dp))
             val clearAllRequester = remember { FocusRequester() }
             val lastFilterRequester = filterRequesters.getValue(SmartSearchFilter.entries.last())
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (isTv) {
-                            Modifier.padding(end = tvSafeInsets.horizontalDp.dp)
-                        } else {
-                            Modifier
-                        },
-                    ),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
@@ -770,7 +1406,6 @@ private fun SmartSearchContent(
                         requesters = filterRequesters,
                         searchFieldRequester = searchFieldRequester,
                         downRequester = firstContentRequester,
-                        railSearchRequester = railSearchRequester,
                         leftEdgeRequester = if (hasRemovableHistory) clearAllRequester else null,
                         onContentFocusTargetChanged = onContentFocusTargetChanged,
                         onSelect = onFilterSelected,
@@ -781,7 +1416,16 @@ private fun SmartSearchContent(
                     FocusButton(
                         text = "مسح الكل",
                         onClick = onClearRecent,
+                        leadingIcon = Icons.Rounded.DeleteOutline,
+                        compact = true,
+                        outlined = true,
+                        scaleOnFocus = false,
+                        v6Style = true,
+                        textSizeSp = 11,
+                        horizontalPaddingDp = 10.dp,
+                        verticalPaddingDp = 5.dp,
                         modifier = Modifier
+                            .heightIn(min = 34.dp)
                             .focusRequester(clearAllRequester)
                             .onFocusChanged { focusState ->
                                 if (isTv && focusState.isFocused) {
@@ -811,10 +1455,6 @@ private fun SmartSearchContent(
                                     }
                                 }
                             },
-                        primary = false,
-                        compact = true,
-                        outlined = true,
-                        scaleOnFocus = false,
                     )
                 }
             }
@@ -828,14 +1468,17 @@ private fun SmartSearchContent(
                     isTv = isTv,
                     editing = isTv && tvEditing,
                     restoreKey = restoreKey,
+                    restoreViewportIndex = rememberedViewportIndex,
+                    restoreViewportOffset = rememberedViewportOffset,
                     firstItemRequester = firstGridRequester,
-                    railSearchRequester = railSearchRequester,
-                    onFocusedRow = { index, key ->
+                    onFocusedRow = { index, key, viewportIndex, viewportOffset ->
                         navigationMemory.save(
                             destination = MainDestination.SEARCH,
                             itemKey = key,
                             itemIndex = index,
                             rowKey = selectedFilter.name,
+                            viewportItemIndex = viewportIndex,
+                            viewportItemScrollOffset = viewportOffset,
                         )
                     },
                     onMoveUpFromFirstRow = { moveFocusTo(selectedFilterRequester) },
@@ -902,14 +1545,17 @@ private fun SmartSearchContent(
                         isTv = isTv,
                         editing = isTv && tvEditing,
                         restoreKey = restoreKey,
+                        restoreViewportIndex = rememberedViewportIndex,
+                        restoreViewportOffset = rememberedViewportOffset,
                         firstItemRequester = firstGridRequester,
-                        railSearchRequester = railSearchRequester,
-                        onFocusedRow = { index, key ->
+                        onFocusedRow = { index, key, viewportIndex, viewportOffset ->
                             navigationMemory.save(
                                 destination = MainDestination.SEARCH,
                                 itemKey = key,
                                 itemIndex = index,
                                 rowKey = selectedFilter.name,
+                                viewportItemIndex = viewportIndex,
+                                viewportItemScrollOffset = viewportOffset,
                             )
                         },
                         onMoveUpFromFirstRow = { moveFocusTo(selectedFilterRequester) },
@@ -986,7 +1632,7 @@ private fun SmartSearchToolbarTitle(
     countUnit: String,
     isTv: Boolean,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(Modifier.width(if (isTv) 185.dp else 105.dp)) {
         Text(
             text = title,
@@ -1010,16 +1656,16 @@ private fun SmartSearchStateNotice(
     subtitle: String?,
     loading: Boolean = false,
 ) {
-    val colors = LocalHulkColors.current
-    val shape = RoundedCornerShape(12.dp)
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val shape = RoundedCornerShape((metrics.unitDp * 1.25f).coerceIn(12f, 20f).dp)
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(
             modifier = Modifier
                 .widthIn(max = if (isTv) 520.dp else 380.dp)
                 .fillMaxWidth()
-                .clip(shape)
-                .background(Color(0xFF11120D))
-                .border(1.dp, colors.gold.copy(alpha = .35f), shape)
+                .v6SheetSurface(shape)
                 .padding(horizontal = 16.dp, vertical = if (isTv) 20.dp else 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -1029,7 +1675,7 @@ private fun SmartSearchStateNotice(
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = colors.gold,
+                    tint = v6.action,
                     modifier = Modifier.size(if (isTv) 26.dp else 24.dp),
                 )
             }
@@ -1068,27 +1714,27 @@ private fun SmartSearchInput(
     firstFilterRequester: FocusRequester?,
     firstResultRequester: FocusRequester,
     firstRecentRequester: FocusRequester,
-    railSearchRequester: FocusRequester?,
+    headerFocusRequester: FocusRequester?,
     onFocusStateChanged: (Boolean) -> Unit,
     onContentFocusTargetChanged: (FocusRequester) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val v6 = LocalHulkV6Colors.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val windowInfo = LocalWindowInfo.current
     var backSequenceConsumed by remember { mutableStateOf(false) }
     val voiceSearchRequester = remember { FocusRequester() }
-    val imeVisibleOnTv = isTv && WindowInsets.isImeVisible
-    var hadImeVisible by remember { mutableStateOf(false) }
-    // The system keyboard can close itself (Back reaches the IME window first) without any app
-    // focus change; that still ends the TV editing session while query and page stay untouched.
-    LaunchedEffect(isTv, editing, imeVisibleOnTv) {
-        if (!isTv) return@LaunchedEffect
-        if (imeVisibleOnTv) hadImeVisible = true
-        if (editing && hadImeVisible && !imeVisibleOnTv) {
-            onEditingChange(false)
-        }
-        if (!editing) hadImeVisible = imeVisibleOnTv
+    // Immediate IME submission uses the synchronously captured final query even when the action
+    // follows the last character before parent recomposition; duplicate actions in one editing
+    // session are ignored. Temporary IME/window blur never ends editing or loses the query.
+    val latestQuery = remember { mutableStateOf(value) }
+    val submitGuard = remember { mutableStateOf(false) }
+    LaunchedEffect(value) {
+        if (latestQuery.value != value) latestQuery.value = value
+    }
+    LaunchedEffect(editing) {
+        if (editing) submitGuard.value = false
     }
 
     val moveDown: () -> Boolean = {
@@ -1108,47 +1754,64 @@ private fun SmartSearchInput(
             else -> false
         }
     }
+    val submitSearch: () -> Unit = submitSearch@{
+        if (isTv && (!editing || submitGuard.value)) return@submitSearch
+        if (isTv) submitGuard.value = true
+        val currentQuery = latestQuery.value
+        onValueChange(currentQuery)
+        keyboardController?.hide()
+        if (isTv) {
+            // The explicit IME Search/Done transition ends editing once and hands the focus to
+            // the first toolbar target without activating it.
+            onEditingChange(false)
+            moveDown()
+        } else {
+            focusManager.clearFocus(force = true)
+        }
+    }
 
     val tvModifier = if (isTv) {
         Modifier
             .focusRequester(searchFieldRequester)
             .focusProperties {
                 firstFilterRequester?.let { down = it }
-                up = FocusRequester.Cancel
+                up = headerFocusRequester ?: FocusRequester.Cancel
                 left = voiceSearchRequester
-                railSearchRequester?.let { right = it }
+                right = FocusRequester.Cancel
             }
             .onFocusChanged { state ->
                 onFocusStateChanged(state.isFocused)
                 // A transient platform/IME window blur is not intentional app navigation; only a
                 // real focus transfer inside the focused app window ends the editing session.
-                if (!state.isFocused && windowInfo.isWindowFocused) {
+                if (!state.isFocused && windowInfo.isWindowFocused && editing) {
                     onEditingChange(false)
                     keyboardController?.hide()
                 }
             }
             .onPreviewKeyEvent { event ->
-                if (event.key == Key.Back && editing) {
+                if (event.key == Key.Back && (backSequenceConsumed || editing)) {
                     // One Back owner: the first Back closes editing and keeps the query and the
-                    // Search page. While the system keyboard is still visible its Back is
-                    // consumed with its release; when the keyboard already closed itself, this
-                    // Back is the later one and must follow the existing navigation.
-                    when {
-                        event.type == KeyEventType.KeyDown && imeVisibleOnTv -> {
-                            backSequenceConsumed = true
-                            onEditingChange(false)
-                            keyboardController?.hide()
+                    // Search page; its matching KeyUp stays consumed even after recomposition so
+                    // it can never escape into page navigation. Symmetric matching is handled
+                    // when only the KeyUp is observed.
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (!backSequenceConsumed) {
+                                backSequenceConsumed = true
+                                onEditingChange(false)
+                                keyboardController?.hide()
+                            }
                             true
                         }
-                        event.type == KeyEventType.KeyDown -> {
-                            onEditingChange(false)
-                            false
-                        }
-                        event.type == KeyEventType.KeyUp && backSequenceConsumed -> {
+                        KeyEventType.KeyUp -> {
+                            if (!backSequenceConsumed) {
+                                onEditingChange(false)
+                                keyboardController?.hide()
+                            }
                             backSequenceConsumed = false
                             true
                         }
-                        else -> false
+                        else -> true
                     }
                 } else if (event.type != KeyEventType.KeyDown) {
                     false
@@ -1159,13 +1822,14 @@ private fun SmartSearchInput(
                 } else if (!editing && event.key == Key.DirectionDown) {
                     moveDown()
                 } else if (!editing && event.key == Key.DirectionUp) {
-                    true
+                    // Consume only when a real persistent-header focus target exists.
+                    headerFocusRequester?.let {
+                        runCatching { it.requestFocus() }.getOrDefault(false)
+                    } ?: false
                 } else if (!editing && event.key == Key.DirectionLeft) {
                     runCatching { voiceSearchRequester.requestFocus() }.getOrDefault(false)
                 } else if (!editing && event.key == Key.DirectionRight) {
-                    railSearchRequester?.let {
-                        runCatching { it.requestFocus() }.getOrDefault(false)
-                    } ?: true
+                    true
                 } else {
                     false
                 }
@@ -1174,38 +1838,50 @@ private fun SmartSearchInput(
         Modifier.onFocusChanged { onFocusStateChanged(it.isFocused) }
     }
 
-    Box(modifier) {
-        HulkTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = "اكتب اسم فلم او مسلسل او قناة",
-            modifier = Modifier.fillMaxWidth().then(tvModifier),
-            readOnly = isTv && !editing,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = {
-                    keyboardController?.hide()
-                    if (isTv) {
-                        // The explicit IME Search/Done transition ends editing once and hands the
-                        // focus to the first toolbar target without activating it.
-                        onEditingChange(false)
-                        moveDown()
-                    } else {
-                        focusManager.clearFocus(force = true)
-                    }
+    val clearAction: (() -> Unit)? = if (value.isNotEmpty()) {
+        {
+            latestQuery.value = ""
+            onValueChange("")
+        }
+    } else {
+        null
+    }
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((unit * .85f).dp),
+    ) {
+        Box(Modifier.weight(1f)) {
+            HulkTextField(
+                value = value,
+                onValueChange = { updated ->
+                    latestQuery.value = updated
+                    onValueChange(updated)
                 },
-            ),
-            endActionSpace = if (isTv) 38.dp else 40.dp,
-        )
+                label = "ابحث عن فيلم او مسلسل او قناة",
+                modifier = Modifier.fillMaxWidth().then(tvModifier),
+                readOnly = isTv && !editing,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = { submitSearch() },
+                    onDone = { submitSearch() },
+                ),
+                leadingIcon = Icons.Rounded.Search,
+                leadingIconTint = v6.secondary,
+                v6Style = true,
+                denseV6 = true,
+                onClear = clearAction,
+                endActionSpace = 0.dp,
+            )
+        }
         InlineVoiceSearchAction(
-            query = value,
+            query = latestQuery.value,
             isTv = isTv,
             requester = voiceSearchRequester,
             searchFieldRequester = searchFieldRequester,
             downRequester = firstFilterRequester,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = if (isTv) 10.dp else 8.dp),
+            modifier = Modifier,
             onFocused = { onContentFocusTargetChanged(voiceSearchRequester) },
         )
     }
@@ -1218,7 +1894,6 @@ private fun SmartSearchFilterBar(
     requesters: Map<SmartSearchFilter, FocusRequester>,
     searchFieldRequester: FocusRequester,
     downRequester: FocusRequester?,
-    railSearchRequester: FocusRequester?,
     leftEdgeRequester: FocusRequester?,
     onContentFocusTargetChanged: (FocusRequester) -> Unit,
     onSelect: (SmartSearchFilter) -> Unit,
@@ -1261,11 +1936,11 @@ private fun SmartSearchFilterBar(
             .focusGroup(),
         contentPadding = PaddingValues(
             start = sidebarUnderlap.startContentPaddingDp.dp,
-            top = 8.dp,
+            top = 4.dp,
             end = 8.dp,
-            bottom = 8.dp,
+            bottom = 4.dp,
         ),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items(
             items = SmartSearchFilter.entries,
@@ -1297,7 +1972,6 @@ private fun SmartSearchFilterBar(
                                 ?: leftEdgeRequester
                                 ?: FocusRequester.Cancel
                             right = rightNeighbor?.let(requesters::getValue)
-                                ?: railSearchRequester
                                 ?: FocusRequester.Cancel
                         }
                     }
@@ -1325,23 +1999,23 @@ private fun SmartSearchFilterBar(
                                         moveFocus(requesters.getValue(rightNeighbor))
                                     } else {
                                         onContentFocusTargetChanged(requester)
-                                        if (railSearchRequester != null) {
-                                            moveFocus(railSearchRequester)
-                                        } else {
-                                            true
-                                        }
+                                        true
                                     }
                                 }
                                 else -> false
                             }
                         }
                     }
-                    .then(itemMetrics.compactHeightModifier),
+                    .heightIn(min = if (isTv) 34.dp else itemMetrics.itemMinHeight),
                 primary = active,
                 compact = true,
                 scaleOnFocus = false,
+                v6Style = true,
+                v6Selected = active,
                 textSizeSp = itemMetrics.textSizeSp,
                 textLineHeightSp = 15,
+                horizontalPaddingDp = if (isTv) 10.dp else null,
+                verticalPaddingDp = if (isTv) 5.dp else null,
             )
         }
     }
@@ -1390,9 +2064,10 @@ private fun SmartSearchCatalogGrid(
     isTv: Boolean,
     editing: Boolean,
     restoreKey: String?,
+    restoreViewportIndex: Int = -1,
+    restoreViewportOffset: Int = 0,
     firstItemRequester: FocusRequester,
-    railSearchRequester: FocusRequester?,
-    onFocusedRow: (Int, String) -> Unit,
+    onFocusedRow: (Int, String, Int, Int) -> Unit,
     onMoveUpFromFirstRow: () -> Boolean,
     onContentFocusTargetChanged: (FocusRequester) -> Unit,
     onOpenRow: (SmartSearchGridRow) -> Unit,
@@ -1417,6 +2092,13 @@ private fun SmartSearchCatalogGrid(
     val deleteRequesters = remember(keys, onDeleteRow != null) {
         List(keys.size) { FocusRequester() }
     }
+    val tvGridMarginDp = remember(adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
+        val safe = tvPageSafeInsets(
+            screenWidthDp = adaptiveUi.screenWidthDp,
+            screenHeightDp = adaptiveUi.screenHeightDp,
+        )
+        maxOf(TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP, safe.horizontalDp)
+    }
     val focusMoveState = remember(keys) { TvCatalogFocusMoveState() }
     val scope = rememberCoroutineScope()
     var focusedIndex by remember { mutableIntStateOf(-1) }
@@ -1428,7 +2110,20 @@ private fun SmartSearchCatalogGrid(
     val initialIndex = remember(keys, restoreKey) {
         restoreKey?.let(keys::indexOf)?.takeIf { it >= 0 } ?: 0
     }
-    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = initialIndex)
+    val exactViewportRestore = restoreKey != null &&
+        restoreViewportIndex in keys.indices
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = if (exactViewportRestore) {
+            restoreViewportIndex
+        } else {
+            initialIndex
+        },
+        initialFirstVisibleItemScrollOffset = if (exactViewportRestore) {
+            restoreViewportOffset.coerceAtLeast(0)
+        } else {
+            0
+        },
+    )
     val focusViewportInsetPx = with(density) { metrics.focusViewportInsetDp.dp.roundToPx() }
     val focusSafeBottomInsetPx = with(density) { metrics.focusSafeBottomInsetDp.dp.roundToPx() }
     val inheritedBringIntoViewSpec = LocalBringIntoViewSpec.current
@@ -1502,7 +2197,12 @@ private fun SmartSearchCatalogGrid(
         val key = keys.getOrNull(index) ?: return
         focusedIndex = index
         focusedKey = key
-        onFocusedRow(index, key)
+        onFocusedRow(
+            index,
+            key,
+            gridState.firstVisibleItemIndex,
+            gridState.firstVisibleItemScrollOffset,
+        )
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -1512,21 +2212,23 @@ private fun SmartSearchCatalogGrid(
         val verticalSpacing: Dp
         val availableGridWidth: Dp
         if (isTelevision) {
-            horizontalSpacing = metrics.horizontalSpacingDp.dp
-            verticalSpacing = metrics.verticalSpacingDp.dp
+            val unit = LocalV6AdaptiveMetrics.current.unitDp
+            horizontalSpacing = (unit * 1.1f).dp
+            verticalSpacing = (unit * 1.5f).dp
             contentPadding = PaddingValues(
-                start = metrics.horizontalContentPaddingDp.dp,
-                top = metrics.horizontalContentPaddingDp.dp,
-                end = metrics.endContentPaddingDp.dp,
-                bottom = metrics.bottomContentPaddingDp.dp,
+                start = 0.dp,
+                top = 0.dp,
+                end = 0.dp,
+                bottom = (unit * 1f).dp,
             )
-            availableGridWidth = (
-                maxWidth - metrics.horizontalContentPaddingDp.dp - metrics.endContentPaddingDp.dp
-                ).coerceAtLeast(metrics.minCellWidthDp.dp)
+            availableGridWidth = maxWidth
+            // Sub-pixel rem rounding tolerance: 7 * 10.6rem + 6 * 1.1rem + 2 * 3.25rem is
+            // 960.3dp at the 960x540 design unit, which floor-divided to 6 columns without this
+            // 1dp tolerance. The actual cell width still derives from the real grid width.
             columnCount = movieCatalogColumnCount(
-                availableWidthDp = availableGridWidth.value,
-                spacingDp = metrics.horizontalSpacingDp,
-                minCellWidthDp = metrics.minCellWidthDp,
+                availableWidthDp = availableGridWidth.value + 1f,
+                spacingDp = unit * 1.1f,
+                minCellWidthDp = unit * 10.6f,
             )
         } else {
             horizontalSpacing = FAVORITES_MOBILE_HORIZONTAL_SPACING
@@ -1562,19 +2264,10 @@ private fun SmartSearchCatalogGrid(
                 .coerceAtLeast(1.dp)
                 .roundToPx()
         }
-        var boxedFooterHeightPx by remember(keys) { mutableIntStateOf(0) }
-        val compactArtworkHeightDp = if (isTelevision && boxedFooterHeightPx > 0) {
-            movieCompactArtworkHeightPx(
-                cellWidthPx = with(density) { cellWidth.roundToPx() },
-                footerHeightPx = boxedFooterHeightPx,
-                usableHeightPx = usableGridHeightPx,
-                minArtworkHeightPx = with(density) {
-                    MOVIE_COMPACT_ARTWORK_MIN_HEIGHT_DP.dp.roundToPx()
-                },
-            )?.let { heightPx -> with(density) { heightPx.toDp() } }
-        } else {
-            null
-        }
+        // R02: Search keeps the approved square catalog artwork geometry; the previous
+        // compact height fallback cropped posters into a short landscape band. The grid scrolls
+        // normally and the real card footer is measured without altering the artwork ratio.
+        val compactArtworkHeightDp: Dp? = null
 
         fun moveGridTo(nextIndex: Int): Boolean {
             val requester = requesters.getOrNull(nextIndex) ?: return false
@@ -1641,7 +2334,12 @@ private fun SmartSearchCatalogGrid(
                 runCatching { requesters[nextIndex].requestFocus() }
                 focusedIndex = nextIndex
                 focusedKey = nextKey
-                onFocusedRow(nextIndex, nextKey)
+                onFocusedRow(
+                    nextIndex,
+                    nextKey,
+                    gridState.firstVisibleItemIndex,
+                    gridState.firstVisibleItemScrollOffset,
+                )
             } else {
                 focusedIndex = -1
                 focusedKey = null
@@ -1651,18 +2349,26 @@ private fun SmartSearchCatalogGrid(
             }
         }
 
-        LaunchedEffect(keys, restoreKey) {
+        LaunchedEffect(keys, restoreKey, restoreViewportIndex, restoreViewportOffset) {
             val index = restoreKey?.let(keys::indexOf) ?: -1
             if (index < 0 || focusedIndex == index) return@LaunchedEffect
             // Restoration is an entry/navigation effect; an active editing session owns the input
             // and an ordinary typing change must not restore a card over the query field.
             if (editingNow.value) return@LaunchedEffect
-            gridState.scrollToItem(index)
-            snapshotFlow {
-                gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
-            }.first { it }
-            if (editingNow.value) return@LaunchedEffect
-            ensureIndexFullyVisible(index)
+            if (exactViewportRestore) {
+                // Saved LazyGrid viewport index+offset already positions the restored item at its
+                // exact pre-navigation offset; wait for real attachment without re-aligning it.
+                snapshotFlow {
+                    gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                }.first { it }
+            } else {
+                gridState.scrollToItem(index)
+                snapshotFlow {
+                    gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                }.first { it }
+                if (editingNow.value) return@LaunchedEffect
+                ensureIndexFullyVisible(index)
+            }
             if (editingNow.value) return@LaunchedEffect
             runCatching { requesters[index].requestFocus() }
             // The framework focus restorer may re-apply its own target a frame later; re-assert
@@ -1764,14 +2470,7 @@ private fun SmartSearchCatalogGrid(
                                         val onFirstRow = (baseIndex / columnCount) == 0
                                         if (onFirstRow) onMoveUpFromFirstRow() else false
                                     }
-                                    TvGridFocusMove.RIGHT -> {
-                                        if (railSearchRequester != null) {
-                                            onContentFocusTargetChanged(requesters[index])
-                                            moveFocusTo(railSearchRequester)
-                                        } else {
-                                            true
-                                        }
-                                    }
+                                    TvGridFocusMove.RIGHT -> true
                                     TvGridFocusMove.DOWN, TvGridFocusMove.LEFT -> true
                                 }
                             }
@@ -1788,146 +2487,138 @@ private fun SmartSearchCatalogGrid(
                             scope.launch { ensureIndexFullyVisible(index) }
                         }
                     }
-                    when (row) {
-                        is SmartSearchGridRow.Result -> when (row.item.type) {
-                            ContentType.LIVE -> LiveChannelHomeCard(
-                                name = row.item.name,
-                                artworkUrl = row.item.posterUrl,
-                                isFavorite = favorites.contains(row.item),
-                                onClick = { onOpenRow(row) },
-                                modifier = cardModifier,
-                                onLongClick = { onToggleFavorite(row.item) },
-                                onFocused = onFocusedCard,
-                                boxedCatalogGeometry = true,
-                                artworkHeightDp = compactArtworkHeightDp,
-                                onFooterHeightMeasured = { boxedFooterHeightPx = it },
-                            )
-
-                            ContentType.SERIES -> SeriesCatalogBoxedCard(
-                                item = row.item,
-                                isFavorite = favorites.contains(row.item),
-                                onClick = { onOpenRow(row) },
-                                modifier = cardModifier,
-                                onLongClick = { onToggleFavorite(row.item) },
-                                onFocused = onFocusedCard,
-                                artworkHeightDp = compactArtworkHeightDp,
-                                onFooterHeightMeasured = { boxedFooterHeightPx = it },
-                            )
-
-                            else -> MoviesCatalogBoxedCard(
-                                item = row.item,
-                                isFavorite = favorites.contains(row.item),
-                                onClick = { onOpenRow(row) },
-                                modifier = cardModifier,
-                                onLongClick = { onToggleFavorite(row.item) },
-                                onFocused = onFocusedCard,
-                                artworkHeightDp = compactArtworkHeightDp,
-                                onFooterHeightMeasured = { boxedFooterHeightPx = it },
-                            )
-                        }
-
-                        is SmartSearchGridRow.History -> {
-                            val item = row.cardItem
-                            val deleteAction: (@Composable () -> Unit)? = onDeleteRow?.let { deleteRow ->
-                                {
-                                    SmartSearchHistoryDeleteAction(
-                                        requester = deleteRequesters[index],
-                                        cardRequester = requesters[index],
-                                        isTv = isTelevision,
-                                        onDelete = {
-                                            // FocusButton's normal click is delivered on the
-                                            // deleting KeyUp, after this ancestor preview. There
-                                            // is no remaining gesture to guard; arming here would
-                                            // consume the next independent SELECT press.
-                                            suppressSelectKeyUp = false
-                                            deleteRow(row)
-                                        },
-                                        onFocused = {
-                                            deleteFocusedIndex = index
-                                            saveFocusedRow(index)
-                                            // The exact same-section return owner must retain the
-                                            // Delete control, not silently move back to the card.
-                                            onContentFocusTargetChanged(deleteRequesters[index])
-                                        },
-                                        onFocusLost = {
-                                            if (deleteFocusedIndex == index) {
-                                                deleteFocusedIndex = -1
-                                            }
-                                        },
-                                        onMoveDown = {
-                                            val nextIndex = nextTvGridFocusIndex(
-                                                currentIndex = index,
-                                                itemCount = rows.size,
-                                                columnCount = columnCount,
-                                                move = TvGridFocusMove.DOWN,
-                                            )
-                                            if (nextIndex != null) moveGridTo(nextIndex) else true
-                                        },
-                                        onMoveLeft = {
-                                            val nextIndex = nextTvGridFocusIndex(
-                                                currentIndex = index,
-                                                itemCount = rows.size,
-                                                columnCount = columnCount,
-                                                move = TvGridFocusMove.LEFT,
-                                            )
-                                            if (nextIndex != null) {
-                                                moveFocusTo(deleteRequesters.getOrNull(nextIndex))
-                                            } else {
-                                                true
-                                            }
-                                        },
-                                        onMoveRight = {
-                                            val nextIndex = nextTvGridFocusIndex(
-                                                currentIndex = index,
-                                                itemCount = rows.size,
-                                                columnCount = columnCount,
-                                                move = TvGridFocusMove.RIGHT,
-                                            )
-                                            if (nextIndex != null) {
-                                                moveFocusTo(deleteRequesters.getOrNull(nextIndex))
-                                            } else {
-                                                true
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                            when (item.type) {
+                    Box(Modifier.fillMaxWidth()) {
+                        when (row) {
+                            is SmartSearchGridRow.Result -> when (row.item.type) {
                                 ContentType.LIVE -> LiveChannelHomeCard(
-                                    name = item.name,
-                                    artworkUrl = item.posterUrl,
-                                    isFavorite = false,
+                                    name = row.item.name,
+                                    artworkUrl = row.item.posterUrl,
+                                    isFavorite = favorites.contains(row.item),
                                     onClick = { onOpenRow(row) },
                                     modifier = cardModifier,
+                                    onLongClick = { onToggleFavorite(row.item) },
                                     onFocused = onFocusedCard,
-                                    footerAction = deleteAction,
                                     boxedCatalogGeometry = true,
-                                    artworkHeightDp = compactArtworkHeightDp,
-                                    onFooterHeightMeasured = { boxedFooterHeightPx = it },
+                                    artworkHeightDp = null,
                                 )
 
                                 ContentType.SERIES -> SeriesCatalogBoxedCard(
-                                    item = item,
-                                    isFavorite = false,
+                                    item = row.item,
+                                    isFavorite = favorites.contains(row.item),
                                     onClick = { onOpenRow(row) },
                                     modifier = cardModifier,
+                                    onLongClick = { onToggleFavorite(row.item) },
                                     onFocused = onFocusedCard,
-                                    artworkHeightDp = compactArtworkHeightDp,
-                                    onFooterHeightMeasured = { boxedFooterHeightPx = it },
-                                    footerAction = deleteAction,
+                                    artworkHeightDp = null,
                                 )
 
                                 else -> MoviesCatalogBoxedCard(
-                                    item = item,
-                                    isFavorite = false,
+                                    item = row.item,
+                                    isFavorite = favorites.contains(row.item),
                                     onClick = { onOpenRow(row) },
                                     modifier = cardModifier,
+                                    onLongClick = { onToggleFavorite(row.item) },
                                     onFocused = onFocusedCard,
-                                    artworkHeightDp = compactArtworkHeightDp,
-                                    onFooterHeightMeasured = { boxedFooterHeightPx = it },
-                                    footerAction = deleteAction,
+                                    artworkHeightDp = null,
                                 )
                             }
+
+                            is SmartSearchGridRow.History -> {
+                                val item = row.cardItem
+                                when (item.type) {
+                                    ContentType.LIVE -> LiveChannelHomeCard(
+                                        name = item.name,
+                                        artworkUrl = item.posterUrl,
+                                        isFavorite = false,
+                                        onClick = { onOpenRow(row) },
+                                        modifier = cardModifier,
+                                        onFocused = onFocusedCard,
+                                        boxedCatalogGeometry = true,
+                                        artworkHeightDp = null,
+                                    )
+
+                                    ContentType.SERIES -> SeriesCatalogBoxedCard(
+                                        item = item,
+                                        isFavorite = false,
+                                        onClick = { onOpenRow(row) },
+                                        modifier = cardModifier,
+                                        onFocused = onFocusedCard,
+                                        artworkHeightDp = null,
+                                    )
+
+                                    else -> MoviesCatalogBoxedCard(
+                                        item = item,
+                                        isFavorite = false,
+                                        onClick = { onOpenRow(row) },
+                                        modifier = cardModifier,
+                                        onFocused = onFocusedCard,
+                                        artworkHeightDp = null,
+                                    )
+                                }
+                            }
+                        }
+                        if (row is SmartSearchGridRow.History && onDeleteRow != null) {
+                            // R02 scoped external presentation control: the corner delete icon is
+                            // a sibling over the frozen card (no card internals changed) and has
+                            // its own independent D-pad focus/activation target.
+                            val deleteRequester = deleteRequesters[index]
+                            SmartSearchHistoryDeleteAction(
+                                requester = deleteRequester,
+                                cardRequester = requesters[index],
+                                isTv = isTelevision,
+                                onDelete = {
+                                    suppressSelectKeyUp = false
+                                    onDeleteRow(row)
+                                },
+                                onFocused = {
+                                    deleteFocusedIndex = index
+                                    saveFocusedRow(index)
+                                    onContentFocusTargetChanged(deleteRequesters[index])
+                                },
+                                onFocusLost = {
+                                    if (deleteFocusedIndex == index) {
+                                        deleteFocusedIndex = -1
+                                    }
+                                },
+                                onMoveDown = {
+                                    val nextIndex = nextTvGridFocusIndex(
+                                        currentIndex = index,
+                                        itemCount = rows.size,
+                                        columnCount = columnCount,
+                                        move = TvGridFocusMove.DOWN,
+                                    )
+                                    if (nextIndex != null) moveGridTo(nextIndex) else true
+                                },
+                                onMoveLeft = {
+                                    val nextIndex = nextTvGridFocusIndex(
+                                        currentIndex = index,
+                                        itemCount = rows.size,
+                                        columnCount = columnCount,
+                                        move = TvGridFocusMove.LEFT,
+                                    )
+                                    if (nextIndex != null) {
+                                        moveFocusTo(deleteRequesters.getOrNull(nextIndex))
+                                    } else {
+                                        true
+                                    }
+                                },
+                                onMoveRight = {
+                                    val nextIndex = nextTvGridFocusIndex(
+                                        currentIndex = index,
+                                        itemCount = rows.size,
+                                        columnCount = columnCount,
+                                        move = TvGridFocusMove.RIGHT,
+                                    )
+                                    if (nextIndex != null) {
+                                        moveFocusTo(deleteRequesters.getOrNull(nextIndex))
+                                    } else {
+                                        true
+                                    }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(6.dp),
+                            )
                         }
                     }
                 }
@@ -1947,13 +2638,32 @@ private fun SmartSearchHistoryDeleteAction(
     onMoveDown: () -> Boolean,
     onMoveLeft: () -> Boolean,
     onMoveRight: () -> Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    FocusButton(
-        text = "حذف",
-        onClick = onDelete,
-        modifier = Modifier
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(9.dp)
+    Box(
+        modifier = modifier
+            .size(30.dp)
+            .clip(shape)
+            .background(Color.Black.copy(alpha = .74f))
+            .v6FocusEdge(
+                shape = shape,
+                visible = focused,
+                unitDp = v6Metrics.unitDp,
+                isTelevision = isTv,
+            )
+            .border(
+                width = if (focused) 0.dp else 1.dp,
+                color = if (focused) Color.Transparent else Color.White.copy(alpha = .30f),
+                shape = shape,
+            )
             .focusRequester(requester)
             .onFocusChanged { state ->
+                focused = state.isFocused
                 if (state.isFocused) onFocused() else onFocusLost()
             }
             .focusProperties {
@@ -1976,12 +2686,18 @@ private fun SmartSearchHistoryDeleteAction(
                         else -> false
                     }
                 }
-            },
-        primary = false,
-        compact = true,
-        outlined = true,
-        scaleOnFocus = false,
-    )
+            }
+            .semantics(mergeDescendants = true) { contentDescription = "حذف" }
+            .clickable(role = Role.Button, onClick = onDelete),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.DeleteOutline,
+            contentDescription = null,
+            tint = if (focused) colors.goldBright else colors.text,
+            modifier = Modifier.size(16.dp),
+        )
+    }
 }
 
 private fun smartSearchFilterFromMemoryKey(key: String?): SmartSearchFilter =
@@ -2108,7 +2824,7 @@ private fun SmartSearchRail(
     }
 }
 
-private suspend fun buildSmartSearchIndex(state: HulkUiState): SmartSearchIndex {
+internal suspend fun buildSmartSearchIndex(state: HulkUiState): SmartSearchIndex {
     val expectedSize = state.catalogs.values.sumOf { it.items.size }
     val entries = ArrayList<SmartSearchIndexEntry>(expectedSize)
     val seen = HashSet<String>(expectedSize.coerceAtLeast(16))
@@ -2143,27 +2859,49 @@ private suspend fun buildSmartSearchIndex(state: HulkUiState): SmartSearchIndex 
     return SmartSearchIndex(entries)
 }
 
-private suspend fun boundedSmartSearch(
+private data class RankedSearchMatch(
+    val item: ContentItem,
+    val orderIndex: Int,
+)
+
+private val smartSearchWithinRankComparator = compareByDescending<RankedSearchMatch> {
+    it.item.rating?.toDoubleOrNull() ?: 0.0
+}
+    .thenByDescending { it.item.addedAtEpochSeconds ?: 0L }
+    .thenBy { it.item.name.length }
+    .thenBy { it.item.name }
+    .thenBy { it.orderIndex }
+
+/**
+ * Computes ALL plus each content-type projection independently in one bounded pass. Every
+ * projection owns its 48-per-rank / 120-overall buckets and selects the best ranked candidates
+ * across the full eligible set, so index traversal order (SERIES, MOVIE, LIVE) and ALL caps can
+ * never hide another type's eligible results or counts.
+ */
+private suspend fun boundedSmartSearchProjections(
     index: SmartSearchIndex,
     rawQuery: String,
-    filter: SmartSearchFilter,
-): List<ContentItem> {
+): SmartSearchProjectionResult {
     val query = normalizeSearchText(rawQuery)
-    if (query.length < SMART_SEARCH_MIN_QUERY_LENGTH) return emptyList()
+    if (query.length < SMART_SEARCH_MIN_QUERY_LENGTH) return SmartSearchProjectionResult()
     val queryTokens = query.split(' ').filter(String::isNotBlank)
     val queryHasArabic = query.any(::isArabicSearchChar)
     val queryHasLatin = query.any(::isLatinSearchChar)
     val queryPhoneticWords = phoneticSearchWordsNormalized(query)
     val queryPhoneticPhrase = queryPhoneticWords.joinToString(" ")
 
-    val buckets = Array(SEARCH_RANK_COUNT) { mutableListOf<ContentItem>() }
-    val seen = HashSet<String>()
+    val allBuckets = Array(SEARCH_RANK_COUNT) { mutableListOf<RankedSearchMatch>() }
+    val moviesBuckets = Array(SEARCH_RANK_COUNT) { mutableListOf<RankedSearchMatch>() }
+    val seriesBuckets = Array(SEARCH_RANK_COUNT) { mutableListOf<RankedSearchMatch>() }
+    val liveBuckets = Array(SEARCH_RANK_COUNT) { mutableListOf<RankedSearchMatch>() }
     var scanned = 0
 
-    for (entry in index.entries) {
+    // buildSmartSearchIndex owns unique stable "type:id" entries (same-type duplicates are
+    // collapsed there; shared IDs across content types remain distinct). Projection therefore
+    // scans the authoritative unique index without rebuilding keys or a per-query HashSet.
+    index.entries.forEachIndexed { orderIndex, entry ->
         if ((scanned++ and SEARCH_CANCELLATION_MASK) == 0) currentCoroutineContext().ensureActive()
         val item = entry.item
-        if (!filter.accepts(item.type)) continue
         val rank = entry.smartSearchRankOrNull(
             normalizedQuery = query,
             queryTokens = queryTokens,
@@ -2171,28 +2909,72 @@ private suspend fun boundedSmartSearch(
             queryHasLatin = queryHasLatin,
             queryPhoneticWords = queryPhoneticWords,
             queryPhoneticPhrase = queryPhoneticPhrase,
-        ) ?: continue
-        val key = "${item.type}:${item.id}"
-        if (!seen.add(key)) continue
-        val bucket = buckets[rank]
-        if (bucket.size < MAX_RESULTS_PER_RANK) bucket += item
-    }
-
-    val withinRank = compareByDescending<ContentItem> { it.rating?.toDoubleOrNull() ?: 0.0 }
-        .thenByDescending { it.addedAtEpochSeconds ?: 0L }
-        .thenBy { it.name.length }
-        .thenBy { it.name }
-
-    return buildList {
-        buckets.forEach { bucket ->
-            bucket.sortWith(withinRank)
-            bucket.forEach { item ->
-                if (size >= MAX_SEARCH_RESULTS) return@buildList
-                add(item)
-            }
+        ) ?: return@forEachIndexed
+        val match = RankedSearchMatch(item, orderIndex)
+        insertRankedMatch(allBuckets[rank], match)
+        when (item.type) {
+            ContentType.MOVIE -> insertRankedMatch(moviesBuckets[rank], match)
+            ContentType.SERIES -> insertRankedMatch(seriesBuckets[rank], match)
+            ContentType.LIVE -> insertRankedMatch(liveBuckets[rank], match)
         }
     }
+
+    return SmartSearchProjectionResult(
+        all = flattenRankedBuckets(allBuckets),
+        movies = flattenRankedBuckets(moviesBuckets),
+        series = flattenRankedBuckets(seriesBuckets),
+        live = flattenRankedBuckets(liveBuckets),
+    )
 }
+
+private fun insertRankedMatch(
+    bucket: MutableList<RankedSearchMatch>,
+    candidate: RankedSearchMatch,
+) {
+    if (
+        bucket.size >= SMART_SEARCH_MAX_RESULTS_PER_RANK &&
+        smartSearchWithinRankComparator.compare(candidate, bucket.last()) >= 0
+    ) {
+        return
+    }
+    var low = 0
+    var high = bucket.size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (smartSearchWithinRankComparator.compare(candidate, bucket[mid]) < 0) {
+            high = mid
+        } else {
+            low = mid + 1
+        }
+    }
+    bucket.add(low, candidate)
+    if (bucket.size > SMART_SEARCH_MAX_RESULTS_PER_RANK) bucket.removeAt(bucket.lastIndex)
+}
+
+private fun flattenRankedBuckets(
+    buckets: Array<MutableList<RankedSearchMatch>>,
+): List<ContentItem> {
+    val result = ArrayList<ContentItem>(SMART_SEARCH_MAX_RESULTS)
+    for (bucket in buckets) {
+        for (match in bucket) {
+            if (result.size >= SMART_SEARCH_MAX_RESULTS) return result
+            result.add(match.item)
+        }
+    }
+    return result
+}
+
+/**
+ * Production-path projection helper for focused JVM regression tests. It exercises the exact
+ * index build, ranking, deduplication and bounded projection owners used by Search.
+ */
+internal suspend fun boundedSmartSearchProjection(
+    state: HulkUiState,
+    rawQuery: String,
+): SmartSearchProjectionResult = boundedSmartSearchProjections(
+    index = buildSmartSearchIndex(state),
+    rawQuery = rawQuery,
+)
 
 private fun SmartSearchIndexEntry.smartSearchRankOrNull(
     normalizedQuery: String,
@@ -2410,8 +3192,8 @@ private const val SEARCH_TITLE_SLOT_WIDTH_DP = 185
 private const val SEARCH_HEADER_GAP_DP = 11
 private const val SEARCH_CANCELLATION_MASK = 63
 private const val SEARCH_RANK_COUNT = 11
-private const val MAX_RESULTS_PER_RANK = 48
-private const val MAX_SEARCH_RESULTS = 120
+internal const val SMART_SEARCH_MAX_RESULTS_PER_RANK = 48
+internal const val SMART_SEARCH_MAX_RESULTS = 120
 
 /**
  * Focus transfer with real success reporting: an event is consumed only when the requested target

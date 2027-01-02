@@ -48,10 +48,12 @@ class V6HorizonR04jFix1ContractTest(unittest.TestCase):
         # Accepted touch target and visual shape from HEAD, with r04j typography preserved.
         self.assertIn("val triggerMinHeightDp = (unit * 3.1f).coerceIn(48f, 60f)", header)
         self.assertIn("heightIn(min = triggerMinHeightDp.dp)", header)
-        self.assertIn("val headingFontSize = if (isTv) 17.sp else MOBILE_SECTION_TITLE_SIZE", header)
-        self.assertIn("val countFontSize = if (isTv) 13.sp else MOBILE_SECTION_COUNT_SIZE", header)
+        self.assertIn("isTv -> 17.sp", header)
+        self.assertIn("else -> MOBILE_SECTION_TITLE_SIZE", header)
+        self.assertIn("isTv -> 13.sp", header)
+        self.assertIn("else -> MOBILE_SECTION_COUNT_SIZE", header)
         self.assertIn("val countText = v6BidiIsolate(\"${formatCatalogCount(resultCount)} $countUnit\")", header)
-        self.assertIn("val countGap = (unit * 0.85f).dp", header)
+        self.assertIn("unit * 0.85f", header)
         self.assertNotIn("27.sp", header)
         self.assertNotIn("Spacer(Modifier.weight(1f))", header)
 

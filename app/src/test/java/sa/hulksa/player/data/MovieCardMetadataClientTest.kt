@@ -135,7 +135,7 @@ class MovieCardMetadataClientTest {
     }
 
     @Test
-    fun `runtime numeric minutes and bare duration seconds preserve source units`() = runBlocking {
+    fun `runtime and bare duration numeric values are provider minutes`() = runBlocking {
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
                 """{"info":{"runtime":"95"},"movie_data":{}}""",
@@ -145,15 +145,69 @@ class MovieCardMetadataClientTest {
         assertEquals(5_700_000L, runtime.durationMs)
         server.takeRequest()
 
+        // Owner-observed feature film payload: bare `duration` is a minute count, so `133`
+        // must render 2h 13m rather than the previous 2m seconds assumption.
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
-                """{"info":{},"movie_data":{"duration":"120"}}""",
+                """{"info":{"duration":"133"},"movie_data":{}}""",
             ),
         )
-        val bareDuration = MovieCardMetadataClient().fetch(session(), movieId = 43)
-        assertEquals(120_000L, bareDuration.durationMs)
+        val bareMovieDuration = MovieCardMetadataClient().fetch(session(), movieId = 43)
+        assertEquals(7_980_000L, bareMovieDuration.durationMs)
         server.takeRequest()
         Unit
+    }
+
+    @Test
+    fun `explicit seconds, formatted and missing durations preserve truthful runtimes`() = runBlocking {
+        val cases = listOf(
+            // explicit seconds fields keep seconds semantics, including legitimate short content
+            """{"info":{},"movie_data":{"duration_secs":120}}""" to 120_000L,
+            """{"info":{"duration_seconds":"90"},"movie_data":{}}""" to 90_000L,
+            """{"info":{"duration_sec":"45"},"movie_data":{}}""" to 45_000L,
+            // formatted colon and explicit unit text remain unit-correct
+            """{"info":{"duration":"00:02:00"},"movie_data":{}}""" to 120_000L,
+            """{"info":{"duration":"01:54:00"},"movie_data":{}}""" to 6_840_000L,
+            """{"info":{"duration":"2h 13m"},"movie_data":{}}""" to 7_980_000L,
+            """{"info":{"duration":"2h 0m"},"movie_data":{}}""" to 7_200_000L,
+            """{"info":{"duration":"120 mins"},"movie_data":{}}""" to 7_200_000L,
+            """{"info":{"duration":"1h 54m"},"movie_data":{}}""" to 6_840_000L,
+            """{"info":{"duration":"90 sec"},"movie_data":{}}""" to 90_000L,
+            // bare minutes for long movies
+            """{"info":{"duration":"215"},"movie_data":{}}""" to 12_900_000L,
+            // missing / malformed / non-positive durations stay absent
+            """{"info":{},"movie_data":{}}""" to null,
+            """{"info":{"duration":""},"movie_data":{}}""" to null,
+            """{"info":{"duration":"unknown"},"movie_data":{}}""" to null,
+            """{"info":{"duration":"0"},"movie_data":{}}""" to null,
+        )
+        for ((json, expectedMs) in cases) {
+            server.enqueue(MockResponse().setResponseCode(200).setBody(json))
+            val result = MovieCardMetadataClient().fetch(session(), movieId = 42)
+            assertTrue("$json succeeded", result.succeeded)
+            assertEquals("$json duration", expectedMs, result.durationMs)
+            server.takeRequest()
+        }
+    }
+
+    @Test
+    fun `shared duration parser and display formatter handle minutes seconds and long movies`() {
+        assertEquals(7_980_000L, parseVodDurationTextMs("133", BareDurationUnit.MINUTES))
+        assertEquals(120_000L, parseVodDurationTextMs("120", BareDurationUnit.SECONDS))
+        assertEquals(120_000L, parseVodDurationTextMs("2 mins", BareDurationUnit.MINUTES))
+        assertEquals(90_000L, parseVodDurationTextMs("90 sec", BareDurationUnit.MINUTES))
+        assertEquals(6_840_000L, parseVodDurationTextMs("01:54:00", BareDurationUnit.MINUTES))
+        assertEquals(12_600_000L, parseVodDurationTextMs("03:30:00", BareDurationUnit.MINUTES))
+        assertNull(parseVodDurationTextMs("45", BareDurationUnit.NONE))
+        assertNull(parseVodDurationTextMs(null, BareDurationUnit.MINUTES))
+        assertNull(parseVodDurationTextMs(" ", BareDurationUnit.MINUTES))
+        assertEquals("2m", formatVodDurationMinutes(120_000L))
+        assertEquals("45m", formatVodDurationMinutes(2_700_000L))
+        assertEquals("2h 13m", formatVodDurationMinutes(7_980_000L))
+        assertEquals("3h 30m", formatVodDurationMinutes(12_600_000L))
+        assertEquals("2h", formatVodDurationMinutes(7_200_000L))
+        assertNull(formatVodDurationMinutes(0L))
+        assertNull(formatVodDurationMinutes(null))
     }
 
     private fun session(): AuthenticatedSession = AuthenticatedSession(

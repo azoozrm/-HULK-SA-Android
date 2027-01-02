@@ -42,7 +42,7 @@ class TvRailSharedPresentationContractTest(unittest.TestCase):
         return self.section(
             self.read(SMART_SEARCH),
             "private fun SmartSearchRail(",
-            "private suspend fun buildSmartSearchIndex(",
+            "internal suspend fun buildSmartSearchIndex(",
         )
 
     def test_main_and_search_rails_share_one_presentation_surface(self) -> None:

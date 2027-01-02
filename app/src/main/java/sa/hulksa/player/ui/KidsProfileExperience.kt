@@ -92,6 +92,7 @@ import sa.hulksa.player.ui.screens.downloadPrimaryActionIntent
 import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayTitle
+import sa.hulksa.player.ui.theme.v6DisplayCategoryName
 
 @Composable
 fun KidsProfileExperience(
@@ -715,7 +716,7 @@ private fun KidsContentPane(
                     KidsCategoryChip("الكل", categoryId == null, isTv) { onCategoryChange(null) }
                 }
                 items(categories, key = { it.id }) { category ->
-                    KidsCategoryChip(category.name, categoryId == category.id, isTv) {
+                    KidsCategoryChip(v6DisplayCategoryName(category.name), categoryId == category.id, isTv) {
                         onCategoryChange(category.id)
                     }
                 }

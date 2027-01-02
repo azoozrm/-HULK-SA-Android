@@ -58,6 +58,8 @@ import sa.hulksa.player.ui.components.InfoPill
 import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.SeriesPosterCard
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 
 @Composable
@@ -79,7 +81,7 @@ fun KidsMobileMovieDetailsScreen(
     onToggleRelatedFavorite: (ContentItem) -> Unit,
     onOpenRelated: (ContentItem) -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val backdrop = details?.backdropUrl ?: item.backdropUrl ?: item.posterUrl
     val resume = historyEntry?.positionMs?.takeIf { it >= 30_000L }
 
@@ -137,12 +139,14 @@ fun KidsMobileMovieDetailsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FocusButton(
+            v6Style = true,
                             text = if (resume != null) "▶ استكمال المشاهدة" else "▶ مشاهدة",
                             onClick = onPlay,
                             compact = true,
                             modifier = Modifier.weight(1f),
                         )
                         FocusButton(
+            v6Style = true,
                             text = if (isFavorite) "★ في المفضلة" else "+ المفضلة",
                             onClick = onToggleFavorite,
                             primary = false,
@@ -156,6 +160,7 @@ fun KidsMobileMovieDetailsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FocusButton(
+            v6Style = true,
                             text = kidsMovieDownloadLabel(download),
                             onClick = onDownload,
                             primary = false,
@@ -165,6 +170,7 @@ fun KidsMobileMovieDetailsScreen(
                         )
                         if (download != null) {
                             FocusButton(
+            v6Style = true,
                                 text = if (download.status == OfflineStatus.COMPLETED) "حذف التحميل" else "إلغاء التحميل",
                                 onClick = onCancelDownload,
                                 primary = false,
@@ -262,7 +268,7 @@ fun KidsMobileSeriesDetailsScreen(
     onToggleRelatedFavorite: (ContentItem) -> Unit,
     onOpenRelated: (ContentItem) -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val orderedEpisodes = remember(episodes) {
         episodes.sortedWith(compareBy(Episode::season, Episode::episodeNumber))
     }
@@ -375,6 +381,7 @@ fun KidsMobileSeriesDetailsScreen(
                     }
                     Spacer(Modifier.height(16.dp))
                     FocusButton(
+            v6Style = true,
                         text = when {
                             targetEpisode != null -> "▶ مشاهدة الحلقة الجديدة"
                             resumeEpisode != null -> "▶ استكمال المشاهدة"
@@ -394,6 +401,7 @@ fun KidsMobileSeriesDetailsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FocusButton(
+            v6Style = true,
                             text = previousEpisode?.let {
                                 "السابق · S${it.season} E${it.episodeNumber}"
                             } ?: "السابق",
@@ -408,6 +416,7 @@ fun KidsMobileSeriesDetailsScreen(
                                 .height(seriesDetailsActionHeightDp().dp),
                         )
                         FocusButton(
+            v6Style = true,
                             text = nextEpisode?.let {
                                 "التالي · S${it.season} E${it.episodeNumber}"
                             } ?: "التالي",
@@ -428,6 +437,7 @@ fun KidsMobileSeriesDetailsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FocusButton(
+            v6Style = true,
                             text = if (isFavorite) "★ في المفضلة" else "+ المفضلة",
                             onClick = onToggleFavorite,
                             primary = false,
@@ -439,6 +449,7 @@ fun KidsMobileSeriesDetailsScreen(
                                 .height(seriesDetailsActionHeightDp().dp),
                         )
                         FocusButton(
+            v6Style = true,
                             text = seriesNotificationButtonLabel(notificationsEnabled, isTv = false),
                             onClick = onToggleNotifications,
                             enabled = notificationsEnabled || notificationToggleAvailable,
@@ -470,6 +481,7 @@ fun KidsMobileSeriesDetailsScreen(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(seasons, key = { it }) { season ->
                                 FocusButton(
+            v6Style = true,
                                     text = "الموسم $season",
                                     onClick = { selectedSeason = season },
                                     primary = selectedSeason == season,
@@ -543,7 +555,7 @@ private fun KidsMobileHero(
     artwork: String?,
     onBack: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Box(
         Modifier
             .fillMaxWidth()

@@ -125,12 +125,14 @@ class MovieCardMetadataClient {
             .firstOrNull()
         if (seconds != null) return seconds * 1_000L
 
+        // The provider's `duration` field carries formatted strings (`2h 13m`, `02:13:00`) or
+        // a bare minute count (`133`). Explicit seconds live in `duration_secs*` above.
         source.nullableText("duration")
-            ?.let { parseDurationTextMs(it, numericValueIsMinutes = false) }
+            ?.let { parseVodDurationTextMs(it, BareDurationUnit.MINUTES) }
             ?.let { return it }
 
         return source.nullableText("runtime")
-            ?.let { parseDurationTextMs(it, numericValueIsMinutes = true) }
+            ?.let { parseVodDurationTextMs(it, BareDurationUnit.MINUTES) }
     }
 
     private fun videoHeightFrom(source: JSONObject): Int? {
@@ -177,61 +179,6 @@ class MovieCardMetadataClient {
         else -> "SD"
     }
 
-    private fun parseDurationTextMs(
-        raw: String,
-        numericValueIsMinutes: Boolean,
-    ): Long? {
-        val clean = raw.trim().lowercase()
-        if (clean.isEmpty()) return null
-
-        if (':' in clean) {
-            val parts = clean.split(':').map(String::trim)
-            val totalSeconds = when (parts.size) {
-                3 -> {
-                    val hours = parts[0].toLongOrNull() ?: return null
-                    val minutes = parts[1].toLongOrNull() ?: return null
-                    val seconds = parts[2].toDoubleOrNull() ?: return null
-                    hours * 3_600.0 + minutes * 60.0 + seconds
-                }
-                2 -> {
-                    val minutes = parts[0].toLongOrNull() ?: return null
-                    val seconds = parts[1].toDoubleOrNull() ?: return null
-                    minutes * 60.0 + seconds
-                }
-                else -> return null
-            }
-            return (totalSeconds * 1_000.0).toLong().takeIf { it > 0L }
-        }
-
-        // Explicit unit markers (for example `120 mins`, `1h 54m`, `90 sec`) determine the
-        // source unit; never strip a minute marker and then misread the number as seconds.
-        val unitToken = DURATION_UNIT_TOKEN
-        var totalSeconds = 0.0
-        var matchedUnit = false
-        val remainder = unitToken.replace(clean) { match ->
-            val value = match.groupValues[1].toDoubleOrNull()
-                ?.takeIf { it.isFinite() && it > 0.0 }
-                ?: return@replace match.value
-            val unit = match.groupValues[2]
-            totalSeconds += when {
-                unit.startsWith("h") -> value * 3_600.0
-                unit.startsWith("m") -> value * 60.0
-                else -> value
-            }
-            matchedUnit = true
-            ""
-        }.replace(DURATION_SEPARATOR, "").trim()
-        if (matchedUnit && remainder.isEmpty()) {
-            return (totalSeconds * 1_000.0).toLong().takeIf { it > 0L }
-        }
-
-        // Bare numeric text keeps the field's documented default unit (`duration` seconds,
-        // numeric `runtime` minutes) without guessing or rewriting the provider value.
-        val value = clean.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return null
-        val seconds = if (numericValueIsMinutes) value * 60.0 else value
-        return (seconds * 1_000.0).toLong().takeIf { it > 0L }
-    }
-
     private fun JSONObject.positiveLong(key: String): Long? {
         if (!has(key) || isNull(key)) return null
         val value = opt(key)
@@ -275,9 +222,5 @@ class MovieCardMetadataClient {
     private companion object {
         val JSON = "application/json".toMediaType()
         val RESOLUTION_REGEX = Regex("""(\d{3,5})\s*[xX×]\s*(\d{3,5})""")
-        val DURATION_UNIT_TOKEN = Regex(
-            """(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)""",
-        )
-        val DURATION_SEPARATOR = Regex("""[\s,]+""")
     }
 }

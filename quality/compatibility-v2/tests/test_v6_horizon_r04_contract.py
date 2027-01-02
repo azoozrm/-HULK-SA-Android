@@ -57,12 +57,21 @@ class V6HorizonR04ContractTest(unittest.TestCase):
             self.assertIn(tag, formatter)
         self.assertIn("V6_DISPLAY_NOISE_CLASS", formatter)
         self.assertIn("RegexOption.IGNORE_CASE", formatter)
-        self.assertIn("while (true)", formatter)
-        self.assertIn("if (next.isBlank())", formatter)
+        # R02-FIX3 owner update: one context-aware manual cleanup policy covers leading/trailing
+        # tags around emoji/quality, bracketed quality preservation, language names, decoration,
+        # emoji preservation and categories with a safe fast path for ordinary clean names.
+        self.assertIn("while (guard++ < 8)", formatter)
+        self.assertIn("v6CleanProviderDisplayName(raw)", formatter)
+        self.assertIn("v6NeedsDisplayClean(raw)", formatter)
+        self.assertIn("v6StripLeadingMetadata", formatter)
+        self.assertIn("v6StripTrailingMetadata", formatter)
+        self.assertIn("V6_TRAILING_QUALITY_EXCLUSIONS", formatter)
+        self.assertIn("V6_GEOMETRIC_DECORATION_CHARS", formatter)
+        self.assertIn("if (cleaned.text.isBlank())", formatter)
         self.assertIn("V6DisplayText(text = raw, primaryText = raw)", formatter)
-        self.assertIn("val cleaned = current.ifEmpty { raw }", formatter)
         self.assertIn("enum class V6DisplayTextType", theme)
         self.assertIn("V6DisplayTextType.CHANNEL", formatter)
+        self.assertIn("V6DisplayTextType.CATEGORY", formatter)
         self.assertNotIn("lowercase", formatter)
         # Home hero, VOD cards and Continue Watching all route their display title through it.
         shell = self.read(MAIN_SHELL)
@@ -114,9 +123,12 @@ class V6HorizonR04ContractTest(unittest.TestCase):
         # V6 header owns the shell; header mark is first (physical right in RTL) with plain tabs and left glyphs.
         header = self.section(shell, "internal fun HorizonV6ShellHeader(", "private fun V6ShellGlyphButton(") if "private fun V6ShellGlyphButton(" in shell[shell.index("internal fun HorizonV6ShellHeader("):] else shell[shell.index("internal fun HorizonV6ShellHeader("):]
         self.assertIn("TvFittedBrandMark(", header)
-        self.assertIn('contentDescription = "NEO 4K"', header)
-        self.assertIn("v6ActiveUnderline = selected == destination", header)
-        self.assertIn("v6UnderlineOnlySelection = true", header)
+        self.assertIn("TvFittedBrandMark(Modifier.size(markSize))", header)
+        self.assertIn('contentDescription = "NEO 4K"', self.read(SRC / "ui/components/TvRailBrandLogo.kt"))
+        self.assertIn("selected = selected == destination", header)
+        self.assertIn("V6HeaderTab(", header)
+        self.assertIn("private fun V6HeaderTab(", shell)
+        self.assertIn("drawRect(", shell)
         self.assertIn("v6HeaderUtilityPolicy(", header)
         self.assertIn("SEARCH_AND_OVERFLOW", header)
         self.assertIn('text = "المزيد"', header)
@@ -185,7 +197,7 @@ class V6HorizonR04ContractTest(unittest.TestCase):
         self.assertIn("contentAlignment = if (centeredTvPanel) Alignment.Center else AbsoluteAlignment.CenterRight", manager)
         row = self.section(shell, "private fun LiveCategoryManagerRow(", "@Composable\\nprivate fun HomeSectionManagerRow(") if "HomeSectionManagerRow" in shell[shell.index("private fun LiveCategoryManagerRow("):] else shell[shell.index("private fun LiveCategoryManagerRow("):]
         self.assertLess(row.index("R.drawable.v6_ic_grip"), row.index("text = positionLabel"))
-        self.assertLess(row.index("text = positionLabel"), row.index("v6BidiIsolate(category.name)"))
+        self.assertLess(row.index("text = positionLabel"), row.index("v6BidiIsolate(v6DisplayCategoryName(category.name))"))
         self.assertIn("R.drawable.v6_ic_view", row)
         self.assertIn("R.drawable.v6_ic_hide", row)
         home_manager = self.read(HOME_MANAGER)

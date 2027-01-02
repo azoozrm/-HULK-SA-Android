@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -36,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -46,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,12 +67,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,17 +84,26 @@ import sa.hulksa.player.data.ProfilePreferencesStore
 import sa.hulksa.player.data.ProfileRoutingPreferences
 import sa.hulksa.player.data.ProfileStore
 import sa.hulksa.player.model.ProfileKind
+import sa.hulksa.player.R
 import sa.hulksa.player.model.UserProfile
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
 import sa.hulksa.player.ui.adaptive.tvPremiumWindowPolicy
 import sa.hulksa.player.ui.components.BrandLogo
 import sa.hulksa.player.ui.components.EntryActionButton
+import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.EntryBackAction
 import sa.hulksa.player.ui.components.EntryNotice
 import sa.hulksa.player.ui.components.EntrySwitchVisual
 import sa.hulksa.player.ui.components.ProfileAvatar
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.components.entryPanelMaxWidthDp
+import sa.hulksa.player.ui.components.v6CanvasSurface
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 
 internal data class ProfilePickerTvMetrics(
     val horizontalPaddingDp: Float,
@@ -99,6 +117,17 @@ internal data class ProfilePickerTvMetrics(
     val titleSizeSp: Float,
     val subtitleSizeSp: Float,
     val focusBorderDp: Float,
+    val unitDp: Float = 11f,
+    val nameSizeSp: Float = 13.09f,
+    val statusSizeSp: Float = 9.46f,
+    val itemPaddingDp: Float = 9.9f,
+    val logoGapDp: Float = 13.2f,
+    val peopleMarginDp: Float = 24.2f,
+    val footerGapDp: Float = 8.25f,
+    val footerHorizontalPaddingDp: Float = 15.4f,
+    val footerVerticalPaddingDp: Float = 7.04f,
+    val footerFontSizeSp: Float = 11f,
+    val footerIconSizeDp: Float = 12.1f,
 )
 
 internal fun profilePickerTvMetrics(
@@ -108,67 +137,31 @@ internal fun profilePickerTvMetrics(
     val width = screenWidthDp.coerceAtLeast(1)
     val height = screenHeightDp.coerceAtLeast(1)
     val policy = tvPremiumWindowPolicy(width, height)
-    val compact = width <= 960 || height <= 540
-    val large = width >= 1600 && height >= 900
-
+    val unit = maxOf(11f, minOf(width / 90f, height / 47f, 46f))
     return ProfilePickerTvMetrics(
-        horizontalPaddingDp = maxOf(
-            policy.horizontalSafeInsetDp + 14f,
-            when {
-                compact -> 28f
-                large -> 58f
-                else -> 44f
-            },
-        ),
-        verticalPaddingDp = maxOf(
-            policy.verticalSafeInsetDp + 10f,
-            when {
-                compact -> 18f
-                large -> 32f
-                else -> 24f
-            },
-        ),
-        rowPaddingDp = when {
-            compact -> 18f
-            large -> 46f
-            else -> 34f
-        },
-        cardWidthDp = when {
-            compact -> 154f
-            large -> 190f
-            else -> 176f
-        },
-        avatarSizeDp = when {
-            compact -> 82f
-            large -> 106f
-            else -> 96f
-        },
-        cardGapDp = when {
-            compact -> 14f
-            large -> 24f
-            else -> 20f
-        },
-        logoWidthDp = when {
-            compact -> 106f
-            large -> 136f
-            else -> 122f
-        },
-        logoHeightDp = when {
-            compact -> 62f
-            large -> 80f
-            else -> 72f
-        },
-        titleSizeSp = when {
-            compact -> 27f
-            large -> 34f
-            else -> 31f
-        },
-        subtitleSizeSp = when {
-            compact -> 12f
-            large -> 15f
-            else -> 14f
-        },
+        horizontalPaddingDp = unit * 3.25f,
+        verticalPaddingDp = unit * 3.0f,
+        rowPaddingDp = 0f,
+        cardWidthDp = unit * 10.6f,
+        avatarSizeDp = unit * 8.5f,
+        cardGapDp = unit * 1.7f,
+        // Owner R02 refinement: slightly larger NEO mark on the profile picker.
+        logoWidthDp = unit * 8f,
+        logoHeightDp = unit * 8f,
+        titleSizeSp = unit * 2.35f,
+        subtitleSizeSp = unit * .86f,
         focusBorderDp = policy.focusBorderWidthDp,
+        unitDp = unit,
+        nameSizeSp = unit * 1.19f,
+        statusSizeSp = unit * .86f,
+        itemPaddingDp = unit * .9f,
+        logoGapDp = unit * 1.2f,
+        peopleMarginDp = unit * 2.2f,
+        footerGapDp = unit * .75f,
+        footerHorizontalPaddingDp = unit * 1.4f,
+        footerVerticalPaddingDp = unit * .64f,
+        footerFontSizeSp = unit * 1f,
+        footerIconSizeDp = unit * 1.1f,
     )
 }
 
@@ -185,6 +178,7 @@ internal fun profilePickerPhoneColumnCount(
     minCardFootprintDp: Float = PROFILE_PICKER_PHONE_MIN_CARD_FOOTPRINT_DP,
 ): Int = if (usableWidthDp >= minCardFootprintDp * 2f + gapDp) 2 else 1
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfilePickerScreen(
     profiles: List<UserProfile>,
@@ -197,8 +191,10 @@ fun ProfilePickerScreen(
     onRoutingChanged: (ProfileRoutingPreferences) -> Unit,
     onCreateProfile: () -> Unit = {},
     onManageProfiles: () -> Unit = {},
+    protectedProfileIds: Set<String> = emptySet(),
+    onBack: (() -> Unit)? = null,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val context = LocalContext.current
     val adaptiveUi = LocalAdaptiveUi.current
     val profilePreferencesStore = remember(context) { ProfilePreferencesStore(context) }
@@ -212,20 +208,12 @@ fun ProfilePickerScreen(
     }
     val mobileLandscape = !isTv && adaptiveUi.screenWidthDp > adaptiveUi.screenHeightDp
     val compactMobile = !isTv && (mobileLandscape || adaptiveUi.screenHeightDp < 620)
-    val actionFloorDp = movieActionHeightDp(isTv = isTv, compactHeight = !isTv && compactMobile)
+    val actionFloorDp = if (isTv) 36 else movieActionHeightDp(isTv = isTv, compactHeight = compactMobile)
     val headerMarkSize = (adaptiveUi.screenWidthDp * .20f).coerceIn(68f, 88f).dp
-    // Both original logo resources have square canvases, so the TV header must use a SQUARE side.
-    // The preferred side comes from the existing TV metrics logoWidthDp (106/122/136dp), bounded
-    // by the real safe window and the space left after the unchanged title/subtitle/circles/footer
-    // neighbours. This narrowly supersedes R03's height-limited rectangular slot for this caller.
-    val tvLogoSide = minOf(
-        tvMetrics.logoWidthDp.dp,
-        (adaptiveUi.screenWidthDp * .22f).dp,
-        (adaptiveUi.screenHeightDp * .24f).dp,
-    )
-    val tvLogoWidth = tvLogoSide
-    val tvLogoHeight = tvLogoSide
+    val tvLogoWidth = tvMetrics.logoWidthDp.dp
+    val tvLogoHeight = tvMetrics.logoHeightDp.dp
     val expandedPanel = isTv || adaptiveUi.screenWidthDp >= 720
+    val avatarShape = RoundedCornerShape(percent = 36)
 
     LaunchedEffect(isTv, activeProfileId, profileIds, showEntryOptions) {
         if (!isTv || profiles.isEmpty() || showEntryOptions) return@LaunchedEffect
@@ -249,7 +237,7 @@ fun ProfilePickerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background),
+            .background(if (isTv) Color(0xFF0F0F0F) else colors.background),
     ) {
         if (showEntryOptions) {
             ProfileEntryOptionsPanel(
@@ -303,92 +291,104 @@ fun ProfilePickerScreen(
                 compactMobile -> 10.dp
                 else -> 8.dp
             }
-            val rowPadding = if (isTv) tvMetrics.rowPaddingDp.dp else 0.dp
 
             if (isTv) {
-                val textMeasurer = rememberTextMeasurer()
-                val density = LocalDensity.current
-                val widestLabelDp = remember(profiles, tvMetrics) {
-                    val style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Black)
-                    val widestPx = (profiles.map { it.displayName } + "اضافة ملف")
-                        .maxOf { textMeasurer.measure(it, style).size.width }
-                    with(density) { widestPx.toDp().value }
-                }
-                val tvItemWidthDp = maxOf(tvMetrics.avatarSizeDp, widestLabelDp + 6f)
-                Column(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
                 ) {
-                    ProfilePickerHeading(
-                        isTv = true,
-                        compactMobile = false,
-                        tvMetrics = tvMetrics,
-                        headerMarkSize = headerMarkSize,
-                        tvLogoWidth = tvLogoWidth,
-                        tvLogoHeight = tvLogoHeight,
-                    )
-
-                    Spacer(Modifier.height(24.dp))
-
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = rowPadding, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(
-                            space = cardGap,
-                            alignment = Alignment.CenterHorizontally,
-                        ),
-                        verticalAlignment = Alignment.CenterVertically,
+                    val viewportHeight = maxHeight
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .heightIn(min = viewportHeight),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        items(items = profiles, key = UserProfile::id) { profile ->
-                            ProfilePickerCard(
-                                profile = profile,
-                                isActive = profile.id == activeProfileId,
-                                isTv = true,
-                                enabled = !isSwitching,
-                                focusRequester = focusRequesters.getValue(profile.id),
-                                cardWidthDp = tvItemWidthDp,
-                                avatarSizeDp = tvMetrics.avatarSizeDp,
-                                focusBorderDp = tvMetrics.focusBorderDp,
-                                onClick = { onSelectProfile(profile) },
-                            )
-                        }
-                        if (profiles.size < ProfileStore.MAX_PROFILES) {
-                            item(key = "add-profile") {
+                        ProfilePickerHeading(
+                            isTv = true,
+                            compactMobile = false,
+                            tvMetrics = tvMetrics,
+                            headerMarkSize = headerMarkSize,
+                            tvLogoWidth = tvLogoWidth,
+                            tvLogoHeight = tvLogoHeight,
+                        )
+
+                        Spacer(Modifier.height(tvMetrics.peopleMarginDp.dp))
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(
+                                space = tvMetrics.cardGapDp.dp,
+                                alignment = Alignment.CenterHorizontally,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(tvMetrics.unitDp.dp),
+                        ) {
+                            profiles.forEach { profile ->
+                                ProfilePickerCard(
+                                    profile = profile,
+                                    isActive = profile.id == activeProfileId,
+                                    isTv = true,
+                                    enabled = !isSwitching,
+                                    focusRequester = focusRequesters.getValue(profile.id),
+                                    cardWidthDp = tvMetrics.cardWidthDp,
+                                    avatarSizeDp = tvMetrics.avatarSizeDp,
+                                    focusBorderDp = tvMetrics.focusBorderDp,
+                                    protected = profile.id in protectedProfileIds,
+                                    nameSizeSp = tvMetrics.nameSizeSp,
+                                    statusSizeSp = tvMetrics.statusSizeSp,
+                                    itemPaddingDp = tvMetrics.itemPaddingDp,
+                                    faceLabelGapDp = tvMetrics.unitDp * 1.32f,
+                                    statusGapDp = tvMetrics.unitDp * .62f,
+                                    statusSlotHeightDp = tvMetrics.unitDp * 1.46f,
+                                    avatarShape = avatarShape,
+                                    onClick = { onSelectProfile(profile) },
+                                )
+                            }
+                            if (profiles.size < ProfileStore.MAX_PROFILES) {
                                 AddProfileCard(
                                     isTv = true,
                                     enabled = !isSwitching,
-                                    cardWidthDp = tvItemWidthDp,
+                                    cardWidthDp = tvMetrics.cardWidthDp,
                                     avatarSizeDp = tvMetrics.avatarSizeDp,
                                     focusBorderDp = tvMetrics.focusBorderDp,
+                                    nameSizeSp = tvMetrics.nameSizeSp,
+                                    itemPaddingDp = tvMetrics.itemPaddingDp,
+                                    faceLabelGapDp = tvMetrics.unitDp * 1.32f,
+                                    avatarShape = avatarShape,
                                     onClick = onCreateProfile,
                                 )
                             }
                         }
+
+                        Spacer(
+                            Modifier.height(
+                                (tvMetrics.peopleMarginDp + tvMetrics.unitDp * 1.7f).dp,
+                            ),
+                        )
+
+                        ProfilePickerFooter(
+                            isTv = true,
+                            tvMetrics = tvMetrics,
+                            enabled = !isSwitching,
+                            entryOptionsRequester = entryOptionsRequester,
+                            onManageProfiles = onManageProfiles,
+                            onOpenEntryOptions = { showEntryOptions = true },
+                        )
+
+                        if (isSwitching || !errorMessage.isNullOrBlank()) {
+                            Spacer(Modifier.height((tvMetrics.unitDp * .75f).dp))
+                            ProfilePickerStatus(
+                                isSwitching = isSwitching,
+                                errorMessage = errorMessage,
+                                isTv = true,
+                                compactMobile = false,
+                                expandedPanel = expandedPanel,
+                            )
+                        }
                     }
-
-                    Spacer(Modifier.height(24.dp))
-
-                    ProfilePickerFooter(
-                        isTv = true,
-                        actionFloorDp = actionFloorDp,
-                        enabled = !isSwitching,
-                        entryOptionsRequester = entryOptionsRequester,
-                        onManageProfiles = onManageProfiles,
-                        onOpenEntryOptions = { showEntryOptions = true },
-                    )
-
-                    Spacer(Modifier.height(13.dp))
-
-                    ProfilePickerStatus(
-                        isSwitching = isSwitching,
-                        errorMessage = errorMessage,
-                        isTv = true,
-                        compactMobile = false,
-                        expandedPanel = expandedPanel,
-                    )
                 }
             } else {
                 Column(
@@ -404,7 +404,7 @@ fun ProfilePickerScreen(
                         headerMarkSize = headerMarkSize,
                     )
 
-                    Spacer(Modifier.height(if (compactMobile) 12.dp else 22.dp))
+                    Spacer(Modifier.height(if (compactMobile) 10.dp else 18.dp))
 
                     BoxWithConstraints(
                         modifier = Modifier
@@ -447,6 +447,14 @@ fun ProfilePickerScreen(
                                     cardWidthDp = gridCardWidth.value,
                                     avatarSizeDp = gridAvatarSize,
                                     focusBorderDp = 2f,
+                                    protected = profile.id in protectedProfileIds,
+                                    nameSizeSp = if (compactMobile) 13.5f else 15f,
+                                    statusSizeSp = if (compactMobile) 9.5f else 10.5f,
+                                    itemPaddingDp = 4f,
+                                    faceLabelGapDp = 8f,
+                                    statusGapDp = 4f,
+                                    statusSlotHeightDp = 18f,
+                                    avatarShape = avatarShape,
                                     onClick = { onSelectProfile(profile) },
                                 )
                             }
@@ -458,6 +466,10 @@ fun ProfilePickerScreen(
                                         cardWidthDp = gridCardWidth.value,
                                         avatarSizeDp = gridAvatarSize,
                                         focusBorderDp = 2f,
+                                        nameSizeSp = if (compactMobile) 13.5f else 15f,
+                                        itemPaddingDp = 4f,
+                                        faceLabelGapDp = 8f,
+                                        avatarShape = avatarShape,
                                         onClick = onCreateProfile,
                                     )
                                 }
@@ -465,29 +477,76 @@ fun ProfilePickerScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(if (compactMobile) 10.dp else 18.dp))
+                    Spacer(Modifier.height(if (compactMobile) 8.dp else 14.dp))
 
                     ProfilePickerFooter(
                         isTv = false,
-                        actionFloorDp = actionFloorDp,
+                        tvMetrics = tvMetrics,
                         enabled = !isSwitching,
                         entryOptionsRequester = entryOptionsRequester,
                         onManageProfiles = onManageProfiles,
                         onOpenEntryOptions = { showEntryOptions = true },
                     )
 
-                    Spacer(Modifier.height(if (compactMobile) 6.dp else 10.dp))
-
-                    ProfilePickerStatus(
-                        isSwitching = isSwitching,
-                        errorMessage = errorMessage,
-                        isTv = false,
-                        compactMobile = compactMobile,
-                        expandedPanel = expandedPanel,
-                    )
+                    if (isSwitching || !errorMessage.isNullOrBlank()) {
+                        Spacer(Modifier.height(if (compactMobile) 6.dp else 8.dp))
+                        ProfilePickerStatus(
+                            isSwitching = isSwitching,
+                            errorMessage = errorMessage,
+                            isTv = false,
+                            compactMobile = compactMobile,
+                            expandedPanel = expandedPanel,
+                        )
+                    }
                 }
             }
+
+            if (onBack != null) {
+                ProfilePickerBackButton(
+                    onBack = onBack,
+                    isTv = isTv,
+                    remDp = tvMetrics.unitDp,
+                    modifier = Modifier
+                        .align(AbsoluteAlignment.TopRight)
+                        .padding(
+                            top = if (isTv) (tvMetrics.unitDp * 2f).dp else 12.dp,
+                            start = if (isTv) (tvMetrics.unitDp * 3.25f).dp else 12.dp,
+                        ),
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun ProfilePickerBackButton(
+    onBack: () -> Unit,
+    isTv: Boolean,
+    remDp: Float,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = CircleShape
+    val size = if (isTv) (remDp * 2.95f).dp else 38.dp
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(LocalHulkV6Colors.current.utility)
+            .border(1.dp, LocalHulkV6Colors.current.rule, shape)
+            .v6FocusEdge(shape, focused, unitDp = unit, isTelevision = isTv)
+            .onFocusChanged { focused = it.isFocused }
+            .semantics(mergeDescendants = true) { contentDescription = "رجوع" }
+            .clickable(role = Role.Button, onClick = onBack),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = null,
+            tint = Color(0xFFDFDACE),
+            modifier = Modifier.size(if (isTv) (remDp * 1.47f).dp else 20.dp),
+        )
     }
 }
 
@@ -500,7 +559,7 @@ private fun ProfilePickerHeading(
     tvLogoWidth: Dp = headerMarkSize,
     tvLogoHeight: Dp = headerMarkSize,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     BrandLogo(
         modifier = Modifier
             .size(
@@ -510,51 +569,103 @@ private fun ProfilePickerHeading(
             .clearAndSetSemantics { },
         contentScale = ContentScale.Fit,
     )
-    Spacer(Modifier.height(if (compactMobile) 6.dp else 10.dp))
+    Spacer(Modifier.height(if (isTv) tvMetrics.logoGapDp.dp else if (compactMobile) 6.dp else 10.dp))
     Text(
-        text = "من يشاهد الان ؟",
+        text = "من يشاهد الان؟",
         color = colors.text,
-        fontSize = if (isTv) tvMetrics.titleSizeSp.sp else if (compactMobile) 23.sp else 26.sp,
-        lineHeight = if (isTv) (tvMetrics.titleSizeSp + 7f).sp else if (compactMobile) 28.sp else 32.sp,
-        fontWeight = FontWeight.Black,
-        textAlign = TextAlign.Center,
-    )
-    Spacer(Modifier.height(if (compactMobile) 3.dp else 6.dp))
-    Text(
-        text = "اختر ملفك الشخصي للمتابعة",
-        color = colors.textMuted,
-        fontSize = if (isTv) tvMetrics.subtitleSizeSp.sp else if (compactMobile) 11.sp else 13.sp,
-        fontWeight = FontWeight.Medium,
+        fontSize = if (isTv) tvMetrics.titleSizeSp.sp else if (compactMobile) 23.sp else 28.sp,
+        lineHeight = if (isTv) (tvMetrics.titleSizeSp * 1.5f).sp else if (compactMobile) 28.sp else 36.sp,
+        fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Center,
     )
 }
 
 @Composable
+private fun ProfilePickerFooterButton(
+    text: String,
+    iconRes: Int,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    isTv: Boolean,
+    fontSizeSp: Float,
+    iconSizeDp: Float,
+    horizontalPaddingDp: Float,
+    verticalPaddingDp: Float,
+    modifier: Modifier = Modifier,
+) {
+    val colors = v6SurfaceColors()
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(LocalHulkV6Colors.current.utility)
+            .border(1.dp, LocalHulkV6Colors.current.rule, shape)
+            .v6FocusEdge(shape, focused && enabled, unitDp = unit, isTelevision = isTv)
+            .onFocusChanged { focused = it.isFocused }
+            .semantics(mergeDescendants = true) { contentDescription = text }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = horizontalPaddingDp.dp, vertical = verticalPaddingDp.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (isTv) (unit * .65f).dp else 6.dp),
+    ) {
+        Text(
+            text = text,
+            color = if (enabled) colors.text else colors.textMuted.copy(alpha = .38f),
+            fontSize = fontSizeSp.sp,
+            lineHeight = (fontSizeSp * 1.7f).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = if (enabled) colors.text else colors.textMuted.copy(alpha = .38f),
+            modifier = Modifier.size(iconSizeDp.dp),
+        )
+    }
+}
+
+@Composable
 private fun ProfilePickerFooter(
     isTv: Boolean,
-    actionFloorDp: Int,
+    tvMetrics: ProfilePickerTvMetrics,
     enabled: Boolean,
     entryOptionsRequester: FocusRequester,
     onManageProfiles: () -> Unit,
     onOpenEntryOptions: () -> Unit,
 ) {
+    val fontSize = if (isTv) tvMetrics.footerFontSizeSp else 12f
+    val iconSize = if (isTv) tvMetrics.footerIconSizeDp else 14f
+    val hPad = if (isTv) tvMetrics.footerHorizontalPaddingDp else 12f
+    val vPad = if (isTv) tvMetrics.footerVerticalPaddingDp else 8f
     Row(
-        horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isTv) tvMetrics.footerGapDp.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EntryActionButton(
+        ProfilePickerFooterButton(
             text = "ادارة الملفات",
+            iconRes = R.drawable.v6_ic_edit,
             onClick = onManageProfiles,
-            outlined = true,
             enabled = enabled,
-            minHeightDp = actionFloorDp,
+            isTv = isTv,
+            fontSizeSp = fontSize,
+            iconSizeDp = iconSize,
+            horizontalPaddingDp = hPad,
+            verticalPaddingDp = vPad,
         )
-        EntryActionButton(
+        ProfilePickerFooterButton(
             text = "خيارات الدخول",
+            iconRes = R.drawable.v6_ic_settingsalt,
             onClick = onOpenEntryOptions,
-            outlined = true,
             enabled = enabled,
-            minHeightDp = actionFloorDp,
+            isTv = isTv,
+            fontSizeSp = fontSize,
+            iconSizeDp = iconSize,
+            horizontalPaddingDp = hPad,
+            verticalPaddingDp = vPad,
             modifier = Modifier.focusRequester(entryOptionsRequester),
         )
     }
@@ -568,25 +679,14 @@ private fun ProfilePickerStatus(
     compactMobile: Boolean,
     expandedPanel: Boolean,
 ) {
-    val colors = LocalHulkColors.current
     when {
-        isSwitching -> Text(
-            text = "جار تبديل الملف الشخصي...",
-            color = colors.goldBright,
-            fontSize = if (isTv) 14.sp else 13.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
+        isSwitching -> LoadingRing(
+            label = "جار تبديل الملف الشخصي...",
         )
         !errorMessage.isNullOrBlank() -> EntryNotice(
             message = errorMessage,
             compact = compactMobile,
             modifier = Modifier.widthIn(max = entryPanelMaxWidthDp(expandedPanel).dp),
-        )
-        else -> Text(
-            text = if (isTv) "حرك بالاسهم واضغط OK مرة واحدة" else "المس الملف الشخصي للمتابعة",
-            color = colors.textMuted.copy(alpha = .78f),
-            fontSize = if (isTv) 12.sp else if (compactMobile) 10.sp else 11.sp,
-            textAlign = TextAlign.Center,
         )
     }
 }
@@ -605,7 +705,7 @@ private fun ProfileEntryOptionsPanel(
     onSelectDefaultProfile: (String?) -> Unit,
     onClose: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val firstFocusRequester = remember { FocusRequester() }
     val panelShape = RoundedCornerShape(if (isTv) 24.dp else 20.dp)
 
@@ -641,9 +741,7 @@ private fun ProfileEntryOptionsPanel(
                     )
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
-                    .clip(panelShape)
-                    .background(colors.surface.copy(alpha = .98f))
-                    .border(1.dp, colors.gold.copy(alpha = .30f), panelShape)
+                    .v6SheetSurface(panelShape)
                     .verticalScroll(rememberScrollState())
                     .padding(
                         horizontal = if (isTv) 24.dp else 18.dp,
@@ -776,7 +874,7 @@ private fun ProfileEntryOptionsPanel(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .width(1.dp)
-                                .background(colors.line.copy(alpha = .35f)),
+                                .background(colors.line),
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             body()
@@ -790,6 +888,14 @@ private fun ProfileEntryOptionsPanel(
                         body()
                     }
                 }
+                Spacer(Modifier.height(if (isTv) 16.dp else 12.dp))
+                EntryActionButton(
+                    text = "حفظ",
+                    onClick = onClose,
+                    primary = true,
+                    minHeightDp = actionFloorDp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -804,7 +910,7 @@ private fun EntryToggleRow(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     Row(
@@ -812,11 +918,13 @@ private fun EntryToggleRow(
             .heightIn(min = 48.dp)
             .focusRequester(focusRequester)
             .clip(shape)
-            .background(if (focused) colors.gold.copy(alpha = .08f) else colors.surfaceRaised.copy(alpha = .55f))
-            .border(
-                if (focused) 2.dp else 1.dp,
-                if (focused) colors.goldBright else Color.White.copy(alpha = .08f),
-                shape,
+            .background(if (focused) LocalHulkV6Colors.current.focusFill else colors.surfaceRaised)
+            .then(
+                if (focused) {
+                    Modifier.v6FocusEdge(shape, true, LocalV6AdaptiveMetrics.current.unitDp, isTv)
+                } else {
+                    Modifier.border(1.dp, LocalHulkV6Colors.current.rule, shape)
+                },
             )
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
@@ -863,7 +971,7 @@ private fun EntryPreferenceRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     Row(
@@ -872,19 +980,22 @@ private fun EntryPreferenceRow(
             .clip(shape)
             .background(
                 when {
-                    selected -> colors.gold.copy(alpha = .12f)
-                    focused -> colors.gold.copy(alpha = .08f)
-                    else -> colors.surfaceRaised.copy(alpha = .55f)
+                    focused -> LocalHulkV6Colors.current.focusFill
+                    selected -> colors.surfaceRaised
+                    else -> colors.surface
                 },
             )
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = when {
-                    focused -> colors.goldBright
-                    selected -> colors.gold.copy(alpha = .55f)
-                    else -> Color.White.copy(alpha = .08f)
+            .then(
+                if (focused) {
+                    Modifier.v6FocusEdge(
+                        shape,
+                        true,
+                        LocalV6AdaptiveMetrics.current.unitDp,
+                        LocalAdaptiveUi.current.isTelevision,
+                    )
+                } else {
+                    Modifier.border(1.dp, LocalHulkV6Colors.current.rule, shape)
                 },
-                shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
@@ -950,50 +1061,61 @@ private fun AddProfileCard(
     cardWidthDp: Float,
     avatarSizeDp: Float,
     focusBorderDp: Float,
+    nameSizeSp: Float,
+    itemPaddingDp: Float,
+    faceLabelGapDp: Float,
+    avatarShape: Shape,
     onClick: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember { mutableStateOf(false) }
     ProfilePickerItemFrame(
+        semanticsLabel = "اضافة ملف",
         isTv = isTv,
         enabled = enabled,
         cardWidthDp = cardWidthDp,
         avatarSizeDp = avatarSizeDp,
-        focusBorderDp = focusBorderDp,
         focused = focused,
-        active = false,
         focusRequester = null,
         onFocusChanged = { focused = it },
         onClick = onClick,
+        paddingDp = itemPaddingDp,
+        avatarShape = avatarShape,
+        reserveStatusSlot = false,
+        statusSlotHeightDp = 0f,
+        faceLabelGapDp = faceLabelGapDp,
+        statusGapDp = 0f,
         avatar = {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (focused) .08f else .04f)),
+                    .clip(avatarShape)
+                    .background(LocalHulkV6Colors.current.utility)
+                    .border(2.dp, LocalHulkV6Colors.current.rule, avatarShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "+",
-                    color = if (focused) colors.goldBright else colors.textMuted,
-                    fontSize = if (isTv) 46.sp else 38.sp,
-                    lineHeight = if (isTv) 50.sp else 42.sp,
-                    fontWeight = FontWeight.Light,
-                    textAlign = TextAlign.Center,
+                Icon(
+                    painter = painterResource(R.drawable.v6_ic_plus),
+                    contentDescription = null,
+                    tint = colors.text,
+                    modifier = Modifier.size((avatarSizeDp * .35f).dp),
                 )
             }
         },
         label = {
             Text(
                 text = "اضافة ملف",
-                color = if (focused) colors.text else colors.textMuted,
-                fontSize = if (isTv) 17.sp else 15.sp,
+                color = colors.text,
+                fontSize = nameSizeSp.sp,
+                lineHeight = (nameSizeSp * 1.5f).sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
+                softWrap = true,
+                modifier = Modifier.fillMaxWidth(),
             )
         },
-        badge = {},
+        status = {},
     )
 }
 
@@ -1007,94 +1129,126 @@ private fun ProfilePickerCard(
     cardWidthDp: Float,
     avatarSizeDp: Float,
     focusBorderDp: Float,
+    protected: Boolean,
+    nameSizeSp: Float,
+    statusSizeSp: Float,
+    itemPaddingDp: Float,
+    faceLabelGapDp: Float,
+    statusGapDp: Float,
+    statusSlotHeightDp: Float,
+    avatarShape: Shape,
     onClick: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember(profile.id) { mutableStateOf(false) }
     ProfilePickerItemFrame(
+        semanticsLabel = profile.displayName,
         isTv = isTv,
         enabled = enabled,
         cardWidthDp = cardWidthDp,
         avatarSizeDp = avatarSizeDp,
-        focusBorderDp = focusBorderDp,
         focused = focused,
-        active = isActive,
         focusRequester = focusRequester,
         onFocusChanged = { focused = it },
         onClick = onClick,
+        paddingDp = itemPaddingDp,
+        avatarShape = avatarShape,
+        reserveStatusSlot = true,
+        statusSlotHeightDp = statusSlotHeightDp,
+        faceLabelGapDp = faceLabelGapDp,
+        statusGapDp = statusGapDp,
         avatar = {
             ProfileAvatar(
                 avatarKey = profile.avatarKey,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape),
+                modifier = Modifier.fillMaxSize(),
                 highlighted = false,
+                shape = avatarShape,
             )
         },
         label = {
             Text(
                 text = profile.displayName,
                 color = colors.text,
-                fontSize = if (isTv) 17.sp else 15.sp,
-                fontWeight = FontWeight.Black,
+                fontSize = nameSizeSp.sp,
+                lineHeight = (nameSizeSp * 1.5f).sp,
+                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 3,
+                softWrap = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        badge = {
-            when {
-                isActive -> Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.gold.copy(alpha = .15f))
-                        .border(1.dp, colors.gold.copy(alpha = .35f), RoundedCornerShape(50))
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
+        status = {
+            val statusText = when {
+                profile.kind == ProfileKind.KIDS -> "الاطفال"
+                protected -> "محمي"
+                profile.isPrimary -> "الرئيسي"
+                else -> null
+            }
+            if (statusText != null) {
+                val iconRes = when {
+                    profile.kind == ProfileKind.KIDS -> R.drawable.v6_ic_kids
+                    protected -> R.drawable.v6_ic_lock
+                    else -> null
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (iconRes != null) {
+                        Icon(
+                            painter = painterResource(iconRes),
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(
+                                if (isTv) (statusSizeSp * 1.3f).dp else 11.dp,
+                            ),
+                        )
+                        Spacer(Modifier.width(if (isTv) (statusSizeSp * .35f).dp else 3.dp))
+                    }
                     Text(
-                        text = "الحالي",
-                        color = colors.goldBright,
-                        fontSize = if (isTv) 11.sp else 10.sp,
-                        fontWeight = FontWeight.Bold,
+                        text = statusText,
+                        color = colors.textMuted,
+                        fontSize = statusSizeSp.sp,
+                        lineHeight = (statusSizeSp * 1.7f).sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
                     )
                 }
-
-                profile.kind == ProfileKind.KIDS -> Text(
-                    text = "اطفال",
-                    color = colors.textMuted,
-                    fontSize = if (isTv) 11.sp else 10.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                )
             }
         },
     )
 }
 
 /**
- * One equal-footprint circular identity slot shared by profiles and Add. The avatar/add circle
- * keeps identical bounds and the label/badge slots are reserved for every item, so focus,
- * current/Kids state or the Add affordance can never change the item geometry.
+ * Shared Astra profile identity slot: rounded-square avatar (36% radius) with compact labels and a
+ * reserved status line for real profiles. Focus draws the pale V6 edge inside the avatar bounds
+ * without oversized inactive rings, scaling or item geometry drift.
  */
 @Composable
 private fun ProfilePickerItemFrame(
+    semanticsLabel: String,
     isTv: Boolean,
     enabled: Boolean,
     cardWidthDp: Float,
     avatarSizeDp: Float,
-    focusBorderDp: Float,
     focused: Boolean,
-    active: Boolean,
     focusRequester: FocusRequester?,
     onFocusChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
+    paddingDp: Float,
+    avatarShape: Shape,
+    reserveStatusSlot: Boolean,
+    statusSlotHeightDp: Float,
+    faceLabelGapDp: Float,
+    statusGapDp: Float,
     avatar: @Composable () -> Unit,
     label: @Composable () -> Unit,
-    badge: @Composable () -> Unit,
+    status: @Composable () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
-    val badgeSlot = if (isTv) 22.dp else 20.dp
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
     Column(
         modifier = Modifier
             .width(cardWidthDp.dp)
@@ -1113,48 +1267,42 @@ private fun ProfilePickerItemFrame(
                     else -> false
                 }
             }
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = if (isTv) 8.dp else 6.dp),
+            .semantics(mergeDescendants = true) { contentDescription = semanticsLabel }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(paddingDp.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
                 .size(avatarSizeDp.dp)
-                .clip(CircleShape)
-                .background(colors.surface.copy(alpha = .72f))
-                .border(
-                    width = when {
-                        focused -> focusBorderDp.dp
-                        active -> 2.dp
-                        else -> 1.dp
-                    },
-                    color = when {
-                        focused -> colors.goldBright
-                        active -> colors.gold.copy(alpha = .65f)
-                        else -> Color.White.copy(alpha = .12f)
-                    },
-                    shape = CircleShape,
-                )
-                .padding(3.dp),
+                .clip(avatarShape)
+                .v6FocusEdge(
+                    shape = avatarShape,
+                    visible = focused,
+                    unitDp = unit,
+                    isTelevision = isTv,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             avatar()
         }
-        Spacer(Modifier.height(if (isTv) 10.dp else 8.dp))
+        Spacer(Modifier.height(faceLabelGapDp.dp))
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
             label()
         }
-        Spacer(Modifier.height(if (isTv) 8.dp else 6.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = badgeSlot),
-            contentAlignment = Alignment.Center,
-        ) {
-            badge()
+        if (reserveStatusSlot) {
+            Spacer(Modifier.height(statusGapDp.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = statusSlotHeightDp.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                status()
+            }
         }
     }
 }

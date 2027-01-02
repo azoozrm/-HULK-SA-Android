@@ -103,6 +103,31 @@ internal fun movieCatalogMinCellWidthDp(screenWidthDp: Int): Float {
 }
 
 /**
+ * R02 Favorites compact TV column policy: the compact 960x540 window uses four balanced larger
+ * poster columns instead of five narrow cards, while wider displays adapt upward normally.
+ */
+internal fun favoritesTvMinCellWidthDp(screenWidthDp: Int): Float {
+    val width = screenWidthDp.coerceAtLeast(1)
+    return when {
+        width <= 960 -> 200f
+        width <= 1366 -> 225f
+        width <= 1600 -> 205f
+        else -> 195f
+    }
+}
+
+/** Shared TV outer margin for Favorites/Search aligned with Home and catalog safe bounds. */
+internal fun tvSectionOuterMarginDp(screenWidthDp: Int, screenHeightDp: Int): Float {
+    val width = screenWidthDp.coerceAtLeast(1).toFloat()
+    val height = screenHeightDp.coerceAtLeast(1).toFloat()
+    val unit = maxOf(11f, minOf(width / 90f, height / 47f, 46f))
+    return maxOf(
+        unit * 3.25f,
+        tvPageSafeInsets(screenWidthDp, screenHeightDp).horizontalDp,
+    )
+}
+
+/**
  * One column policy shared by the actual LazyVerticalGrid layout and the D-pad column arithmetic.
  */
 internal fun movieCatalogColumnCount(
@@ -439,8 +464,21 @@ internal fun TvCatalogGrid(
     val v6HorizontalSpacing = v6CatalogGridHorizontalSpacingDp(v6Family, v6Metrics.unitDp).dp
     val gridHorizontalSpacing = if (v6Catalog) v6HorizontalSpacing else horizontalSpacing
     val gridVerticalSpacing = if (v6Catalog) v6VerticalSpacing else verticalSpacing
-    val gridStartPadding = if (v6Catalog) 0.dp else horizontalContentPadding
-    val gridEndPadding = if (v6Catalog) 0.dp else focusSafeEndPadding
+    val favoritesTvMarginDp = if (destination == MainDestination.FAVORITES && isTelevision) {
+        tvSectionOuterMarginDp(adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp)
+    } else {
+        0f
+    }
+    val gridStartPadding = when {
+        v6Catalog -> 0.dp
+        destination == MainDestination.FAVORITES && isTelevision -> favoritesTvMarginDp.dp
+        else -> horizontalContentPadding
+    }
+    val gridEndPadding = when {
+        v6Catalog -> 0.dp
+        destination == MainDestination.FAVORITES && isTelevision -> favoritesTvMarginDp.dp
+        else -> focusSafeEndPadding
+    }
     val gridBottomPadding = if (v6Catalog) {
         (v6Metrics.unitDp * 1.65f).dp
     } else bottomContentPadding
@@ -752,7 +790,11 @@ internal fun TvCatalogGrid(
             boxedCards -> movieCatalogColumnCount(
                 availableWidthDp = availableGridWidth.value,
                 spacingDp = horizontalSpacing.value,
-                minCellWidthDp = minCellWidth.value,
+                minCellWidthDp = if (destination == MainDestination.FAVORITES) {
+                    favoritesTvMinCellWidthDp(adaptiveUi.screenWidthDp)
+                } else {
+                    minCellWidth.value
+                },
             )
             else -> (((availableGridWidth + horizontalSpacing).value) /
                 (minCellWidth + horizontalSpacing).value)
@@ -807,7 +849,11 @@ internal fun TvCatalogGrid(
             contentPadding = if (isTelevision) {
                 PaddingValues(
                     start = gridStartPadding,
-                    top = if (v6Catalog) 0.dp else gridStartPadding,
+                    top = when {
+                        v6Catalog -> 0.dp
+                        destination == MainDestination.FAVORITES -> 2.dp
+                        else -> gridStartPadding
+                    },
                     end = gridEndPadding,
                     bottom = gridBottomPadding,
                 )

@@ -53,6 +53,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import sa.hulksa.player.ui.theme.v6DisplayCategoryName
 
 private const val FAVORITES_CATEGORY = "__favorites__"
 
@@ -361,7 +362,7 @@ private fun CategoryRow(
         items(categories.size, key = { categories[it].id }) { index ->
             val category = categories[index]
             FocusButton(
-                text = category.name,
+                text = v6DisplayCategoryName(category.name),
                 onClick = { onSelect(category.id) },
                 primary = selectedId == category.id,
             )

@@ -205,7 +205,7 @@ class HorizonGoldR04iPolicyTest {
         assertEquals("202 EVENT ONLY", v6DisplayChannelName("SS: 202 EVENT ONLY"))
         assertEquals("404 HD NEWS", v6DisplayChannelName("  SS : 404 HD NEWS"))
         assertEquals("12 HD", v6DisplayChannelName("AR: SS: 12 HD"))
-        assertEquals("BE: 55 4K", v6DisplayChannelName("BE: 55 4K"))
+        assertEquals("55 4K", v6DisplayChannelName("BE: 55 4K"))
         assertEquals("ARAB: 12 HD", v6DisplayChannelName("ARAB: 12 HD"))
         assertEquals("AR:   ", v6DisplayChannelName("AR:   "))
         assertEquals("12 4K", v6DisplayChannelName("HD: 12 4K"))

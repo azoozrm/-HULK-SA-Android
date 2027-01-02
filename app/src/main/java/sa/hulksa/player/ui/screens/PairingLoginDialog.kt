@@ -63,9 +63,12 @@ import kotlinx.coroutines.withContext
 import sa.hulksa.player.PairingPhase
 import sa.hulksa.player.PairingUiState
 import sa.hulksa.player.ui.components.EntryActionButton
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.components.EntryBackAction
 import sa.hulksa.player.ui.components.EntryNotice
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 
 /**
  * TV-only quick-login dialog aligned with the accepted R07 reference: centered copy inside the
@@ -83,7 +86,7 @@ internal fun PairingLoginDialog(
     onRetry: () -> Unit,
     onRegenerate: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val backRequester = remember { FocusRequester() }
     val retryRequester = remember { FocusRequester() }
     val regenerateRequester = remember { FocusRequester() }
@@ -130,13 +133,15 @@ internal fun PairingLoginDialog(
                     modifier = Modifier
                         .widthIn(max = 720.dp)
                         .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFF11120E))
-                        .border(1.dp, colors.gold.copy(alpha = .42f), shape)
+                        .v6SheetSurface(shape)
                         .padding(horizontal = 28.dp, vertical = 20.dp),
                 ) {
                     when {
                         state.phase == PairingPhase.CREATING -> PairingPreparing(compactHeight)
+                        state.phase == PairingPhase.CLAIMED ->
+                            PairingProgress("جار التحقق من الموافقة على الجوال", compactHeight)
+                        state.phase == PairingPhase.CONSUMING ->
+                            PairingProgress("جار اتمام تسجيل الدخول", compactHeight)
                         waiting -> Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -192,9 +197,7 @@ internal fun PairingLoginDialog(
                     modifier = Modifier
                         .widthIn(max = 560.dp)
                         .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFF11120E))
-                        .border(1.dp, colors.gold.copy(alpha = .42f), shape)
+                        .v6SheetSurface(shape)
                         .padding(
                             horizontal = if (compactHeight) 22.dp else 26.dp,
                             vertical = if (compactHeight) 12.dp else 18.dp,
@@ -202,6 +205,10 @@ internal fun PairingLoginDialog(
                 ) {
                     when {
                         state.phase == PairingPhase.CREATING -> PairingPreparing(compactHeight)
+                        state.phase == PairingPhase.CLAIMED ->
+                            PairingProgress("جار التحقق من الموافقة على الجوال", compactHeight)
+                        state.phase == PairingPhase.CONSUMING ->
+                            PairingProgress("جار اتمام تسجيل الدخول", compactHeight)
                         waiting -> Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -247,7 +254,7 @@ internal fun PairingLoginDialog(
 
 @Composable
 private fun PairingPreparing(compactHeight: Boolean) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
@@ -268,12 +275,35 @@ private fun PairingPreparing(compactHeight: Boolean) {
 }
 
 @Composable
+private fun PairingProgress(text: String, compactHeight: Boolean) {
+    val v6 = LocalHulkV6Colors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(if (compactHeight) 22.dp else 26.dp),
+            color = v6.action,
+            strokeWidth = 2.dp,
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = text,
+            color = v6.text,
+            fontSize = if (compactHeight) 14.sp else 16.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
 private fun PairingCopyColumn(
     state: PairingUiState,
     compactHeight: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val titleSize = if (compactHeight) 24.sp else 28.sp
     Column(
         modifier = modifier,
@@ -325,8 +355,8 @@ private fun PairingCopyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(codeShape)
-                .background(Color(0xFF1A1B15))
-                .border(1.dp, colors.gold.copy(alpha = .25f), codeShape)
+                .background(LocalHulkV6Colors.current.raised)
+                .border(1.dp, LocalHulkV6Colors.current.rule, codeShape)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -368,7 +398,7 @@ private fun PairingQrColumn(
     compactHeight: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -390,7 +420,7 @@ private fun PairingQrColumn(
 
 @Composable
 private fun PairingExpiryPill(deadlineElapsedRealtimeMs: Long?) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val remaining by produceState(
         initialValue = pairingRemainingSeconds(
             deadlineElapsedRealtimeMs = deadlineElapsedRealtimeMs,
@@ -488,7 +518,7 @@ private fun PairingDialogActions(
     onRetry: () -> Unit,
     onRegenerate: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val waiting = state.phase == PairingPhase.WAITING && state.message == null
     val hasRetry = state.canRetry
     // The accepted R07 waiting state keeps "انشاء رمز جديد" available next to رجوع; regeneration

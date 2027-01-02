@@ -4,7 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,14 +45,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,12 +69,22 @@ import kotlinx.coroutines.launch
 import sa.hulksa.player.data.ProfileStore
 import sa.hulksa.player.model.ProfileKind
 import sa.hulksa.player.model.UserProfile
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.components.EntryActionButton
 import sa.hulksa.player.ui.components.EntryBackAction
 import sa.hulksa.player.ui.components.EntryNotice
 import sa.hulksa.player.ui.components.HulkTextField
 import sa.hulksa.player.ui.components.entryPanelMaxWidthDp
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
+
+/** Destructive profile deletion stays unavailable for the primary profile and the last profile. */
+internal fun canDeleteProfile(profile: UserProfile, profileCount: Int): Boolean =
+    !profile.isPrimary && profileCount > 1
 
 @Composable
 fun AdaptiveProfileManagementScreen(
@@ -86,17 +104,38 @@ fun AdaptiveProfileManagementScreen(
     onManagePin: (UserProfile) -> Unit,
     onClose: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var editingProfile by remember { mutableStateOf<UserProfile?>(null) }
     var creating by remember(startCreating) { mutableStateOf(startCreating) }
     var name by remember { mutableStateOf("") }
     var avatarKey by remember { mutableStateOf(PROFILE_AVATARS.first()) }
     var profileKind by remember { mutableStateOf(ProfileKind.STANDARD) }
     var error by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteProfile by remember { mutableStateOf<UserProfile?>(null) }
+    var restoreDeleteFocusProfileId by remember { mutableStateOf<String?>(null) }
     var operationInProgress by remember { mutableStateOf(false) }
     val operationScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val activeFocusRequester = remember(activeProfileId) { FocusRequester() }
+    val profileIds = remember(profiles) { profiles.map(UserProfile::id) }
+    val deleteRequesters = remember(profileIds) {
+        profileIds.associateWith { FocusRequester() }
+    }
+
+    fun deleteFallbackProfileId(targetId: String): String? {
+        val remaining = profiles.filterNot { it.id == targetId }
+        if (remaining.isEmpty()) return null
+        val removedIndex = profiles.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
+        return remaining.getOrNull(removedIndex.coerceAtMost(remaining.lastIndex))?.id
+            ?: remaining.last().id
+    }
+
+    val dismissDeleteConfirmation: () -> Unit = {
+        if (!operationInProgress) {
+            restoreDeleteFocusProfileId = pendingDeleteProfile?.id
+            pendingDeleteProfile = null
+        }
+    }
 
     fun normalizedAvatar(raw: String) = raw.takeIf { it in PROFILE_AVATARS } ?: PROFILE_AVATARS.first()
 
@@ -128,9 +167,34 @@ fun AdaptiveProfileManagementScreen(
         runCatching { activeFocusRequester.requestFocus() }
     }
 
+    val deleteModalOpen = !creating && editingProfile == null && pendingDeleteProfile != null
+    LaunchedEffect(pendingDeleteProfile, restoreDeleteFocusProfileId, profiles) {
+        val target = pendingDeleteProfile
+        if (target != null && profiles.none { it.id == target.id }) {
+            pendingDeleteProfile = null
+            restoreDeleteFocusProfileId = target.id
+            return@LaunchedEffect
+        }
+        if (pendingDeleteProfile == null && restoreDeleteFocusProfileId != null) {
+            val restoreId = restoreDeleteFocusProfileId
+            withFrameNanos { }
+            val exact = deleteRequesters[restoreId]?.let { requester ->
+                runCatching { requester.requestFocus() }.getOrDefault(false)
+            } ?: false
+            if (!exact) {
+                val fallbackId = restoreId?.let(::deleteFallbackProfileId)
+                val fallback = fallbackId?.let { deleteRequesters[it] }?.let { requester ->
+                    runCatching { requester.requestFocus() }.getOrDefault(false)
+                } ?: false
+                if (!fallback) runCatching { activeFocusRequester.requestFocus() }
+            }
+            restoreDeleteFocusProfileId = null
+        }
+    }
+
     BackHandler(enabled = operationInProgress) { Unit }
 
-    BackHandler(enabled = !operationInProgress && (creating || editingProfile != null)) {
+    BackHandler(enabled = !operationInProgress && pendingDeleteProfile == null && (creating || editingProfile != null)) {
         creating = false
         editingProfile = null
         error = null
@@ -209,6 +273,7 @@ fun AdaptiveProfileManagementScreen(
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
+                .then(if (deleteModalOpen) Modifier.clearAndSetSemantics { } else Modifier)
                 .safeDrawingPadding(),
         ) {
             val phone = !isTv && maxWidth < 600.dp
@@ -301,7 +366,10 @@ fun AdaptiveProfileManagementScreen(
 
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.widthIn(max = maxContentWidth).fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .widthIn(max = maxContentWidth)
+                        .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(if (isTv) 13.dp else 10.dp),
                 ) {
                     items(profiles, key = UserProfile::id) { profile ->
@@ -312,38 +380,197 @@ fun AdaptiveProfileManagementScreen(
                             profileCount = profiles.size,
                             isTv = isTv,
                             focusRequester = if (profile.id == activeProfileId) activeFocusRequester else null,
+                            deleteRequester = deleteRequesters[profile.id],
                             onSelect = { if (!operationInProgress) onSelect(profile) },
                             onEdit = { if (!operationInProgress) openEdit(profile) },
                             onPin = { if (!operationInProgress) onManagePin(profile) },
                             onDelete = {
                                 if (!operationInProgress) {
-                                    operationInProgress = true
-                                    operationScope.launch {
-                                        try {
-                                            if (!onDelete(profile.id)) {
-                                                error = "تعذر حذف الملف الشخصي"
-                                            }
-                                        } catch (cancelled: CancellationException) {
-                                            throw cancelled
-                                        } catch (_: Exception) {
-                                            error = "تعذر حذف الملف الشخصي"
-                                        } finally {
-                                            operationInProgress = false
-                                        }
-                                    }
+                                    restoreDeleteFocusProfileId = null
+                                    pendingDeleteProfile = profile
                                 }
                             },
                         )
                     }
                 }
+                if (profiles.size >= ProfileStore.MAX_PROFILES) {
+                    Spacer(Modifier.height(if (isTv) 12.dp else 9.dp))
+                    EntryNotice(
+                        message = "وصلت إلى الحد الأقصى لعدد الملفات الشخصية",
+                        compact = !isTv,
+                        modifier = Modifier.widthIn(max = maxContentWidth),
+                    )
+                }
+            }
+        }
+        pendingDeleteProfile?.let { target ->
+            if (!creating && editingProfile == null) {
+                DeleteProfileConfirmation(
+                    profile = target,
+                    isTv = isTv,
+                    operationInProgress = operationInProgress,
+                    canConfirm = canDeleteProfile(target, profiles.size) && !operationInProgress,
+                    onDismiss = dismissDeleteConfirmation,
+                    onConfirm = {
+                        if (!operationInProgress) {
+                            if (!canDeleteProfile(target, profiles.size)) {
+                                dismissDeleteConfirmation()
+                            } else {
+                                val fallbackId = deleteFallbackProfileId(target.id)
+                                operationInProgress = true
+                                operationScope.launch {
+                                    var succeeded = false
+                                    try {
+                                        if (!onDelete(target.id)) {
+                                            error = "تعذر حذف الملف الشخصي"
+                                        } else {
+                                            error = null
+                                            succeeded = true
+                                        }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        error = "تعذر حذف الملف الشخصي"
+                                    } finally {
+                                        operationInProgress = false
+                                        pendingDeleteProfile = null
+                                        restoreDeleteFocusProfileId = if (succeeded) fallbackId else target.id
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
             }
         }
     }
 }
 
 @Composable
+private fun DeleteProfileConfirmation(
+    profile: UserProfile,
+    isTv: Boolean,
+    operationInProgress: Boolean,
+    canConfirm: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    val cancelRequester = remember(profile.id) { FocusRequester() }
+    val confirmRequester = remember(profile.id) { FocusRequester() }
+    val shape = RoundedCornerShape((metrics.unitDp * 1.85f).coerceIn(14f, 30f).dp)
+    var dialogPlaced by remember(profile.id) { mutableStateOf(false) }
+    LaunchedEffect(profile.id, dialogPlaced) {
+        if (!dialogPlaced) return@LaunchedEffect
+        repeat(3) {
+            withFrameNanos { }
+            val focused = runCatching { cancelRequester.requestFocus() }.getOrDefault(false)
+            if (focused) return@LaunchedEffect
+        }
+    }
+    BackHandler(enabled = !operationInProgress) { onDismiss() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xB8030303))
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                event.type == KeyEventType.KeyDown &&
+                    (event.key == Key.Tab ||
+                        event.key == Key.DirectionUp ||
+                        event.key == Key.DirectionDown)
+            }
+            .testTag("v6-profile-delete-dialog-scrim"),
+        contentAlignment = Alignment.Center,
+    ) {
+            Column(
+                Modifier
+                    .padding(18.dp)
+                    .widthIn(max = if (isTv) 520.dp else 380.dp)
+                    .fillMaxWidth()
+                    .v6SheetSurface(shape)
+                    .focusGroup()
+                    .onGloballyPositioned { dialogPlaced = true }
+                    .testTag("v6-profile-delete-dialog")
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .padding(horizontal = if (isTv) 26.dp else 20.dp, vertical = if (isTv) 22.dp else 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "حذف الملف؟",
+                    color = v6.text,
+                    fontSize = if (isTv) 22.sp else 19.sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = profile.displayName,
+                    color = v6.secondary,
+                    fontSize = if (isTv) 14.sp else 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "سيتم حذف هذا الملف الشخصي وبياناته المرتبطة به",
+                    color = v6.hint,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EntryBackAction(
+                        onClick = { if (!operationInProgress) onDismiss() },
+                        minHeightDp = movieActionHeightDp(isTv = isTv, compactHeight = false),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(cancelRequester)
+                            .focusProperties {
+                                up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                                left = FocusRequester.Cancel
+                                right = confirmRequester
+                            },
+                    )
+                    EntryActionButton(
+                        text = "حذف",
+                        onClick = {
+                            if (!operationInProgress && canConfirm) onConfirm()
+                        },
+                        danger = true,
+                        enabled = canConfirm && !operationInProgress,
+                        minHeightDp = movieActionHeightDp(isTv = isTv, compactHeight = false),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(confirmRequester)
+                            .focusProperties {
+                                up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                                left = cancelRequester
+                                right = FocusRequester.Cancel
+                            },
+                    )
+                }
+            }
+    }
+}
+
+@Composable
 private fun ManagementHeading(isTv: Boolean) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column {
         Text(
             "الملفات الشخصية",
@@ -407,7 +634,7 @@ private fun AdaptiveProfileEditor(
     onSave: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val nameFocus = remember(creating) { FocusRequester() }
 
     LaunchedEffect(isTv, creating) {
@@ -490,10 +717,10 @@ private fun AdaptiveProfileEditor(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (kind == ProfileKind.KIDS) colors.gold.copy(alpha = .14f) else colors.surfaceRaised)
+                        .background(if (kind == ProfileKind.KIDS) LocalHulkV6Colors.current.tint else LocalHulkV6Colors.current.raised)
                         .border(
                             1.dp,
-                            if (kind == ProfileKind.KIDS) colors.gold.copy(alpha = .34f) else Color.White.copy(alpha = .09f),
+                            LocalHulkV6Colors.current.rule,
                             RoundedCornerShape(50),
                         )
                         .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -512,6 +739,7 @@ private fun AdaptiveProfileEditor(
                 value = name,
                 onValueChange = onNameChange,
                 label = "اسم الملف الشخصي",
+                v6Style = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),
             )
             Spacer(Modifier.height(if (phoneLandscape) 10.dp else if (isTv) 18.dp else 15.dp))
@@ -571,9 +799,7 @@ private fun AdaptiveProfileEditor(
                 modifier = Modifier
                     .widthIn(max = 900.dp)
                     .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(colors.surface.copy(alpha = .98f))
-                    .border(1.dp, colors.gold.copy(alpha = .26f), cardShape)
+                    .v6SheetSurface(cardShape)
                     .padding(horizontal = 34.dp, vertical = 25.dp),
             ) {
                 Row(
@@ -647,9 +873,7 @@ private fun AdaptiveProfileEditor(
                 modifier = Modifier
                     .widthIn(max = cardMax)
                     .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(colors.surface.copy(alpha = .98f))
-                    .border(1.dp, colors.gold.copy(alpha = .26f), cardShape)
+                    .v6SheetSurface(cardShape)
                     .padding(
                         horizontal = 20.dp,
                         vertical = if (phoneLandscape) 14.dp else 20.dp,
@@ -728,22 +952,20 @@ private fun ProfileKindChoice(
     isTv: Boolean,
     onClick: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember(title) { mutableStateOf(false) }
     val shape = RoundedCornerShape(if (isTv) 16.dp else 13.dp)
     Column(
         modifier = Modifier
             .widthIn(min = if (isTv) 180.dp else 150.dp, max = 260.dp)
             .clip(shape)
-            .background(if (selected) colors.gold.copy(alpha = .14f) else colors.surfaceRaised)
-            .border(
-                if (focused) 2.dp else 1.dp,
-                when {
-                    focused -> colors.goldBright
-                    selected -> colors.gold.copy(alpha = .50f)
-                    else -> Color.White.copy(alpha = .09f)
+            .background(if (selected) LocalHulkV6Colors.current.tint else LocalHulkV6Colors.current.raised)
+            .then(
+                if (focused) {
+                    Modifier.v6FocusEdge(shape, true, LocalV6AdaptiveMetrics.current.unitDp, isTv)
+                } else {
+                    Modifier.border(1.dp, LocalHulkV6Colors.current.rule, shape)
                 },
-                shape,
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled, onClick = onClick)
@@ -776,22 +998,23 @@ private fun ManagementProfileCard(
     profileCount: Int,
     isTv: Boolean,
     focusRequester: FocusRequester?,
+    deleteRequester: FocusRequester?,
     onSelect: () -> Unit,
     onEdit: () -> Unit,
     onPin: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val shape = RoundedCornerShape(if (isTv) 19.dp else 16.dp)
-    val canDelete = !profile.isPrimary && profileCount > 1
+    val canDelete = canDeleteProfile(profile, profileCount)
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val compact = !isTv && maxWidth < 700.dp
         val card = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (active) colors.gold.copy(alpha = .07f) else colors.surface.copy(alpha = .97f))
-            .border(1.dp, if (active) colors.gold.copy(alpha = .46f) else Color.White.copy(alpha = .09f), shape)
+            .background(if (active) LocalHulkV6Colors.current.tint else LocalHulkV6Colors.current.sheet)
+            .border(1.dp, LocalHulkV6Colors.current.rule, shape)
             .padding(horizontal = if (isTv) 19.dp else 14.dp, vertical = if (isTv) 14.dp else 13.dp)
 
         if (compact) {
@@ -840,6 +1063,7 @@ private fun ManagementProfileCard(
                                 "حذف",
                                 false,
                                 danger = true,
+                                focusRequester = deleteRequester,
                                 modifier = Modifier.weight(1f),
                                 onClick = onDelete,
                             )
@@ -860,7 +1084,15 @@ private fun ManagementProfileCard(
                         onClick = onPin,
                     )
                     ManagementAction("تعديل", isTv, secondary = true, onClick = onEdit)
-                    if (canDelete) ManagementAction("حذف", isTv, danger = true, onClick = onDelete)
+                    if (canDelete) {
+                        ManagementAction(
+                            "حذف",
+                            isTv,
+                            danger = true,
+                            focusRequester = deleteRequester,
+                            onClick = onDelete,
+                        )
+                    }
                 }
             }
         }
@@ -875,7 +1107,7 @@ private fun ManagementIdentity(
     isTv: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         ProfileAvatarArtwork(
             avatarKey = profile.avatarKey,
@@ -943,7 +1175,7 @@ private fun ManagementAvatarChoice(
     compact: Boolean,
     onClick: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember(key) { mutableStateOf(false) }
     val size = when {
         compact -> 44.dp
@@ -954,10 +1186,16 @@ private fun ManagementAvatarChoice(
         Modifier
             .size(size)
             .clip(CircleShape)
-            .border(
-                if (focused || selected) 2.dp else 0.dp,
-                if (focused || selected) colors.goldBright else Color.Transparent,
-                CircleShape,
+            .then(
+                if (focused) {
+                    Modifier.v6FocusEdge(CircleShape, true, LocalV6AdaptiveMetrics.current.unitDp, isTv)
+                } else {
+                    Modifier.border(
+                        if (selected) 2.dp else 0.dp,
+                        if (selected) colors.gold else Color.Transparent,
+                        CircleShape,
+                    )
+                },
             )
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->

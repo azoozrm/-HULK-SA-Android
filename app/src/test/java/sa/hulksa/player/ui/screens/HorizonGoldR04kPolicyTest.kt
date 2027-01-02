@@ -236,25 +236,25 @@ class HorizonGoldR04kPolicyTest {
         }
         assertEquals("Dune: Part Two 4K", v6DisplayTitle("Dune: Part Two 4K"))
 
-        // Channel mode keeps the frozen build-78 grammar: new title-only tags never strip.
+        // R02-FIX2 owner update: provider metadata tags use one application-wide policy.
         val arInS = v6DisplayChannel("AR-IN-S: CHANNEL SHOULD NOT STRIP ON CHANNEL TYPE")
-        assertEquals("AR-IN-S: CHANNEL SHOULD NOT STRIP ON CHANNEL TYPE", arInS.text)
-        assertEquals("AR-IN-S: CHANNEL SHOULD NOT STRIP ON CHANNEL TYPE", arInS.primaryText)
-        assertTrue(arInS.sourceTags.isEmpty())
+        assertEquals("CHANNEL SHOULD NOT STRIP ON CHANNEL TYPE", arInS.text)
+        assertEquals("CHANNEL SHOULD NOT STRIP ON CHANNEL TYPE", arInS.primaryText)
+        assertEquals(listOf("AR-IN-S"), arInS.sourceTags)
         assertTrue(arInS.qualityTags.isEmpty())
-        assertEquals("AR-IN-S: CHANNEL SHOULD NOT STRIP ON CHANNEL TYPE",
+        assertEquals("CHANNEL SHOULD NOT STRIP ON CHANNEL TYPE",
             v6DisplayChannelName("AR-IN-S: CHANNEL SHOULD NOT STRIP ON CHANNEL TYPE"))
 
         val krd = v6DisplayChannel("KRD-S: 55 HD")
-        assertEquals("KRD-S: 55 HD", krd.text)
-        assertEquals("KRD-S", krd.primaryText)
+        assertEquals("55 HD", krd.text)
+        assertEquals("55", krd.primaryText)
         assertEquals(listOf("HD"), krd.qualityTags)
         assertEquals(listOf("55"), krd.channelNumbers)
-        assertTrue(krd.sourceTags.isEmpty())
-        assertEquals("KRD-S: 55 HD", v6DisplayChannelName("KRD-S: 55 HD"))
+        assertEquals(listOf("KRD-S"), krd.sourceTags)
+        assertEquals("55 HD", v6DisplayChannelName("KRD-S: 55 HD"))
 
         assertTrue(v6DisplayText("AR-IN-S: Tiger", V6DisplayTextType.TITLE).text == "Tiger")
-        assertTrue(v6DisplayText("AR-IN-S: Tiger", V6DisplayTextType.CHANNEL).text == "AR-IN-S: Tiger")
+        assertTrue(v6DisplayText("AR-IN-S: Tiger", V6DisplayTextType.CHANNEL).text == "Tiger")
 
         // Build-78 protected channel metadata regression fixtures.
         val bein = v6DisplayChannel("SA: beIN 4K 3840p (EVENT ONLY)")

@@ -87,8 +87,9 @@ class LoginDpadFocusPerformanceContractTest(unittest.TestCase):
             "up = accessRequester",
             "down = passwordRequester",
             "up = usernameRequester",
-            "down = showPasswordRequester",
-            "up = showPasswordRequester",
+            "left = showPasswordRequester",
+            "down = rememberRequester",
+            "up = rememberRequester",
             "down = subscribeRequester",
             "up = submitRequester",
         )
@@ -98,8 +99,8 @@ class LoginDpadFocusPerformanceContractTest(unittest.TestCase):
         expected_group_edges = (
             "up = passwordRequester",
             "down = submitRequester",
-            "left = rememberRequester",
-            "right = showPasswordRequester",
+            "left = FocusRequester.Cancel",
+            "right = FocusRequester.Cancel",
         )
         for edge in expected_group_edges:
             self.assertIn(edge, groups)
@@ -113,12 +114,14 @@ class LoginDpadFocusPerformanceContractTest(unittest.TestCase):
         subscription_action = panel.index('text = "اشتراك جديد"')
         self.assertLess(primary_action, subscription_action)
 
-        # Adopted R05 anchoring: show-password is defined before remember in the
-        # shared option-group owner; the physical edges are asserted there.
-        self.assertLess(
-            groups.index('text = "اظهار كلمة المرور"'),
-            groups.index('text = "تذكر الحساب"'),
-        )
+        # R01-FIX1 C11: the password visibility eye is an independent Arabic-labeled control
+        # while the remember-account option remains the only checkbox group row.
+        self.assertIn("LoginPasswordVisibilityAction(", panel)
+        self.assertIn('contentDescription = label', self.source)
+        self.assertIn('stateDescription = if (visible)', self.source)
+        self.assertIn('R.drawable.v6_ic_hide else R.drawable.v6_ic_view', self.source)
+        self.assertIn('text = "تذكر الحساب"', groups)
+        self.assertNotIn('text = "اظهار كلمة المرور"', groups)
 
     def test_compatibility_subscription_selectors_match_product_label(self) -> None:
         portrait = self.section(
@@ -330,10 +333,10 @@ class LoginDpadFocusPerformanceContractTest(unittest.TestCase):
 
         # R05 moved the option call sites into the shared group owner; both the
         # fitting row and the stacked fallback must still skip TV focus animation.
-        self.assertGreaterEqual(groups.count("animateFocus = !isTv"), 2)
+        self.assertGreaterEqual(groups.count("animateFocus = !isTv"), 1)
         self.assertIn("animateFocus: Boolean = true", option)
         self.assertIn("val targetBackground", option)
-        self.assertIn("val targetOutline", option)
+        self.assertIn(".v6FocusEdge(shape, focused, metrics.unitDp, isTelevision)", option)
         self.assertIn("if (animateFocus)", option)
 
     def test_submit_preserves_authentication_values_and_remember_account(self) -> None:

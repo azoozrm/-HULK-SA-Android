@@ -7,6 +7,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.ui.graphics.vector.ImageVector
 import sa.hulksa.player.data.FavoriteMutationOutcome
 import sa.hulksa.player.data.FavoriteMutationStatus
+import sa.hulksa.player.ui.theme.v6DisplayTitle
 
 internal enum class FavoriteFeedbackGlyph {
     ADDED,
@@ -33,13 +34,15 @@ internal data class FavoriteFeedback(
 internal fun favoriteMutationFeedback(
     outcome: FavoriteMutationOutcome,
     title: String,
-): FavoriteFeedback? = when (outcome.status) {
+): FavoriteFeedback? {
+    val displayTitle = v6DisplayTitle(title)
+    return when (outcome.status) {
     FavoriteMutationStatus.APPLIED_ADDED -> FavoriteFeedback(
-        message = "تمت اضافة $title الى المفضلة",
+        message = "تمت اضافة $displayTitle الى المفضلة",
         glyph = FavoriteFeedbackGlyph.ADDED,
     )
     FavoriteMutationStatus.APPLIED_REMOVED -> FavoriteFeedback(
-        message = "تمت ازالة $title من المفضلة",
+        message = "تمت ازالة $displayTitle من المفضلة",
         glyph = FavoriteFeedbackGlyph.REMOVED,
     )
     FavoriteMutationStatus.PERSISTENCE_FAILED -> FavoriteFeedback(
@@ -51,6 +54,7 @@ internal fun favoriteMutationFeedback(
     FavoriteMutationStatus.OWNER_CHANGED,
     FavoriteMutationStatus.THROTTLED,
     -> null
+    }
 }
 
 /**

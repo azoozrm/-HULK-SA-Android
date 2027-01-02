@@ -67,6 +67,29 @@ data class HulkV6Colors(
 val LocalHulkColors = staticCompositionLocalOf { HulkColors() }
 val LocalHulkV6Colors = staticCompositionLocalOf { HulkV6Colors() }
 
+/**
+ * Legacy field-name view over the V6 token layer for screens migrated in Batch 02.
+ *
+ * The property names stay stable for callers that still read `colors.gold`, `colors.surface`,
+ * `colors.line` and friends while the rendered values become the approved Horizon Gold matte
+ * neutral palette. Unported callers keep [LocalHulkColors] and its accepted defaults.
+ */
+internal fun HulkV6Colors.asLegacySurfacePalette(): HulkColors = HulkColors(
+    gold = action,
+    goldBright = remote,
+    goldDeep = Color(0xFF9A7A23),
+    background = canvas,
+    surface = sheet,
+    surfaceRaised = raised,
+    text = text,
+    textMuted = secondary,
+    line = rule,
+    danger = negative,
+)
+
+@Composable
+fun v6SurfaceColors(): HulkColors = LocalHulkV6Colors.current.asLegacySurfacePalette()
+
 @Composable
 fun HulkTheme(content: @Composable () -> Unit) {
     val colors = HulkColors()
@@ -211,6 +234,7 @@ fun v6BidiIsolate(text: String): String {
 internal enum class V6DisplayTextType {
     TITLE,
     CHANNEL,
+    CATEGORY,
 }
 
 /**
@@ -294,7 +318,7 @@ private val V6_SOURCE_TAG_SET = setOf(
     "AR", "AR-TR", "AR-TR-D", "AR-TR-S", "AR-DUB", "AR-EG", "AR-CAM", "AR-DOC-S",
     "AR-AS-S", "AR-DE", "AR-SUBS", "AR-PTV", "AR-KH", "IN", "IN-PI", "DE", "SH",
     "WIT", "SS", "SA", "NM", "AR-IN-S", "AR-ANM-S", "AR-007", "AR-MA", "AR-POD",
-    "AR-SHAM", "KRD-S", "NF",
+    "AR-SHAM", "KRD-S", "NF", "BE", "ES", "NL", "PL", "PT", "RO", "RS", "AZ", "UK",
 )
 
 private val V6_QUALITY_TAG_SET = setOf(
@@ -322,10 +346,8 @@ private fun extractChannelPresentation(cleaned: String): V6DisplayText {
         numbers += match.groupValues[1]
         " "
     }
-    val primary = withoutNumbers
-        .replace(Regex("\\s+"), " ")
+    val primary = v6CollapseWhitespace(v6StripEmptyBrackets(withoutNumbers))
         .trim(' ', '\t', '-', ':', '|', '/', '\u00A0')
-        .trim()
         .ifBlank { numbers.joinToString(" ").ifBlank { cleaned } }
     return V6DisplayText(
         text = cleaned,
@@ -333,6 +355,579 @@ private fun extractChannelPresentation(cleaned: String): V6DisplayText {
         qualityTags = quality,
         channelNumbers = numbers,
     )
+}
+
+private val V6_UNIFIED_EXTRA_SOURCE_TAGS = listOf(
+    "BE", "ES", "NL", "PL", "PT", "RO", "RS", "AZ", "UK",
+)
+private val V6_LANGUAGE_NAME_TAGS = listOf(
+    "ARABIC", "ENGLISH", "TURKISH", "FRENCH",
+    "عربي", "عربية", "انجليزي", "انجليزية", "تركي", "تركية", "فرنسي", "فرنسية",
+    "إنجليزي", "إنجليزية",
+)
+private const val V6_GEOMETRIC_DECORATION_CHARS = "▼▲▶◀▸▾►◄◆◇■□▪▫●○"
+private val V6_TRAILING_QUALITY_EXCLUSIONS = setOf(
+    "HD", "FHD", "UHD", "4K", "8K", "4K-AR", "4K-EN", "4K-FR", "4K-TR", "4K-ES",
+    "4K-FR-HDR", "8K-AR", "8K-EN",
+)
+// Tags that are also ordinary title words in at least one supported language. They only act as
+// metadata when an explicit metadata delimiter supplies context, never as untouched title words.
+private val V6_NATURAL_WORD_TAGS = setOf("BE", "DE", "EN", "ES", "IN", "WIT")
+private val V6_LANGUAGE_NAME_TAG_SET: Set<String> =
+    V6_LANGUAGE_NAME_TAGS.mapTo(HashSet()) { it.uppercase(Locale.ROOT) }
+private val V6_LEADING_METADATA_TAGS: Set<String> =
+    (V6_PROVIDER_TAGS + V6_UNIFIED_EXTRA_SOURCE_TAGS + V6_LANGUAGE_NAME_TAGS)
+        .mapTo(HashSet()) { it.uppercase(Locale.ROOT) }
+private val V6_TRAILING_METADATA_TAGS: Set<String> =
+    (V6_PROVIDER_TAGS + V6_UNIFIED_EXTRA_SOURCE_TAGS)
+        .mapTo(HashSet()) { it.uppercase(Locale.ROOT) }
+        .also { tags -> tags.removeAll(V6_TRAILING_QUALITY_EXCLUSIONS) }
+private val V6_INTERNAL_METADATA_TAGS: Set<String> =
+    (V6_PROVIDER_TAGS + V6_UNIFIED_EXTRA_SOURCE_TAGS)
+        .mapTo(HashSet()) { it.uppercase(Locale.ROOT) }
+        .also { tags -> tags.removeAll(V6_TRAILING_QUALITY_EXCLUSIONS) }
+private const val V6_DISPLAY_EDGE_SEPARATORS = "|: /\\,–—·•_-"
+
+private data class V6CleanDisplayName(
+    val text: String,
+    val removedTags: List<String>,
+)
+
+private fun v6IsDisplayWhitespace(c: Char): Boolean = c.isWhitespace() || c == '\u00A0'
+
+private fun v6IsDisplayWhitespaceCodePoint(cp: Int): Boolean =
+    Character.isWhitespace(cp) || cp == 0x00A0
+
+private fun v6IsEmojiLikeCodePoint(cp: Int): Boolean =
+    cp in 0x1F000..0x1FAFF ||
+        cp in 0x2600..0x27BF ||
+        cp in 0x2B00..0x2BFF ||
+        cp in 0x2300..0x23FF ||
+        cp in 0x2190..0x21FF ||
+        cp == 0xFE0F ||
+        cp == 0xFE0E ||
+        cp == 0x200D ||
+        cp == 0x20E3
+
+private fun v6IsEmojiBaseCodePoint(cp: Int): Boolean =
+    cp in 0x1F000..0x1FAFF ||
+        cp in 0x2600..0x27BF ||
+        cp in 0x2B00..0x2BFF ||
+        cp in 0x2300..0x23FF
+
+private fun v6IsRegionalIndicator(cp: Int): Boolean = cp in 0x1F1E6..0x1F1FF
+
+private fun v6LeadingEmojiEnd(input: String, start: Int): Int {
+    if (start >= input.length) return start
+    val first = input.codePointAt(start)
+    if (v6IsRegionalIndicator(first)) {
+        var i = start + Character.charCount(first)
+        if (i < input.length) {
+            val second = input.codePointAt(i)
+            if (v6IsRegionalIndicator(second)) i += Character.charCount(second)
+        }
+        return i
+    }
+    if (!v6IsEmojiBaseCodePoint(first)) return start
+    var i = start + Character.charCount(first)
+    while (i < input.length) {
+        val next = input.codePointAt(i)
+        val width = Character.charCount(next)
+        if (next == 0xFE0F || next == 0xFE0E || next == 0x20E3 || next in 0x1F3FB..0x1F3FF) {
+            i += width
+            continue
+        }
+        if (next == 0x200D) {
+            val after = i + width
+            if (after < input.length) {
+                val joined = input.codePointAt(after)
+                if (v6IsEmojiBaseCodePoint(joined) || v6IsRegionalIndicator(joined) ||
+                    joined in 0x2640..0x2642 || joined in 0x2695..0x2696 || joined == 0x2764
+                ) {
+                    i = after + Character.charCount(joined)
+                    continue
+                }
+            }
+        }
+        break
+    }
+    return i
+}
+
+private fun v6NeedsDisplayClean(raw: String): Boolean {
+    val n = raw.length
+    if (n == 0) return false
+    var previousSpace = false
+    for (i in 0 until n) {
+        val c = raw[i]
+        if (c == ' ') {
+            if (i == 0 || i == n - 1 || previousSpace) return true
+            previousSpace = true
+        } else {
+            previousSpace = false
+            if (c == '\u00A0' || c.isWhitespace() || c in V6_DISPLAY_BIDI_MARKS ||
+                c in V6_GEOMETRIC_DECORATION_CHARS ||
+                c == '•' || c == ':' || c == '|' || c == '/' ||
+                c == '[' || c == ']' || c == '(' || c == ')' || c == '{' || c == '}'
+            ) return true
+        }
+    }
+    return raw[0] in V6_DISPLAY_EDGE_SEPARATORS || raw[n - 1] in V6_DISPLAY_EDGE_SEPARATORS
+}
+
+private fun v6HasAnyBracket(input: String): Boolean {
+    for (c in input) {
+        if (c == '[' || c == ']' || c == '(' || c == ')' || c == '{' || c == '}') return true
+    }
+    return false
+}
+
+private fun v6StripDisplayNoise(input: String): String {
+    var out: StringBuilder? = null
+    for (i in input.indices) {
+        val c = input[i]
+        if (c in V6_DISPLAY_BIDI_MARKS || c in V6_GEOMETRIC_DECORATION_CHARS) {
+            if (out == null) {
+                out = StringBuilder(input.length)
+                out.append(input, 0, i)
+            }
+            out.append(' ')
+        } else if (out != null) {
+            out.append(c)
+        }
+    }
+    return out?.toString() ?: input
+}
+
+private fun v6StripRedundantBullets(input: String): String {
+    if ('•' !in input) return input
+    var out: StringBuilder? = null
+    var i = 0
+    while (i < input.length) {
+        val c = input[i]
+        if (c == '•') {
+            var p = i
+            var previous = -1
+            while (p > 0) {
+                val cp = input.codePointBefore(p)
+                if (v6IsDisplayWhitespaceCodePoint(cp)) {
+                    p -= Character.charCount(cp)
+                } else {
+                    previous = cp
+                    break
+                }
+            }
+            var q = i + 1
+            var next = -1
+            while (q < input.length) {
+                val cp = input.codePointAt(q)
+                if (v6IsDisplayWhitespaceCodePoint(cp)) {
+                    q += Character.charCount(cp)
+                } else {
+                    next = cp
+                    break
+                }
+            }
+            if (previous < 0 || next < 0 ||
+                v6IsEmojiLikeCodePoint(previous) || v6IsEmojiLikeCodePoint(next)
+            ) {
+                if (out == null) {
+                    out = StringBuilder(input.length)
+                    out.append(input, 0, i)
+                }
+                i += 1
+                continue
+            }
+        }
+        if (out != null) out.append(c)
+        i += 1
+    }
+    return out?.toString() ?: input
+}
+
+private fun v6ReadTagTokenEnd(input: String, start: Int): Int {
+    var i = start
+    while (i < input.length) {
+        val c = input[i]
+        if (c.isLetterOrDigit() || c == '-') i++ else break
+    }
+    return i
+}
+
+private fun v6ParseBracketMetadata(content: String): List<String>? {
+    val n = content.length
+    var i = 0
+    val tags = ArrayList<String>(2)
+    while (i < n) {
+        while (i < n && (v6IsDisplayWhitespace(content[i]) || content[i] == ',' ||
+                content[i] == '/' || content[i] == '|' || content[i] == ':')
+        ) i++
+        if (i >= n) break
+        val start = i
+        while (i < n) {
+            val c = content[i]
+            if (c.isLetterOrDigit() || c == '-') i++ else break
+        }
+        if (i == start) return null
+        val upper = content.substring(start, i).uppercase(Locale.ROOT)
+        if (upper in V6_TRAILING_QUALITY_EXCLUSIONS) return null
+        if (upper !in V6_LEADING_METADATA_TAGS) return null
+        tags += upper
+        if (i < n) {
+            val c = content[i]
+            if (!(v6IsDisplayWhitespace(c) || c == ',' || c == '/' || c == '|' || c == ':')) {
+                return null
+            }
+        }
+    }
+    return tags.ifEmpty { null }
+}
+
+private fun v6StripBracketedMetadata(input: String, removed: MutableList<String>): String {
+    if (!v6HasAnyBracket(input)) return input
+    val n = input.length
+    var out: StringBuilder? = null
+    var i = 0
+    while (i < n) {
+        val c = input[i]
+        val close = when (c) {
+            '[' -> ']'
+            '(' -> ')'
+            '{' -> '}'
+            else -> null
+        }
+        if (close != null) {
+            var j = i + 1
+            var depth = 1
+            while (j < n) {
+                if (input[j] == c) depth++
+                else if (input[j] == close) {
+                    depth--
+                    if (depth == 0) break
+                }
+                j++
+            }
+            if (j < n && depth == 0) {
+                val tags = v6ParseBracketMetadata(input.substring(i + 1, j))
+                if (tags != null) {
+                    if (out == null) {
+                        out = StringBuilder(n)
+                        out.append(input, 0, i)
+                    }
+                    out.append(' ')
+                    removed += tags
+                    i = j + 1
+                    continue
+                }
+            }
+        }
+        if (out != null) out.append(c)
+        i++
+    }
+    return out?.toString() ?: input
+}
+
+private fun v6StripEmptyBracketsOnce(input: String): String {
+    val n = input.length
+    var out: StringBuilder? = null
+    var i = 0
+    while (i < n) {
+        val c = input[i]
+        val close = when (c) {
+            '[' -> ']'
+            '(' -> ')'
+            '{' -> '}'
+            else -> null
+        }
+        if (close != null) {
+            var j = i + 1
+            while (j < n && v6IsDisplayWhitespace(input[j])) j++
+            if (j < n && input[j] == close) {
+                if (out == null) {
+                    out = StringBuilder(n)
+                    out.append(input, 0, i)
+                }
+                out.append(' ')
+                i = j + 1
+                continue
+            }
+        }
+        if (out != null) out.append(c)
+        i++
+    }
+    return out?.toString() ?: input
+}
+
+private fun v6StripEmptyBrackets(input: String): String {
+    if (!v6HasAnyBracket(input)) return input
+    var current = input
+    repeat(4) {
+        val next = v6StripEmptyBracketsOnce(current)
+        if (next == current) return current
+        current = next
+    }
+    return current
+}
+
+private fun v6StripLeadingMetadata(input: String, removed: MutableList<String>): String {
+    val n = input.length
+    var i = 0
+    var out: StringBuilder? = null
+    var changed = false
+    while (i < n) {
+        var j = i
+        while (j < n && (v6IsDisplayWhitespace(input[j]) || input[j] == '|' ||
+                input[j] == ':' || input[j] == '/')
+        ) j++
+        val emojiEnd = v6LeadingEmojiEnd(input, j)
+        if (emojiEnd > j) {
+            if (out != null) out.append(input, i, emojiEnd)
+            i = emojiEnd
+            continue
+        }
+        val tokenEnd = v6ReadTagTokenEnd(input, j)
+        if (tokenEnd > j) {
+            val upper = input.substring(j, tokenEnd).uppercase(Locale.ROOT)
+            if (upper in V6_LEADING_METADATA_TAGS) {
+                var k = tokenEnd
+                while (k < n && v6IsDisplayWhitespace(input[k])) k++
+                val compoundQuality = k < n && input[k] == '/' &&
+                    upper in V6_TRAILING_QUALITY_EXCLUSIONS &&
+                    run {
+                        var next = k + 1
+                        while (next < n && v6IsDisplayWhitespace(input[next])) next++
+                        val nextEnd = v6ReadTagTokenEnd(input, next)
+                        nextEnd > next &&
+                            input.substring(next, nextEnd).uppercase(Locale.ROOT) in
+                            V6_TRAILING_QUALITY_EXCLUSIONS
+                    }
+                if (k < n && !compoundQuality &&
+                    (input[k] == ':' || input[k] == '|' || input[k] == '/' ||
+                        input[k] == ']' || input[k] == ')' || input[k] == '}')
+                ) {
+                    if (out == null) {
+                        out = StringBuilder(n)
+                        out.append(input, 0, i)
+                    }
+                    out.append(' ')
+                    removed += upper
+                    changed = true
+                    i = k
+                    while (i < n && (v6IsDisplayWhitespace(input[i]) || input[i] == ':' ||
+                            input[i] == '|' || input[i] == '/' || input[i] == ']' ||
+                            input[i] == ')' || input[i] == '}')
+                    ) i++
+                    continue
+                }
+            }
+        }
+        if (changed) {
+            out!!.append(input, i, n)
+            return out.toString()
+        }
+        return input
+    }
+    return if (changed) out!!.toString() else input
+}
+
+private fun v6TrailingEmojiSuffixStart(input: String): Int {
+    var i = input.length
+    var sawEmoji = false
+    while (i > 0) {
+        val cp = input.codePointBefore(i)
+        when {
+            v6IsDisplayWhitespaceCodePoint(cp) -> i -= Character.charCount(cp)
+            v6IsEmojiLikeCodePoint(cp) -> {
+                sawEmoji = true
+                i -= Character.charCount(cp)
+            }
+            else -> return if (sawEmoji) i else input.length
+        }
+    }
+    return if (sawEmoji) i else input.length
+}
+
+private fun v6StripTrailingMetadata(input: String, removed: MutableList<String>): String {
+    val n = input.length
+    if (n == 0) return input
+    val suffixStart = v6TrailingEmojiSuffixStart(input)
+    if (suffixStart == 0) return input
+    val suffix = if (suffixStart < n) input.substring(suffixStart) else ""
+    var end = suffixStart
+    var cutStart = suffixStart
+    var consumed = false
+    val pending = ArrayList<String>(2)
+    while (true) {
+        var p = end
+        while (p > 0 && (v6IsDisplayWhitespace(input[p - 1]) || input[p - 1] == '|' ||
+                input[p - 1] == ':' || input[p - 1] == '/')
+        ) p--
+        if (p <= 0) break
+        var start = p
+        while (start > 0) {
+            val c = input[start - 1]
+            if (c.isLetterOrDigit() || c == '-') start-- else break
+        }
+        if (start == p) break
+        val token = input.substring(start, p)
+        val upper = token.uppercase(Locale.ROOT)
+        if (upper !in V6_TRAILING_METADATA_TAGS) break
+        var sep = start
+        while (sep > 0 && v6IsDisplayWhitespace(input[sep - 1])) sep--
+        val hasExplicitSeparator = sep > 0 &&
+            (input[sep - 1] == ':' || input[sep - 1] == '|' || input[sep - 1] == '/')
+        if (!consumed) {
+            if (!hasExplicitSeparator) break
+        } else if (!hasExplicitSeparator) {
+            // Only an explicit metadata stack token continues after the separated tag. Natural
+            // title words (regardless of capitalization) and mixed-case title words stay intact.
+            if (token != upper || upper in V6_NATURAL_WORD_TAGS) break
+        }
+        pending += upper
+        consumed = true
+        var removeStart = start
+        if (hasExplicitSeparator) {
+            removeStart = sep - 1
+        }
+        cutStart = removeStart
+        end = removeStart
+    }
+    if (!consumed) return input
+    removed += pending
+    return input.substring(0, cutStart) + " " + suffix
+}
+
+private fun v6InternalTagCaseAllowed(token: String): Boolean {
+    var hasUpper = false
+    var hasLower = false
+    for (c in token) {
+        if (c in 'A'..'Z') hasUpper = true
+        else if (c in 'a'..'z') hasLower = true
+    }
+    return !(hasUpper && hasLower)
+}
+
+private fun v6StripEmbeddedMetadata(input: String, removed: MutableList<String>): String {
+    if (':' !in input) return input
+    val n = input.length
+    var i = 0
+    var out: StringBuilder? = null
+    while (i < n) {
+        val colon = input.indexOf(':', i)
+        if (colon < 0) break
+        var p = colon
+        while (p > 0 && v6IsDisplayWhitespace(input[p - 1])) p--
+        var start = p
+        while (start > 0) {
+            val c = input[start - 1]
+            if (c.isLetterOrDigit() || c == '-') start-- else break
+        }
+        if (start < p) {
+            val token = input.substring(start, p)
+            val upper = token.uppercase(Locale.ROOT)
+            val boundary = start == 0 || v6IsDisplayWhitespace(input[start - 1]) ||
+                input[start - 1] == '|' || input[start - 1] == '/' || input[start - 1] == '(' ||
+                input[start - 1] == '[' || input[start - 1] == '{'
+            if (boundary && upper in V6_INTERNAL_METADATA_TAGS &&
+                upper !in V6_TRAILING_QUALITY_EXCLUSIONS &&
+                upper !in V6_LANGUAGE_NAME_TAG_SET &&
+                upper !in V6_NATURAL_WORD_TAGS &&
+                v6InternalTagCaseAllowed(token)
+            ) {
+                if (out == null) {
+                    out = StringBuilder(n)
+                    out.append(input, 0, start)
+                } else if (i < start) {
+                    out.append(input, i, start)
+                }
+                out.append(' ')
+                removed += upper
+                var next = colon + 1
+                while (next < n && v6IsDisplayWhitespace(input[next])) next++
+                i = next
+                continue
+            }
+        }
+        if (out != null) out.append(input, i, colon + 1)
+        i = colon + 1
+    }
+    if (out == null) return input
+    out.append(input, i, n)
+    return out.toString()
+}
+
+private fun v6CollapseWhitespace(input: String): String {
+    val n = input.length
+    var start = 0
+    while (start < n && v6IsDisplayWhitespace(input[start])) start++
+    var end = n
+    while (end > start && v6IsDisplayWhitespace(input[end - 1])) end--
+    if (start >= end) return ""
+    var needsWork = start != 0 || end != n
+    if (!needsWork) {
+        var previousSpace = false
+        for (i in start until end) {
+            val space = v6IsDisplayWhitespace(input[i])
+            if (space && previousSpace) {
+                needsWork = true
+                break
+            }
+            previousSpace = space
+        }
+    }
+    if (!needsWork) return input
+    val out = StringBuilder(end - start)
+    var previousSpace = false
+    for (i in start until end) {
+        val c = input[i]
+        if (v6IsDisplayWhitespace(c)) {
+            if (!previousSpace) {
+                out.append(' ')
+                previousSpace = true
+            }
+        } else {
+            out.append(c)
+            previousSpace = false
+        }
+    }
+    return out.toString()
+}
+
+private fun v6NormalizeCleanedText(input: String): String {
+    val collapsed = v6CollapseWhitespace(input)
+    if (collapsed.isEmpty()) return ""
+    var start = 0
+    var end = collapsed.length
+    while (start < end && (collapsed[start] in V6_DISPLAY_EDGE_SEPARATORS || v6IsDisplayWhitespace(collapsed[start]))) start++
+    while (end > start && (collapsed[end - 1] in V6_DISPLAY_EDGE_SEPARATORS || v6IsDisplayWhitespace(collapsed[end - 1]))) end--
+    if (start == 0 && end == collapsed.length) return collapsed
+    return collapsed.substring(start, end)
+}
+
+private fun v6CleanProviderDisplayName(raw: String): V6CleanDisplayName {
+    if (raw.isEmpty()) return V6CleanDisplayName("", emptyList())
+    if (!v6NeedsDisplayClean(raw)) return V6CleanDisplayName(raw, emptyList())
+    val removed = ArrayList<String>(4)
+    var current = raw
+    var guard = 0
+    while (guard++ < 8) {
+        val before = current
+        var next = v6StripDisplayNoise(current)
+        if ('•' in next) next = v6StripRedundantBullets(next)
+        if (v6HasAnyBracket(next)) {
+            next = v6StripBracketedMetadata(next, removed)
+            next = v6StripEmptyBrackets(next)
+        }
+        next = v6StripLeadingMetadata(next, removed)
+        next = v6StripTrailingMetadata(next, removed)
+        next = v6StripEmbeddedMetadata(next, removed)
+        if (v6HasAnyBracket(next)) next = v6StripEmptyBrackets(next)
+        next = v6NormalizeCleanedText(next)
+        if (next == before) break
+        current = next
+        if (!v6NeedsDisplayClean(current)) break
+    }
+    return V6CleanDisplayName(current, removed)
 }
 
 /**
@@ -344,49 +939,24 @@ private fun extractChannelPresentation(cleaned: String): V6DisplayText {
  * provider data, stored titles, IDs, search, sorting and callbacks are never mutated.
  */
 internal fun v6DisplayText(raw: String, type: V6DisplayTextType): V6DisplayText {
-    // Type-aware selection happens before any matching: movie/series title cleaning may use the
-    // extended grammar; channel cleaning keeps the frozen build-78 prefix grammar.
-    val leadingProviderTag = if (type == V6DisplayTextType.CHANNEL) {
-        V6_LEADING_PROVIDER_TAG
-    } else {
-        V6_TITLE_LEADING_PROVIDER_TAG
+    val cleaned = v6CleanProviderDisplayName(raw)
+    if (cleaned.text.isBlank()) {
+        // Preserve existing empty-fallback policy for raw strings that contain only metadata.
+        return V6DisplayText(text = raw, primaryText = raw)
     }
-    val stripped = mutableListOf<String>()
-    var current = raw
-    if (type == V6DisplayTextType.TITLE) {
-        while (true) {
-            val matched = v6StripProviderTag(current, V6_TITLE_PROVIDER_TAGS) ?: break
-            val next = current.substring(matched.second)
-            if (next.isBlank()) {
-                return V6DisplayText(text = raw, primaryText = raw)
-            }
-            stripped += matched.first
-            current = next
-        }
-    } else {
-        while (true) {
-            val match = leadingProviderTag.find(current) ?: break
-            val next = current.substring(match.range.last + 1)
-            if (next.isBlank()) {
-                return V6DisplayText(text = raw, primaryText = raw)
-            }
-            stripped += match.groupValues[1].uppercase(Locale.ROOT)
-            current = next
-        }
-    }
-    val cleaned = current.ifEmpty { raw }
-    val sourceTags = stripped.filter { it in V6_SOURCE_TAG_SET }
-    val prefixQuality = stripped.filter { it in V6_QUALITY_TAG_SET }
+    val cleanedText = cleaned.text
+    val sourceTags = cleaned.removedTags.filter { it in V6_SOURCE_TAG_SET || it in V6_UNIFIED_EXTRA_SOURCE_TAGS }
+    val prefixQuality = cleaned.removedTags.filter { it in V6_QUALITY_TAG_SET }
     if (type == V6DisplayTextType.CHANNEL) {
-        val base = extractChannelPresentation(cleaned)
+        val base = extractChannelPresentation(cleanedText)
         return base.copy(
             sourceTags = sourceTags,
             qualityTags = prefixQuality + base.qualityTags,
         )
     }
     return V6DisplayText(
-        text = cleaned,
-        primaryText = cleaned,
+        text = cleanedText,
+        primaryText = cleanedText,
         sourceTags = sourceTags,
         qualityTags = prefixQuality,
     )
@@ -402,6 +972,13 @@ internal fun v6DisplayChannel(raw: String): V6DisplayText =
 /** Complete cleaned channel display name (source/quality cues preserved in the text). */
 fun v6DisplayChannelName(raw: String): String =
     v6DisplayText(raw, V6DisplayTextType.CHANNEL).text
+
+/** Display-only provider category cleaner using the same shared metadata/decoration policy. */
+fun v6DisplayCategoryName(raw: String): String =
+    v6DisplayText(raw, V6DisplayTextType.CATEGORY).text
+
+internal fun v6DisplayCategory(raw: String): V6DisplayText =
+    v6DisplayText(raw, V6DisplayTextType.CATEGORY)
 
 /**
  * Home `favorite-live` / `popular-live` card presentation only. The raw provider string is never
@@ -493,35 +1070,37 @@ private fun v6HomeAsciiAlnum(c: Char): Boolean =
 private fun v6StripProviderTag(text: String, tags: Set<String>): Pair<String, Int>? {
     var i = 0
     while (i < text.length && v6HomeDisplayNoise(text[i])) i++
+    // Optional leading pipe or opening bracket metadata delimiter.
+    if (i < text.length && (text[i] == '|' || text[i] == '[' || text[i] == '(' || text[i] == '{')) i++
+    while (i < text.length && v6HomeDisplayNoise(text[i])) i++
     val start = i
-    while (i < text.length && (v6HomeAsciiAlnum(text[i]) || text[i] == '-')) i++
+    while (i < text.length && !v6HomeDisplayNoise(text[i]) &&
+        text[i] != ':' && text[i] != '|' && text[i] != ']' && text[i] != ')' && text[i] != '}'
+    ) i++
     if (i == start) return null
     val tag = text.substring(start, i).uppercase(Locale.ROOT)
     if (tag !in tags) return null
-    var colon = i
-    while (colon < text.length && v6HomeDisplayNoise(text[colon])) colon++
-    if (colon >= text.length || text[colon] != ':') return null
-    colon += 1
-    while (colon < text.length && v6HomeDisplayNoise(text[colon])) colon++
-    return tag to colon
+    var delimiter = i
+    while (delimiter < text.length && v6HomeDisplayNoise(text[delimiter])) delimiter++
+    val hasDelimiter = delimiter < text.length &&
+        (text[delimiter] == ':' || text[delimiter] == '|' || text[delimiter] == ']' ||
+            text[delimiter] == ')' || text[delimiter] == '}')
+    if (!hasDelimiter) return null
+    delimiter += 1
+    while (delimiter < text.length && v6HomeDisplayNoise(text[delimiter])) delimiter++
+    return tag to delimiter
 }
 
 internal fun v6HomeChannelCardPresentation(raw: String): V6HomeChannelCardPresentation {
-    var current = raw
-    val prefixQuality = mutableListOf<String>()
-    while (true) {
-        val matched = v6StripProviderTag(current, V6_HOME_CHANNEL_PROVIDER_TAGS) ?: break
-        val next = current.substring(matched.second)
-        if (next.isBlank()) {
-            return V6HomeChannelCardPresentation(
-                title = raw.trim().ifEmpty { raw },
-                quality = null,
-            )
-        }
-        prefixQuality += matched.first
-        current = next
+    val cleanedDisplay = v6CleanProviderDisplayName(raw)
+    if (cleanedDisplay.text.isBlank()) {
+        return V6HomeChannelCardPresentation(
+            title = raw.trim().ifEmpty { raw },
+            quality = null,
+        )
     }
-    val body = current.ifEmpty { raw }
+    val prefixQuality = cleanedDisplay.removedTags.toMutableList()
+    val body = cleanedDisplay.text
     val normalized = v6NormalizeChannelSuperscripts(body)
     val qualityTokens = mutableListOf<String>()
     val markerRanges = mutableListOf<IntRange>()
@@ -565,9 +1144,7 @@ internal fun v6HomeChannelCardPresentation(raw: String): V6HomeChannelCardPresen
         cursor = range.last + 1
     }
     if (cursor < body.length) titleBuilder.append(body, cursor, body.length)
-    val cleanedTitle = titleBuilder.toString()
-        .replace(Regex("\\s+"), " ")
-        .trim()
+    val cleanedTitle = v6CollapseWhitespace(v6StripEmptyBrackets(titleBuilder.toString()))
     if (cleanedTitle.isBlank()) {
         return V6HomeChannelCardPresentation(
             title = raw.trim().ifEmpty { raw },

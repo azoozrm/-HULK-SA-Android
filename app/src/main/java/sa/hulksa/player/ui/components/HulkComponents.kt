@@ -138,6 +138,7 @@ import sa.hulksa.player.ui.theme.v6HomeChannelCardPresentation
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
 import kotlin.math.sqrt
+import sa.hulksa.player.ui.theme.v6DisplayCategoryName
 
 /**
  * Measured clearance from the outer C05 card bounds to its footer content on Android TV.
@@ -413,6 +414,7 @@ fun FocusButton(
     v6UnderlineOnlySelection: Boolean = false,
     textSizeValueSp: TextUnit? = null,
     horizontalPaddingDp: Dp? = null,
+    verticalPaddingDp: Dp? = null,
 ) {
     val colors = LocalHulkColors.current
     val v6 = LocalHulkV6Colors.current
@@ -435,10 +437,15 @@ fun FocusButton(
     } else {
         FontWeight.Bold
     }
-    val scale by animateFloatAsState(
-        if (showFocused && scaleOnFocus && !v6Style) 1.035f else 1f,
-        label = "buttonScale",
-    )
+    val animateScale = scaleOnFocus && !v6Style
+    val scale = if (animateScale) {
+        animateFloatAsState(
+            if (showFocused) 1.035f else 1f,
+            label = "buttonScale",
+        ).value
+    } else {
+        1f
+    }
     val background = when {
         !enabled -> (if (v6Style) v6.raised else colors.surfaceRaised).copy(alpha = if (v6Style) .38f else .5f)
         v6Style && primary -> v6.action
@@ -461,15 +468,34 @@ fun FocusButton(
         else -> colors.text
     }
 
+    val borderWidth = when {
+        v6Style -> if (showFocused) 0.dp else if (outlined) 1.dp else 0.dp
+        showFocused && primary -> 0.dp
+        showFocused -> 2.dp
+        accent -> 1.5.dp
+        outlined -> 1.dp
+        else -> 0.dp
+    }
+    val borderColor = when {
+        v6Style -> if (showFocused) Color.Transparent else if (outlined) v6.rule else Color.Transparent
+        showFocused -> colors.goldBright
+        accent -> colors.goldBright.copy(alpha = .88f)
+        outlined -> colors.gold.copy(alpha = .42f)
+        else -> Color.Transparent
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(
+                if (animateScale) {
+                    Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                } else Modifier,
+            )
             .clip(shape)
-            .background(background)
+            .then(if (background != Color.Transparent) Modifier.background(background) else Modifier)
             .then(
                 if (v6Style) {
                     Modifier.v6FocusEdge(
@@ -482,34 +508,25 @@ fun FocusButton(
                     Modifier.goldFocusEdge(shape = shape, visible = showFocused && primary)
                 },
             )
-            .border(
-                width = when {
-                    v6Style -> if (showFocused) 0.dp else if (outlined) 1.dp else 0.dp
-                    showFocused && primary -> 0.dp
-                    showFocused -> 2.dp
-                    accent -> 1.5.dp
-                    outlined -> 1.dp
-                    else -> 0.dp
-                },
-                color = when {
-                    v6Style -> if (showFocused) Color.Transparent else if (outlined) v6.rule else Color.Transparent
-                    showFocused -> colors.goldBright
-                    accent -> colors.goldBright.copy(alpha = .88f)
-                    outlined -> colors.gold.copy(alpha = .42f)
-                    else -> Color.Transparent
-                },
-                shape = shape,
+            .then(
+                if (borderWidth > 0.dp && borderColor != Color.Transparent) {
+                    Modifier.border(width = borderWidth, color = borderColor, shape = shape)
+                } else Modifier,
             )
-            .drawWithContent {
-                drawContent()
-                if (v6Style && v6ActiveUnderline && size.width > v6UnderlineInsetPx * 2f) {
-                    drawRect(
-                        color = v6.action,
-                        topLeft = Offset(v6UnderlineInsetPx, size.height - v6UnderlinePx),
-                        size = Size(size.width - v6UnderlineInsetPx * 2f, v6UnderlinePx),
-                    )
-                }
-            }
+            .then(
+                if (v6Style && v6ActiveUnderline) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        if (size.width > v6UnderlineInsetPx * 2f) {
+                            drawRect(
+                                color = v6.action,
+                                topLeft = Offset(v6UnderlineInsetPx, size.height - v6UnderlinePx),
+                                size = Size(size.width - v6UnderlineInsetPx * 2f, v6UnderlinePx),
+                            )
+                        }
+                    }
+                } else Modifier,
+            )
             .semantics(mergeDescendants = true) {
                 contentDescription = v6BidiIsolate(text)
                 if (v6Style) this.selected = v6Selected
@@ -518,11 +535,15 @@ fun FocusButton(
                 focused = it.isFocused
                 if (it.isFocused) onFocused?.invoke()
             }
-            .onPreviewKeyEvent { e -> if(enabled && onLongClick!=null && e.type==KeyEventType.KeyDown && (e.key==Key.Enter||e.key==Key.DirectionCenter)){onLongClick();true}else false }
+            .then(
+                if (onLongClick != null) {
+                    Modifier.onPreviewKeyEvent { e -> if(enabled && e.type==KeyEventType.KeyDown && (e.key==Key.Enter||e.key==Key.DirectionCenter)){onLongClick();true}else false }
+                } else Modifier,
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(
                 horizontal = horizontalPaddingDp ?: if (compact) 12.dp else 21.dp,
-                vertical = if (compact) 9.dp else 12.dp,
+                vertical = verticalPaddingDp ?: if (compact) 9.dp else 12.dp,
             ),
     ) {
         if (leadingIcon == null && trailingIcon == null) {
@@ -634,6 +655,7 @@ fun HulkTextField(
     leadingIconTint: Color? = null,
     endActionSpace: Dp = 0.dp,
     v6Style: Boolean = false,
+    denseV6: Boolean = false,
     // Opt-in inline clear action for migrated fields; unrelated callers keep their layout/semantics.
     onClear: (() -> Unit)? = null,
     clearContentDescription: String = "مسح النص",
@@ -642,8 +664,14 @@ fun HulkTextField(
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(if (v6Style) (v6Metrics.unitDp * 1.0f).coerceIn(12f, 20f).dp else 12.dp)
-    val fieldFontSize = 15.sp
+    val shape = RoundedCornerShape(
+        when {
+            denseV6 -> v6Metrics.unitDp.dp
+            v6Style -> (v6Metrics.unitDp * 1.0f).coerceIn(12f, 20f).dp
+            else -> 12.dp
+        },
+    )
+    val fieldFontSize = if (denseV6) (v6Metrics.unitDp * 1.0f).sp else 15.sp
 
     BasicTextField(
         value = value,
@@ -663,13 +691,23 @@ fun HulkTextField(
                 shape = shape,
             )
             .then(
-                if (v6Style) {
-                    Modifier.heightIn(min = (v6Metrics.unitDp * 3.45f).coerceIn(48f, 64f).dp)
-                } else Modifier,
+                when {
+                    denseV6 -> Modifier.heightIn(min = (v6Metrics.unitDp * 3.45f).dp)
+                    v6Style -> Modifier.heightIn(min = (v6Metrics.unitDp * 3.45f).coerceIn(48f, 64f).dp)
+                    else -> Modifier
+                },
             )
             .padding(
-                horizontal = if (v6Style) (v6Metrics.unitDp * 1.1f).coerceIn(14f, 24f).dp else 15.dp,
-                vertical = if (v6Style) (v6Metrics.unitDp * 0.6f).coerceIn(8f, 16f).dp else 13.dp,
+                horizontal = when {
+                    denseV6 -> (v6Metrics.unitDp * 1.1f).dp
+                    v6Style -> (v6Metrics.unitDp * 1.1f).coerceIn(14f, 24f).dp
+                    else -> 15.dp
+                },
+                vertical = when {
+                    denseV6 -> (v6Metrics.unitDp * 0.6f).dp
+                    v6Style -> (v6Metrics.unitDp * 0.6f).coerceIn(8f, 16f).dp
+                    else -> 13.dp
+                },
             ),
         singleLine = true,
         textStyle = TextStyle(
@@ -688,23 +726,41 @@ fun HulkTextField(
         keyboardActions = keyboardActions,
         decorationBox = { innerField ->
             Row(verticalAlignment = Alignment.CenterVertically) {
+                @Composable
+                fun LeadingIcon() {
+                    leadingIcon?.let { icon ->
+                        Spacer(Modifier.width(if (denseV6) (v6Metrics.unitDp * .8f).dp else 8.dp))
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = leadingIconTint ?: if (v6Style) v6.secondary else colors.textMuted,
+                            modifier = Modifier.size(
+                                if (denseV6) {
+                                    (v6Metrics.unitDp * 1.47f).dp
+                                } else if (v6Style) {
+                                    (v6Metrics.unitDp * 1.15f).coerceIn(16f, 24f).dp
+                                } else {
+                                    18.dp
+                                },
+                            ),
+                        )
+                    }
+                }
+                if (denseV6) {
+                    LeadingIcon()
+                    // Astra dense Search keeps a breathing gap between the leading glyph and the
+                    // right-aligned query/placeholder instead of letting them touch.
+                    Spacer(Modifier.width((v6Metrics.unitDp * 0.55f).dp))
+                }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) Text(
                         text = label,
                         color = if (v6Style) v6.secondary else colors.textMuted,
-                                    fontSize = if (v6Style) fieldFontSize else 14.sp,
+                        fontSize = if (v6Style) fieldFontSize else 14.sp,
                     )
                     innerField()
                 }
-                leadingIcon?.let { icon ->
-                    Spacer(Modifier.width(8.dp))
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = leadingIconTint ?: if (v6Style) v6.secondary else colors.textMuted,
-                        modifier = Modifier.size(if (v6Style) (v6Metrics.unitDp * 1.15f).coerceIn(16f, 24f).dp else 18.dp),
-                    )
-                }
+                if (!denseV6) LeadingIcon()
                 if (onClear != null && value.isNotEmpty()) {
                     val clearSize = if (v6Style) {
                         (v6Metrics.unitDp * 1.55f).coerceIn(22f, 32f).dp
@@ -3545,6 +3601,7 @@ internal fun V6CategoryRow(
     val showFocused = focused && adaptiveUi.showFocusHighlights
     val shape = RoundedCornerShape((v6Metrics.unitDp * 0.8f).coerceIn(9f, 16f).dp)
     val unit = v6Metrics.unitDp
+    val displayLabel = v6DisplayCategoryName(label)
     val horizontalPadding = if (tightSpacing) unit * V6_CATEGORY_ROW_HORIZONTAL_PADDING_U else unit * 1.0f
     val contentGap = if (tightSpacing) unit * V6_CATEGORY_ROW_CONTENT_GAP_U else unit * 0.91f
     val verticalPadding = unit * 0.83f
@@ -3592,7 +3649,7 @@ internal fun V6CategoryRow(
                 isTelevision = adaptiveUi.isTelevision,
             )
             .semantics(mergeDescendants = true) {
-                contentDescription = label
+                contentDescription = displayLabel
                 this.selected = selected
             }
             .onFocusChanged {
@@ -3627,7 +3684,7 @@ internal fun V6CategoryRow(
                 )
             }
             Text(
-                text = v6BidiIsolate(label),
+                text = v6BidiIsolate(displayLabel),
                 color = when {
                     !enabled -> v6.hint
                     selected -> v6.action

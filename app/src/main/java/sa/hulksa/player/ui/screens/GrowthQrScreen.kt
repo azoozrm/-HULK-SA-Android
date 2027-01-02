@@ -57,7 +57,10 @@ import sa.hulksa.player.data.OperationsGrowthLinkConfig
 import sa.hulksa.player.data.normalizeGrowthCustomQrUrl
 import sa.hulksa.player.data.resolveGrowthQrPresentation
 import sa.hulksa.player.ui.components.EntryBackAction
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 
 @Composable
 internal fun GrowthQrDialog(
@@ -65,7 +68,7 @@ internal fun GrowthQrDialog(
     link: OperationsGrowthLinkConfig,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val backRequester = remember { FocusRequester() }
     val customUrl = normalizeGrowthCustomQrUrl(link.customQrUrl)
     val newSubscriptionCopy =
@@ -118,9 +121,7 @@ internal fun GrowthQrDialog(
                     modifier = Modifier
                         .widthIn(max = 720.dp)
                         .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFF11120E))
-                        .border(1.dp, colors.gold.copy(alpha = .42f), shape)
+                        .v6SheetSurface(shape)
                         .padding(horizontal = 28.dp, vertical = 20.dp),
                 ) {
                     Row(
@@ -184,9 +185,7 @@ internal fun GrowthQrDialog(
                     modifier = Modifier
                         .widthIn(max = 760.dp)
                         .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFF11120E))
-                        .border(1.dp, colors.gold.copy(alpha = .42f), shape)
+                        .v6SheetSurface(shape)
                         .padding(
                             horizontal = if (compactHeight) 24.dp else 28.dp,
                             vertical = if (compactHeight) 12.dp else 18.dp,
@@ -231,7 +230,7 @@ private fun GrowthQrCopy(
     compactHeight: Boolean,
     wide: Boolean,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val alignment = TextAlign.Center
     Text(
         text = when {

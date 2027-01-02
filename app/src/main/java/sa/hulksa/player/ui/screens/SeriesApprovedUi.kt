@@ -1,6 +1,9 @@
 package sa.hulksa.player.ui.screens
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -54,10 +58,14 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -75,7 +83,12 @@ import sa.hulksa.player.ui.components.BrandLogo
 import sa.hulksa.player.ui.components.FocusButton
 import sa.hulksa.player.ui.components.RecentTimeRow
 import sa.hulksa.player.ui.components.goldFocusEdge
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 
@@ -106,64 +119,157 @@ internal fun HulkDetailsTabRow(
     isTv: Boolean,
     modifier: Modifier = Modifier,
     onSelectedTabScrollKey: ((KeyEvent) -> Boolean)? = null,
+    tvCompact: Boolean = false,
 ) {
-    val colors = LocalHulkColors.current
+    if (tvCompact) {
+        // R02 TV details tabs: compact padding + horizontally scrollable fallback so every
+        // complete Arabic label (including «مسلسلات مشابهة») stays reachable at every scale.
+        BoxWithConstraints(modifier.fillMaxWidth()) {
+            val scrollState = rememberScrollState()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState)
+                    .widthIn(min = maxWidth),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                labels.forEachIndexed { index, label ->
+                    HulkDetailsTabItem(
+                        label = label,
+                        index = index,
+                        isSelected = index == selectedIndex,
+                        isTv = isTv,
+                        compactTv = true,
+                        requester = requesters.getOrNull(index),
+                        upTarget = upTarget,
+                        downTarget = downTargets.getOrNull(index),
+                        onSelect = { onSelectIndex(index) },
+                        onSelectedTabScrollKey = onSelectedTabScrollKey,
+                    )
+                }
+            }
+        }
+        return
+    }
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val isTelevision = LocalAdaptiveUi.current.isTelevision
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         labels.forEachIndexed { index, label ->
-            var focused by remember(index) { mutableStateOf(false) }
-            val isSelected = index == selectedIndex
-            Column(
-                modifier = Modifier
-                    .padding(horizontal = 2.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .goldFocusEdge(shape = RoundedCornerShape(10.dp), visible = focused)
-                    .background(if (focused) colors.gold.copy(alpha = .10f) else Color.Transparent)
-                    .then(
-                        requesters.getOrNull(index)?.let { requester ->
-                            Modifier
-                                .focusRequester(requester)
-                                .focusProperties {
-                                    up = upTarget ?: FocusRequester.Cancel
-                                    down = downTargets.getOrNull(index) ?: FocusRequester.Cancel
-                                }
-                        } ?: Modifier,
-                    )
-                    .onFocusChanged { focused = it.isFocused }
-                    .then(
-                        // Only the selected tab can drive the parent page read-scroll. Moving
-                        // focus across tabs alone neither activates nor scrolls anything.
-                        if (isSelected && onSelectedTabScrollKey != null) {
-                            Modifier.onPreviewKeyEvent(onSelectedTabScrollKey)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .clickable(role = Role.Tab, onClick = { onSelectIndex(index) })
-                    .padding(horizontal = if (isTv) 20.dp else 13.dp, vertical = if (isTv) 11.dp else 9.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = label,
-                    // All tab labels are ivory, selected or not. Selection is shown by the heavier
-                    // weight and the ivory underline below.
-                    color = colors.text,
-                    fontSize = if (isTv) 16.sp else 13.sp,
-                    fontWeight = if (isSelected) FontWeight.Black else FontWeight.Medium,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(5.dp))
-                Box(
-                    Modifier
-                        .width(if (isTv) 58.dp else 44.dp)
-                        .height(2.dp)
-                        .background(if (isSelected) colors.text else Color.Transparent),
-                )
-            }
+            HulkDetailsTabItem(
+                label = label,
+                index = index,
+                isSelected = index == selectedIndex,
+                isTv = isTv,
+                compactTv = false,
+                requester = requesters.getOrNull(index),
+                upTarget = upTarget,
+                downTarget = downTargets.getOrNull(index),
+                onSelect = { onSelectIndex(index) },
+                onSelectedTabScrollKey = onSelectedTabScrollKey,
+            )
         }
+    }
+}
+
+@Composable
+private fun HulkDetailsTabItem(
+    label: String,
+    index: Int,
+    isSelected: Boolean,
+    isTv: Boolean,
+    compactTv: Boolean,
+    requester: FocusRequester?,
+    upTarget: FocusRequester?,
+    downTarget: FocusRequester?,
+    onSelect: () -> Unit,
+    onSelectedTabScrollKey: ((KeyEvent) -> Boolean)?,
+) {
+    val colors = v6SurfaceColors()
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val isTelevision = LocalAdaptiveUi.current.isTelevision
+    var focused by remember(index, compactTv) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .padding(horizontal = if (compactTv) 1.dp else 2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .v6FocusEdge(
+                shape = RoundedCornerShape(10.dp),
+                visible = focused,
+                unitDp = v6Metrics.unitDp,
+                isTelevision = isTelevision,
+            )
+            .background(if (focused) v6.focusFill else Color.Transparent)
+            .then(
+                requester?.let { focusRequester ->
+                    Modifier
+                        .focusRequester(focusRequester)
+                        .focusProperties {
+                            up = upTarget ?: FocusRequester.Cancel
+                            down = downTarget ?: FocusRequester.Cancel
+                        }
+                } ?: Modifier,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .then(
+                // Only the selected tab can drive the parent page read-scroll. Moving
+                // focus across tabs alone neither activates nor scrolls anything.
+                if (isSelected && onSelectedTabScrollKey != null) {
+                    Modifier.onPreviewKeyEvent(onSelectedTabScrollKey)
+                } else {
+                    Modifier
+                },
+            )
+            .semantics { this.selected = isSelected }
+            .clickable(role = Role.Tab, onClick = onSelect)
+            .padding(
+                horizontal = when {
+                    compactTv -> 10.dp
+                    isTv -> 20.dp
+                    else -> 13.dp
+                },
+                vertical = when {
+                    compactTv -> 5.dp
+                    isTv -> 11.dp
+                    else -> 9.dp
+                },
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = label,
+            // All tab labels are ivory, selected or not. Selection is shown by the heavier
+            // weight and the ivory underline below.
+            color = colors.text,
+            fontSize = when {
+                compactTv -> 13.sp
+                isTv -> 16.sp
+                else -> 13.sp
+            },
+            fontWeight = if (isSelected) FontWeight.Black else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Spacer(Modifier.height(if (compactTv) 3.dp else 5.dp))
+        Box(
+            Modifier
+                .width(
+                    when {
+                        compactTv -> 40.dp
+                        isTv -> 58.dp
+                        else -> 44.dp
+                    },
+                )
+                .height(2.dp)
+                .background(if (isSelected) colors.text else Color.Transparent),
+        )
     }
 }
 
@@ -177,6 +283,7 @@ internal fun SeriesDetailsTabRow(
     isTv: Boolean,
     modifier: Modifier = Modifier,
     onSelectedTabScrollKey: ((KeyEvent) -> Boolean)? = null,
+    tvCompact: Boolean = false,
 ) {
     HulkDetailsTabRow(
         labels = SeriesDetailsTab.entries.map(SeriesDetailsTab::label),
@@ -188,6 +295,7 @@ internal fun SeriesDetailsTabRow(
         isTv = isTv,
         modifier = modifier,
         onSelectedTabScrollKey = onSelectedTabScrollKey,
+        tvCompact = tvCompact,
     )
 }
 
@@ -222,7 +330,9 @@ internal fun seriesDetailsTabUpHandsOffToWatchAction(tab: SeriesDetailsTab): Boo
  * UP handoff above does not add a competing selection scroll.
  */
 internal fun seriesDetailsTabSelectionNeedsReveal(tab: SeriesDetailsTab): Boolean =
-    tab == SeriesDetailsTab.INFORMATION || tab == SeriesDetailsTab.RELATED
+    tab == SeriesDetailsTab.EPISODES ||
+        tab == SeriesDetailsTab.INFORMATION ||
+        tab == SeriesDetailsTab.RELATED
 
 /**
  * Index of the selected season inside the ordered season list. A valid selection keeps its own
@@ -461,10 +571,15 @@ internal fun SeriesDetailsActionsBar(
     onToggleNotifications: () -> Unit,
     modifier: Modifier = Modifier,
     onWatchActionPlaced: (() -> Unit)? = null,
+    tvProportional: Boolean = false,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    val layoutDirection = LocalLayoutDirection.current
+    val textMeasurer = remember(density, fontFamilyResolver, layoutDirection) {
+        TextMeasurer(fontFamilyResolver, density, layoutDirection)
+    }
     val watchCaption = if (resumePositionMs != null) "اكمل المشاهدة" else "ابدا المشاهدة"
     val notificationCaption = seriesNotificationButtonLabel(notificationsEnabled, isTv)
     val iconPx = with(density) { 17.dp.roundToPx() }
@@ -478,7 +593,7 @@ internal fun SeriesDetailsActionsBar(
     )
     // Reserve the longest notification wording so the chosen arrangement never reflows between
     // "التنبيهات مفعلة" and the longer disabled caption.
-    val reservedNotificationWidthPx = remember(textMeasurer, notificationCaptionStyle, isTv) {
+    val reservedNotificationWidthPx = remember(textMeasurer, density, notificationCaptionStyle, isTv) {
         listOf(
             seriesNotificationButtonLabel(enabled = true, isTv = isTv),
             seriesNotificationButtonLabel(enabled = false, isTv = isTv),
@@ -490,6 +605,8 @@ internal fun SeriesDetailsActionsBar(
             ).size.width
         }
     }
+    var focusedActionPosition by remember { mutableStateOf(-1) }
+    var restoreActionPosition by remember { mutableStateOf(-1) }
     BoxWithConstraints(modifier.fillMaxWidth(rowFraction)) {
         val availableWidthPx = with(density) { maxWidth.roundToPx() }
         val requiredWidths = listOf(
@@ -520,10 +637,35 @@ internal fun SeriesDetailsActionsBar(
                 gapPx = iconGapPx,
             ) + bufferPx,
         )
-        val layoutMode = movieActionLayoutMode(
-            availableWidthPx = availableWidthPx,
-            requiredWidthsPx = requiredWidths,
-            gapPx = with(density) { 9.dp.roundToPx() },
+        val rowGapPx = with(density) { 9.dp.roundToPx() }
+        val layoutMode = if (tvProportional) {
+            movieActionProportionalLayoutMode(
+                availableWidthPx = availableWidthPx,
+                requiredWidthsPx = requiredWidths,
+                gapPx = rowGapPx,
+            )
+        } else {
+            movieActionLayoutMode(
+                availableWidthPx = availableWidthPx,
+                requiredWidthsPx = requiredWidths,
+                gapPx = rowGapPx,
+            )
+        }
+        val actionWeights = if (tvProportional) {
+            movieActionProportionalWeights(requiredWidths)
+        } else {
+            listOf(1f, 1f, 1f)
+        }
+        val availableDp = maxWidth.value
+        val requiredDp = requiredWidths.map { with(density) { it.toDp().value } }
+        val rowGapDp = 9f
+        val responsiveWatchWidth = maxOf(
+            minOf(availableDp, maxOf(requiredDp[0] * 1.65f, availableDp * .50f)),
+            requiredDp[0].coerceAtMost(availableDp),
+        ).coerceAtMost(availableDp)
+        val pairWeights = listOf(
+            requiredDp[1].coerceAtLeast(1f),
+            requiredDp[2].coerceAtLeast(1f),
         )
         val focusWiring: (Int) -> Modifier = { position ->
             Modifier.focusProperties {
@@ -549,15 +691,37 @@ internal fun SeriesDetailsActionsBar(
                 }
             }
         }
+        DisposableEffect(layoutMode) {
+            onDispose {
+                if (focusedActionPosition in 0..2) restoreActionPosition = focusedActionPosition
+            }
+        }
+        LaunchedEffect(layoutMode) {
+            val position = restoreActionPosition
+            if (position !in 0..2) return@LaunchedEffect
+            restoreActionPosition = -1
+            withFrameNanos { }
+            val requester = when (position) {
+                0 -> playRequester
+                1 -> favoriteRequester
+                else -> notificationRequester
+            }
+            runCatching { requester.requestFocus() }
+        }
         val watchAction: @Composable (Modifier) -> Unit = { actionModifier ->
             FocusButton(
+            v6Style = true,
                 text = watchCaption,
                 onClick = onPlay,
                 trailingIcon = Icons.Rounded.PlayArrow,
                 compact = true,
                 scaleOnFocus = false,
                 textMaxLines = 1,
-                onFocused = { onActionFocused(playRequester) },
+                verticalPaddingDp = if (tvProportional) 6.dp else null,
+                onFocused = {
+                    focusedActionPosition = 0
+                    onActionFocused(playRequester)
+                },
                 modifier = actionModifier
                     .focusRequester(playRequester)
                     .then(focusWiring(0))
@@ -566,6 +730,7 @@ internal fun SeriesDetailsActionsBar(
         }
         val favoriteAction: @Composable (Modifier) -> Unit = { actionModifier ->
             FocusButton(
+            v6Style = true,
                 text = "المفضلة",
                 onClick = onToggleFavorite,
                 primary = false,
@@ -575,7 +740,11 @@ internal fun SeriesDetailsActionsBar(
                 trailingIconTint = colors.gold,
                 scaleOnFocus = false,
                 textMaxLines = 1,
-                onFocused = { onActionFocused(favoriteRequester) },
+                verticalPaddingDp = if (tvProportional) 6.dp else null,
+                onFocused = {
+                    focusedActionPosition = 1
+                    onActionFocused(favoriteRequester)
+                },
                 modifier = actionModifier
                     .focusRequester(favoriteRequester)
                     .then(focusWiring(1)),
@@ -583,6 +752,7 @@ internal fun SeriesDetailsActionsBar(
         }
         val notificationAction: @Composable (Modifier) -> Unit = { actionModifier ->
             FocusButton(
+            v6Style = true,
                 text = notificationCaption,
                 onClick = onToggleNotifications,
                 enabled = notificationsEnabled || notificationToggleAvailable,
@@ -594,7 +764,11 @@ internal fun SeriesDetailsActionsBar(
                 scaleOnFocus = false,
                 textMaxLines = 1,
                 textSizeSp = seriesNotificationButtonTextSizeSp(isTv),
-                onFocused = { onActionFocused(notificationRequester) },
+                verticalPaddingDp = if (tvProportional) 6.dp else null,
+                onFocused = {
+                    focusedActionPosition = 2
+                    onActionFocused(notificationRequester)
+                },
                 modifier = actionModifier
                     .focusRequester(notificationRequester)
                     .then(focusWiring(2)),
@@ -608,22 +782,40 @@ internal fun SeriesDetailsActionsBar(
                 horizontalArrangement = Arrangement.spacedBy(actionGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                watchAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
-                favoriteAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
-                notificationAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
+                val weights = if (tvProportional) actionWeights else listOf(1f, 1f, 1f)
+                watchAction(Modifier.weight(weights[0]).then(actionMinHeight).fillMaxHeight())
+                favoriteAction(Modifier.weight(weights[1]).then(actionMinHeight).fillMaxHeight())
+                notificationAction(Modifier.weight(weights[2]).then(actionMinHeight).fillMaxHeight())
             }
             MovieActionLayout.WATCH_THEN_PAIR -> Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(actionGap),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                watchAction(Modifier.fillMaxWidth().then(actionMinHeight))
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(actionGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    favoriteAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
-                    notificationAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
+                if (tvProportional) {
+                    watchAction(Modifier.width(responsiveWatchWidth.dp).then(actionMinHeight))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(actionGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        favoriteAction(
+                            Modifier.weight(pairWeights[0]).then(actionMinHeight).fillMaxHeight(),
+                        )
+                        notificationAction(
+                            Modifier.weight(pairWeights[1]).then(actionMinHeight).fillMaxHeight(),
+                        )
+                    }
+                } else {
+                    watchAction(Modifier.fillMaxWidth().then(actionMinHeight))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(actionGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        favoriteAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
+                        notificationAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
+                    }
                 }
             }
             MovieActionLayout.STACKED -> Column(

@@ -55,35 +55,38 @@ class SeriesDetailsLazyFocusContractTest(unittest.TestCase):
             "private fun SeriesDetailsProTvPolished(",
             "@Composable\nprivate fun DetailsTvEpisodeUnit(",
         )
-        self.assertIn('val sourceRowKey = "series_tv_polished_episode_row_${selectedSeason}_$rowIndex"', series)
-        self.assertIn("val nextColumn = columnIndex.coerceAtMost(nextEpisodes.lastIndex)", series)
-        self.assertIn('"series_tv_polished_episode_row_${selectedSeason}_${rowIndex + 1}"', series)
+        self.assertIn('val sourceRowKey = "series_tv_polished_episode_row_${selectedSeason}_$episodeIndex"', series)
+        self.assertIn('"series_tv_polished_episode_row_${selectedSeason}_${episodeIndex + 1}"', series)
         self.assertIn('"series_tv_polished_related"', series)
-        self.assertIn("val lazyDownRequest = if (downTarget != null && lazyDownItemKey != null) {", series)
         self.assertIn("DetailsTvLazyFocusRequest(", series)
         self.assertIn("sourceItemKey = sourceRowKey", series)
-        self.assertIn("targetItemKey = lazyDownItemKey", series)
-        self.assertIn("targetRequester = downTarget", series)
+        self.assertIn("targetItemKey = nextRowKey", series)
+        self.assertIn("targetRequester = nextCard", series)
+        self.assertIn("targetRequester = nextAction", series)
         self.assertIn("pendingLazyFocus = request", series)
-        self.assertIn("downCard = null", series)
+        self.assertIn("onMoveDownCard = moveDownCard", series)
+        self.assertIn("onMoveDownAction = moveDownAction", series)
 
     def test_boxed_episode_action_delegates_lazy_down_and_keeps_touch_activation(self) -> None:
         episode = self.section(
             "private fun DetailsTvEpisodeUnit(",
-            "@Composable\nprivate fun DetailsTvInfoItem(",
+            "private fun episodeTvDownloadIcon(",
         )
         card = self.series_ui_section(
             "internal fun EpisodeBoxedCard(",
             "private fun EpisodeArtworkBadge(",
         )
 
-        # The TV episode card is now the shared boxed card: it keeps exactly one lazy move-down
-        # binding and one pending-move cancel binding, wired through the card's focus links.
-        self.assertGreaterEqual(episode.count("EpisodeBoxedCard("), 1)
-        self.assertGreaterEqual(episode.count("onMoveDown = onMoveDown"), 1)
-        self.assertGreaterEqual(episode.count("onCancelPendingMove = onCancelPendingMove"), 1)
-        self.assertIn("EpisodeFocusLinks(", episode)
-        self.assertIn("cancelRequester", episode)
+        # R02: the TV route uses the authorized scoped TV episode card (shared phone/tablet
+        # EpisodeBoxedCard stays frozen); lazy move-down and pending-move cancel stay wired
+        # through the same focus links.
+        self.assertIn("DetailsTvCircleAction(", episode)
+        self.assertGreaterEqual(episode.count("onMoveDownCard"), 1)
+        self.assertGreaterEqual(episode.count("onMoveDownAction"), 1)
+        self.assertIn("onCancelPendingMove()", episode)
+        self.assertIn("cardLinks: EpisodeFocusLinks", episode)
+        self.assertIn("actionLinks: EpisodeFocusLinks", episode)
+        self.assertIn("episodeTvDownloadIcon(download)", episode)
 
         # The shared card owns the lazy-down override and the touch activation exactly once.
         self.assertIn("if (onMoveDown != null) {", card)
@@ -273,13 +276,17 @@ class SeriesR06ReviewContractTest(unittest.TestCase):
         self.assertIn("return seriesDetailsFirstGrantedFocus(requests)", flow)
 
     def test_series_hero_focus_transfer_invalidates_pending_restoration(self) -> None:
-        for route in (MOBILE_DETAILS, DETAILS):
-            text = route.read_text(encoding="utf-8")
-            self.assertEqual(1, self.count(text, "seriesDetailsNoteNewFocusOwner(focusRestoration)"))
-            marker = text.index("seriesDetailsNoteNewFocusOwner(focusRestoration)")
-            block = text[max(0, marker - 200) : marker + 120]
-            self.assertIn("onActionFocused = {", block)
-            self.assertIn("heroReturnRequester = it", block)
+        mobile = MOBILE_DETAILS.read_text(encoding="utf-8")
+        self.assertEqual(1, self.count(mobile, "seriesDetailsNoteNewFocusOwner(focusRestoration)"))
+        marker = mobile.index("seriesDetailsNoteNewFocusOwner(focusRestoration)")
+        block = mobile[max(0, marker - 200) : marker + 120]
+        self.assertIn("onActionFocused = {", block)
+        self.assertIn("heroReturnRequester = it", block)
+        tv = DETAILS.read_text(encoding="utf-8")
+        self.assertEqual(1, self.count(tv, "seriesDetailsNoteNewFocusOwner(focusRestoration)"))
+        marker = tv.index("seriesDetailsNoteNewFocusOwner(focusRestoration)")
+        block = tv[max(0, marker - 200) : marker + 120]
+        self.assertIn("heroReturnRequester = requester", block)
 
     def test_series_details_first_up_hands_episodes_off_without_selection_reveal(self) -> None:
         text = SERIES_UI.read_text(encoding="utf-8")
@@ -290,13 +297,16 @@ class SeriesR06ReviewContractTest(unittest.TestCase):
         self.assertIn("tab == SeriesDetailsTab.RELATED", helper)
         reveal = text[text.index("internal fun seriesDetailsTabSelectionNeedsReveal("):]
         reveal = reveal[: reveal.index("internal fun seriesDetailsFirstGrantedFocus(")]
+        # R02: selecting Episodes reveals the settled episode section too, aligning tabs at top.
+        self.assertIn("tab == SeriesDetailsTab.EPISODES ||", reveal)
         self.assertIn("tab == SeriesDetailsTab.INFORMATION ||", reveal)
         self.assertIn("tab == SeriesDetailsTab.RELATED", reveal)
-        self.assertNotIn("EPISODES", reveal)
         for route in (MOBILE_DETAILS, DETAILS):
             route_text = route.read_text(encoding="utf-8")
-            # Selection keeps its own narrower reveal; the UP handoff owns the Episodes case.
-            self.assertIn("if (seriesDetailsTabSelectionNeedsReveal(tab)) {", route_text)
+            if route == MOBILE_DETAILS:
+                self.assertIn("if (seriesDetailsTabSelectionNeedsReveal(tab)) {", route_text)
+            else:
+                self.assertNotIn("tabRevealTarget", route_text)
             up_marker = route_text.index("seriesDetailsTabUpHandsOffToWatchAction(selectedTab)")
             up_block = route_text[up_marker : route_text.index("} else {", up_marker)]
             self.assertIn("val token = focusRestoration.begin()", up_block)
@@ -324,10 +334,8 @@ class SeriesSelectedSeasonFocusContractTest(unittest.TestCase):
     def test_tab_down_and_season_up_use_the_selected_season_owner(self) -> None:
         series = self.series()
         self.assertIn("seriesSelectedSeasonFocusIndex(selectedSeason, seasons)", series)
-        self.assertIn(
-            "SeriesDetailsTab.EPISODES to (selectedSeasonRequester ?: firstEpisodeRequester ?: playRequester)",
-            series,
-        )
+        self.assertIn("SeriesDetailsTab.EPISODES ->", series)
+        self.assertIn("selectedSeasonRequester ?: firstEpisodeRequester ?: playRequester", series)
         self.assertNotIn("firstSeasonRequester", series)
         self.assertIn(
             "SeriesDetailsTab.EPISODES -> beginEpisodesDownHandoff()",
@@ -337,12 +345,15 @@ class SeriesSelectedSeasonFocusContractTest(unittest.TestCase):
         self.assertIn("targetRequester = tabRequesters.getValue(SeriesDetailsTab.EPISODES)", series)
         self.assertNotIn("up = FocusRequester.Default", series)
 
-    def test_first_episode_row_up_is_selected_season_and_column_independent(self) -> None:
+    def test_first_episode_row_up_is_selected_season_and_row_ordered(self) -> None:
         series = self.series()
         self.assertIn("onCardMoveUp = onCardMoveUp", series)
+        self.assertIn("onActionMoveUp = onActionMoveUp", series)
         self.assertIn("{ beginSeasonFocusHandoff() }", series)
-        self.assertIn("seriesEpisodeUpTargetIndex(absoluteIndex, metrics.episodeColumns)", series)
-        self.assertNotIn("seasonRequesters.getOrNull(columnIndex", series)
+        self.assertIn("beginEpisodeFocusHandoff(episodeIndex - 1, action = false)", series)
+        self.assertIn("beginEpisodeFocusHandoff(episodeIndex - 1, action = true)", series)
+        self.assertNotIn("episodeColumns", series)
+        self.assertNotIn("measuredReadingPaneWidthDp", series)
         self.assertIn("selectedSeasonRequester ?: playRequester", series)
 
     def test_season_strip_reveals_the_target_before_requesting_focus(self) -> None:
@@ -351,7 +362,7 @@ class SeriesSelectedSeasonFocusContractTest(unittest.TestCase):
         self.assertIn("state = seasonListState", series)
         effect_start = series.index("LaunchedEffect(pendingSeasonFocus, listState, seasonListState)")
         effect_end = series.index(
-            "LaunchedEffect(series.id, seasons, episodeKeys, errorMessage, metrics.episodeColumns)",
+            "LaunchedEffect(series.id, seasons, episodeKeys, errorMessage) {",
             effect_start,
         )
         effect = series[effect_start:effect_end]
@@ -414,7 +425,7 @@ class SeriesSelectedSeasonFocusContractTest(unittest.TestCase):
     def test_pending_transfer_cancels_on_structural_selection_and_key_changes(self) -> None:
         series = self.series()
         self.assertIn(
-            "LaunchedEffect(series.id, seasons, episodeKeys, errorMessage, metrics.episodeColumns) {",
+            "LaunchedEffect(series.id, seasons, episodeKeys, errorMessage) {",
             series,
         )
         self.assertIn("LaunchedEffect(series.id, selectedTab, selectedSeason) {", series)

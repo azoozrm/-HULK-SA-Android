@@ -64,10 +64,17 @@ import sa.hulksa.player.data.FOUR_DIGIT_CREDENTIAL_LENGTH
 import sa.hulksa.player.data.FourDigitCredentialLockedException
 import sa.hulksa.player.data.FourDigitCredentialProtectionUnavailableException
 import sa.hulksa.player.model.UserProfile
+import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.components.EntryActionButton
+import sa.hulksa.player.ui.components.v6CanvasSurface
+import sa.hulksa.player.ui.components.v6FocusEdge
+import sa.hulksa.player.ui.components.v6SheetSurface
 import sa.hulksa.player.ui.components.EntryBackAction
 import sa.hulksa.player.ui.components.EntryNotice
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 
 internal const val CREDENTIAL_PROTECTION_UNAVAILABLE_MESSAGE =
     "تعذر قراءة حالة الحماية بامان"
@@ -500,7 +507,7 @@ private fun SecurityActionPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val shape = RoundedCornerShape(if (isTv) 22.dp else 20.dp)
     val firstActionFocusRequester = remember { FocusRequester() }
 
@@ -513,9 +520,7 @@ private fun SecurityActionPanel(
     Column(
         modifier = modifier
             .widthIn(max = if (isTv) 430.dp else 500.dp)
-            .clip(shape)
-            .background(colors.surface.copy(alpha = .97f))
-            .border(1.dp, colors.gold.copy(alpha = .30f), shape)
+            .v6SheetSurface(shape)
             .padding(
                 horizontal = if (isTv) 24.dp else 22.dp,
                 vertical = when {
@@ -725,7 +730,7 @@ internal fun ProfileSecurityBackdrop(
         compactHeight: Boolean,
     ) -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
 
     BoxWithConstraints(
         modifier = Modifier
@@ -749,7 +754,7 @@ private fun ProfileSecurityIdentity(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val avatarSize = when {
         shortLandscape -> 64.dp
         isTv && compact -> 78.dp
@@ -812,7 +817,7 @@ internal fun PinPanel(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     // One production buffer per entry stage: a stage change (title/resetToken) starts empty and
     // enabled, each activation appends one digit and completion fires once. PIN digits are
     // intentionally not saveable so process state cannot persist the raw value.
@@ -855,9 +860,7 @@ internal fun PinPanel(
     Column(
         modifier = modifier
             .widthIn(max = if (splitTv) 620.dp else if (isTv) 380.dp else 360.dp)
-            .clip(shape)
-            .background(colors.surface.copy(alpha = .97f))
-            .border(1.dp, colors.gold.copy(alpha = .30f), shape)
+            .v6SheetSurface(shape)
             .padding(
                 horizontal = when {
                     shortLandscape -> 12.dp
@@ -935,12 +938,12 @@ internal fun PinPanel(
                             .size(indicatorSize)
                             .clip(RoundedCornerShape(50))
                             .background(
-                                if (index < pinLength) colors.goldBright
-                                else colors.surfaceRaised,
+                                if (index < pinLength) colors.gold
+                                else LocalHulkV6Colors.current.raised,
                             )
                             .border(
                                 if (index < pinLength) 1.5.dp else 1.dp,
-                                if (index < pinLength) colors.gold else Color.White.copy(alpha = .18f),
+                                if (index < pinLength) colors.gold else LocalHulkV6Colors.current.rule,
                                 RoundedCornerShape(50),
                             ),
                     )
@@ -1166,7 +1169,7 @@ private fun PinKey(
     downRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     var focused by remember(text) { mutableStateOf(false) }
     val shape = RoundedCornerShape(if (isTv) 14.dp else 15.dp)
 
@@ -1177,19 +1180,22 @@ private fun PinKey(
             .clip(shape)
             .background(
                 when {
-                    !enabled -> colors.surface.copy(alpha = .55f)
-                    focused -> colors.surfaceRaised
-                    else -> colors.surfaceRaised.copy(alpha = .88f)
+                    !enabled -> LocalHulkV6Colors.current.raised.copy(alpha = .38f)
+                    focused -> LocalHulkV6Colors.current.raised
+                    else -> LocalHulkV6Colors.current.sheet
                 },
             )
-            .border(
-                if (focused) 2.dp else 1.dp,
-                when {
-                    focused -> colors.goldBright
-                    !enabled -> Color.White.copy(alpha = .05f)
-                    else -> Color.White.copy(alpha = .11f)
+            .then(
+                if (focused) {
+                    Modifier.v6FocusEdge(
+                        shape = shape,
+                        visible = true,
+                        unitDp = LocalV6AdaptiveMetrics.current.unitDp,
+                        isTelevision = isTv,
+                    )
+                } else {
+                    Modifier.border(1.dp, LocalHulkV6Colors.current.rule, shape)
                 },
-                shape,
             )
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->

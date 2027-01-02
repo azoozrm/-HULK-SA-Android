@@ -36,6 +36,8 @@ class R06CategoryStripSameOriginReturnContractTest(unittest.TestCase):
             self.assertNotIn("delay(", block, label)
             self.assertNotIn("scrollToItem(target", block, label)
         self.assertIn("if (focusState.isFocused) controller.clearRetainedOrigin()", self.shell)
+        # Shared V6CategoryPane covers Movies/Series/Live; the two legacystrips retain their
+        # ordinary-focus hooks (r01-fix2 Live pane unification removed the duplicate live hook).
         self.assertEqual(2, self.shell.count("requestOrdinaryFocus {"))
 
     def test_exact_origin_gate_is_additive_and_legacy_selected_entry_remains(self) -> None:

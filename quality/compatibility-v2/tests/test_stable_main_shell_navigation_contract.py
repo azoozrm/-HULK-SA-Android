@@ -302,7 +302,8 @@ class StableMainShellNavigationContractTest(unittest.TestCase):
         settings = self.read(SETTINGS_SCREEN)
 
         self.assertIn('label = "جاري تجهيز المفضلة"', favorites)
-        self.assertIn('FavoritesEmptyState("لم تضف اي محتوى الى المفضلة بعد")', favorites)
+        self.assertIn('FavoritesEmptyState(', favorites)
+        self.assertIn('"لا توجد عناصر في المفضلة"', favorites)
         self.assertIn("FavoritesTypeFilterBar(", favorites)
         self.assertIn("filterRequesters.getValue(activeFilter).requestFocus()", favorites)
         self.assertIn("if (downloads.isEmpty())", downloads)

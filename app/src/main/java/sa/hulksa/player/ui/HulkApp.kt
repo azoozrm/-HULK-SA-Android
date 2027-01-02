@@ -59,7 +59,9 @@ import sa.hulksa.player.ui.adaptive.ApplyAdaptiveWindowPresentation
 import sa.hulksa.player.ui.adaptive.HulkDeviceClass
 import sa.hulksa.player.ui.adaptive.HulkNavigationType
 import sa.hulksa.player.ui.adaptive.LocalAdaptiveUi
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
 import sa.hulksa.player.ui.adaptive.rememberAdaptiveUiState
+import sa.hulksa.player.ui.adaptive.rememberV6AdaptiveMetrics
 import sa.hulksa.player.ui.adaptive.trackAdaptiveInput
 import sa.hulksa.player.ui.screens.DownloadFeedback
 import sa.hulksa.player.ui.screens.DownloadFeedbackGlyph
@@ -160,6 +162,7 @@ fun HulkApp(
         if (actionNotice == event) actionNotice = null
     }
     val (adaptiveUi, adaptiveInputController) = rememberAdaptiveUiState(isTelevisionDevice)
+    val v6Metrics = rememberV6AdaptiveMetrics(isTelevisionDevice = adaptiveUi.isTelevision)
     val isTv = adaptiveUi.isTelevision
     val context = LocalContext.current
     val colors = LocalHulkColors.current
@@ -335,7 +338,10 @@ fun HulkApp(
         if (state.screen != HulkScreen.LOGIN) viewModel.cancelPairing()
     }
 
-    CompositionLocalProvider(LocalAdaptiveUi provides adaptiveUi) {
+    CompositionLocalProvider(
+        LocalAdaptiveUi provides adaptiveUi,
+        LocalV6AdaptiveMetrics provides v6Metrics,
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -411,6 +417,7 @@ fun HulkApp(
                                     }
                                 },
                                 onSwitchProfile = requestProfileSwitch,
+                                onOpenNotifications = openNotificationCenter,
                             )
                         } else {
                             // Keep the shell and navigation rail alive while destinations change.
@@ -454,6 +461,8 @@ fun HulkApp(
                                     state = mainShellState,
                                     isTv = isTv,
                                     navigationMemory = navigationMemory,
+                                    liveCanonicalCatalog = liveCatalog,
+                                    liveRecentChannelIds = liveRecentChannelIds,
                                     isFavorite = viewModel::isFavorite,
                                     onSelectDestination = selectDestinationWithProfileContext,
                                     onSelectCategory = selectCategoryWithProfileContext,

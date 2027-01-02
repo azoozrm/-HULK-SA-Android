@@ -1,5 +1,16 @@
 package sa.hulksa.player.ui.screens
 
+import sa.hulksa.player.ui.components.TvFittedBrandMark
+import kotlin.math.roundToInt
+import sa.hulksa.player.ui.adaptive.v6LocalPanePlan
+import sa.hulksa.player.ui.adaptive.V6ScreenPaneMode
+import sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,6 +92,9 @@ import kotlinx.coroutines.launch
 import sa.hulksa.player.data.HomeHeroMetadataStore
 import sa.hulksa.player.data.SeriesCardMetadataStore
 import sa.hulksa.player.data.SeriesCardTechnicalMetadata
+import sa.hulksa.player.data.BareDurationUnit
+import sa.hulksa.player.data.formatVodDurationMinutes
+import sa.hulksa.player.data.parseVodDurationTextMs
 import sa.hulksa.player.model.ContentDetails
 import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
@@ -101,6 +115,8 @@ import sa.hulksa.player.ui.components.LoadingRing
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
 import sa.hulksa.player.ui.components.SeriesCatalogBoxedCard
 import sa.hulksa.player.ui.theme.LocalHulkColors
+import sa.hulksa.player.ui.theme.LocalHulkV6Colors
+import sa.hulksa.player.ui.theme.v6SurfaceColors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayTitle
 import java.util.Locale
@@ -130,6 +146,35 @@ private data class EpisodeFocusTargets(
 )
 
 @Composable
+private fun V6DetailsFoldContextSurface(title: String, isTv: Boolean) {
+    val v6 = LocalHulkV6Colors.current
+    val metrics = LocalV6AdaptiveMetrics.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(v6.underlay)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TvFittedBrandMark(
+                Modifier.size((metrics.unitDp * 4.9f).coerceIn(36f, 72f).dp),
+            )
+            Text(
+                text = v6BidiIsolate(v6DisplayTitle(title)),
+                color = v6.label,
+                fontSize = if (isTv) 20.sp else 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+            )
+        }
+    }
+}
+
+@Composable
 fun MovieDetailsProScreen(
     item: ContentItem,
     details: ContentDetails?,
@@ -150,12 +195,32 @@ fun MovieDetailsProScreen(
     onOpenRelated: (ContentItem) -> Unit,
     onRetryDetails: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val adaptiveUi = LocalAdaptiveUi.current
     val context = LocalContext.current
     val metadataStore = remember(context) { HomeHeroMetadataStore.get(context) }
     val metadataOwner = metadataStore.currentOwner()
     val metrics = detailsProMetrics(adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp, isTv)
+    val foldV6Metrics = LocalV6AdaptiveMetrics.current
+    val foldDensity = LocalDensity.current
+    var detailsRootBoundsInWindow by remember { mutableStateOf(Rect.Zero) }
+    val detailsPanePlan = v6LocalPanePlan(
+        paneBoundsPx = foldV6Metrics.paneBoundsPx,
+        rootBoundsPx = detailsRootBoundsInWindow,
+        density = foldDensity.density,
+        posture = foldV6Metrics.posture,
+        hasSeparatingFeature = foldV6Metrics.hasSeparatingFeature,
+        fallbackWidthDp = foldV6Metrics.usableWidthDp,
+        fallbackHeightDp = foldV6Metrics.usableHeightDp,
+        minPrimaryWidthDp = 240f,
+        minSecondaryWidthDp = 200f,
+    )
+    val detailsTabletopStack = detailsPanePlan.mode == V6ScreenPaneMode.TABLETOP_STACK
+    val detailsBookSplit = detailsPanePlan.mode == V6ScreenPaneMode.BOOK_SPLIT
+    val detailsSingleLargestPane = detailsPanePlan.mode == V6ScreenPaneMode.SINGLE_LARGEST
+    val detailsPaneConstrained = detailsTabletopStack || detailsBookSplit || detailsSingleLargestPane
+    val detailsPrimaryPane = detailsPanePlan.primary
+    val detailsSecondaryPane = detailsPanePlan.secondary
     val technical = remember(item.id, metadataOwner) {
         val cached = metadataStore.cached(metadataOwner, ContentType.MOVIE, item.id)
         DetailsProMovieTechnicalMetadata(cached.quality, cached.durationMs)
@@ -165,7 +230,15 @@ fun MovieDetailsProScreen(
         durationMs = historyEntry?.durationMs ?: 0L,
     )
     val resumePosition = historyEntry?.positionMs?.takeIf { progress != null }
-    val movieHeroHeightDp = movieCompactHeroHeightDp(adaptiveUi.screenHeightDp)
+    val movieHeroHeightDp = if (detailsPaneConstrained) {
+        val paneHeight = detailsPrimaryPane.heightDp.roundToInt().coerceAtLeast(1)
+        maxOf(
+            movieCompactHeroHeightDp(paneHeight),
+            (220f * foldV6Metrics.fontScale).roundToInt(),
+        ).coerceAtMost(paneHeight)
+    } else {
+        movieCompactHeroHeightDp(adaptiveUi.screenHeightDp)
+    }
     val detailsErrorRetryRequester = remember(item.id) { FocusRequester() }
     var detailsErrorRetryFocused by remember(item.id) { mutableStateOf(false) }
     val detailsNetworkUsable by rememberUsableNetworkState()
@@ -318,10 +391,42 @@ fun MovieDetailsProScreen(
         }
     }
 
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .onGloballyPositioned { coordinates ->
+                val bounds = coordinates.boundsInWindow()
+                if (bounds != detailsRootBoundsInWindow) detailsRootBoundsInWindow = bounds
+            },
+        contentAlignment = AbsoluteAlignment.TopLeft,
+    ) {
+        if (detailsTabletopStack || detailsBookSplit) {
+            val contextPane = if (detailsTabletopStack) detailsSecondaryPane else detailsSecondaryPane
+            contextPane?.let { contextRect ->
+                Box(
+                    Modifier
+                        .absoluteOffset(contextRect.leftDp.dp, contextRect.topDp.dp)
+                        .size(contextRect.widthDp.dp, contextRect.heightDp.dp)
+                        .testTag("v6-details-fold-context"),
+                ) {
+                    V6DetailsFoldContextSurface(title = v6DisplayTitle(item.name), isTv = isTv)
+                }
+            }
+        }
     LazyColumn(
         state = pageListState,
         modifier = Modifier
-            .fillMaxSize()
+            .then(
+                if (detailsPaneConstrained) {
+                    Modifier
+                        .absoluteOffset(detailsPrimaryPane.leftDp.dp, detailsPrimaryPane.topDp.dp)
+                        .size(detailsPrimaryPane.widthDp.dp, detailsPrimaryPane.heightDp.dp)
+                        .testTag("v6-details-interactive-pane")
+                } else {
+                    Modifier.fillMaxSize()
+                },
+            )
             .background(colors.background),
         contentPadding = PaddingValues(bottom = metrics.verticalPaddingDp.dp),
     ) {
@@ -361,6 +466,7 @@ fun MovieDetailsProScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FocusButton(
+            v6Style = true,
                         text = "رجوع",
                         onClick = onBack,
                         primary = false,
@@ -556,6 +662,8 @@ fun MovieDetailsProScreen(
         }
     }
 
+    }
+
     if (showDownloadPanel && download != null && download.status != OfflineStatus.COMPLETED) {
         MovieDownloadPanelDialog(
             download = download,
@@ -573,17 +681,8 @@ fun MovieDetailsProScreen(
     }
 }
 
-internal fun detailsProDurationLabel(durationMs: Long?): String? {
-    val totalMinutes = durationMs?.takeIf { it > 0L }?.div(60_000L) ?: return null
-    if (totalMinutes <= 0L) return null
-    val hours = totalMinutes / 60L
-    val minutes = totalMinutes % 60L
-    return when {
-        hours > 0L && minutes > 0L -> String.format(Locale.US, "%dh %02dm", hours, minutes)
-        hours > 0L -> String.format(Locale.US, "%dh", hours)
-        else -> String.format(Locale.US, "%dm", minutes)
-    }
-}
+internal fun detailsProDurationLabel(durationMs: Long?): String? =
+    formatVodDurationMinutes(durationMs)
 
 internal fun detailsProRatingLabel(raw: String?): String? =
     sa.hulksa.player.ui.theme.v6DisplayRating(raw)
@@ -616,10 +715,39 @@ fun SeriesDetailsProScreen(
     onOpenRelated: (ContentItem) -> Unit,
     onRetryDetails: () -> Unit,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val adaptiveUi = LocalAdaptiveUi.current
     val context = LocalContext.current
     val metrics = detailsProMetrics(adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp, isTv)
+    val foldV6Metrics = LocalV6AdaptiveMetrics.current
+    val foldDensity = LocalDensity.current
+    var seriesRootBoundsInWindow by remember { mutableStateOf(Rect.Zero) }
+    val seriesPanePlan = v6LocalPanePlan(
+        paneBoundsPx = foldV6Metrics.paneBoundsPx,
+        rootBoundsPx = seriesRootBoundsInWindow,
+        density = foldDensity.density,
+        posture = foldV6Metrics.posture,
+        hasSeparatingFeature = foldV6Metrics.hasSeparatingFeature,
+        fallbackWidthDp = foldV6Metrics.usableWidthDp,
+        fallbackHeightDp = foldV6Metrics.usableHeightDp,
+        minPrimaryWidthDp = 240f,
+        minSecondaryWidthDp = 200f,
+    )
+    val seriesTabletopStack = seriesPanePlan.mode == V6ScreenPaneMode.TABLETOP_STACK
+    val seriesBookSplit = seriesPanePlan.mode == V6ScreenPaneMode.BOOK_SPLIT
+    val seriesSingleLargestPane = seriesPanePlan.mode == V6ScreenPaneMode.SINGLE_LARGEST
+    val seriesPaneConstrained = seriesTabletopStack || seriesBookSplit || seriesSingleLargestPane
+    val seriesPrimaryPane = seriesPanePlan.primary
+    val seriesSecondaryPane = seriesPanePlan.secondary
+    val seriesHeroHeightDp = if (seriesPaneConstrained) {
+        val paneHeight = seriesPrimaryPane.heightDp.roundToInt().coerceAtLeast(1)
+        maxOf(
+            movieCompactHeroHeightDp(paneHeight),
+            (220f * foldV6Metrics.fontScale).roundToInt(),
+        ).coerceAtMost(paneHeight)
+    } else {
+        movieCompactHeroHeightDp(adaptiveUi.screenHeightDp)
+    }
     val seriesHorizontalPaddingDp = if (isTv) metrics.horizontalPaddingDp else 4
     val gridState = rememberLazyGridState()
     val navigationScope = rememberCoroutineScope()
@@ -736,6 +864,7 @@ fun SeriesDetailsProScreen(
     val heroDownTarget = tabRequesters.getValue(selectedTab)
     val episodesDownTarget = selectedSeasonRequester ?: firstEpisodeRequester
     var pageScrollJob by remember(series.id) { mutableStateOf<Job?>(null) }
+    var downloadPanelEpisodeId by remember(series.id) { mutableStateOf<Int?>(null) }
     var tabRevealTarget by remember(series.id) { mutableStateOf<SeriesDetailsTab?>(null) }
     var tabRevealRequestId by remember(series.id) { mutableIntStateOf(0) }
     val selectTab: (SeriesDetailsTab) -> Unit = { tab ->
@@ -916,12 +1045,39 @@ fun SeriesDetailsProScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background),
+            .background(colors.background)
+            .onGloballyPositioned { coordinates ->
+                val bounds = coordinates.boundsInWindow()
+                if (bounds != seriesRootBoundsInWindow) seriesRootBoundsInWindow = bounds
+            },
+        contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
+        if (seriesTabletopStack || seriesBookSplit) {
+            seriesSecondaryPane?.let { contextRect ->
+                Box(
+                    Modifier
+                        .absoluteOffset(contextRect.leftDp.dp, contextRect.topDp.dp)
+                        .size(contextRect.widthDp.dp, contextRect.heightDp.dp)
+                        .testTag("v6-details-fold-context"),
+                ) {
+                    V6DetailsFoldContextSurface(title = v6DisplayTitle(series.name), isTv = isTv)
+                }
+            }
+        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(metrics.episodeColumns),
             state = gridState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .then(
+                    if (seriesPaneConstrained) {
+                        Modifier
+                            .absoluteOffset(seriesPrimaryPane.leftDp.dp, seriesPrimaryPane.topDp.dp)
+                            .size(seriesPrimaryPane.widthDp.dp, seriesPrimaryPane.heightDp.dp)
+                            .testTag("v6-details-interactive-pane")
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
+                ),
             contentPadding = PaddingValues(bottom = metrics.verticalPaddingDp.dp),
             horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 8.dp),
@@ -933,7 +1089,7 @@ fun SeriesDetailsProScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(movieCompactHeroHeightDp(adaptiveUi.screenHeightDp).dp)
+                        .height(seriesHeroHeightDp.dp)
                         .background(colors.background),
                 ) {
                     if (!backdrop.isNullOrBlank()) {
@@ -964,6 +1120,7 @@ fun SeriesDetailsProScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FocusButton(
+            v6Style = true,
                             text = "رجوع",
                             onClick = onBack,
                             primary = false,
@@ -1199,6 +1356,15 @@ fun SeriesDetailsProScreen(
                         )
                     }
 
+                    if (visibleEpisodes.isEmpty()) {
+                        item(
+                            key = "series_episodes_empty",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            MovieDetailsEmptyTabMessage("لا توجد حلقات متاحة", isTv = isTv)
+                        }
+                    }
+
                     gridItemsIndexed(
                         items = visibleEpisodes,
                         key = { _, episode -> "episode:${episode.id}" },
@@ -1245,7 +1411,13 @@ fun SeriesDetailsProScreen(
                                 }
                             },
                             onPlay = { onPlay(episode) },
-                            onDownload = { onDownload(episode) },
+                            onDownload = {
+                                if (download != null) {
+                                    downloadPanelEpisodeId = episode.id
+                                } else {
+                                    onDownload(episode)
+                                }
+                            },
                             onCancelDownload = { onCancelDownload(episode) },
                             modifier = Modifier.padding(
                                 start = if (isTv) 10.dp else 0.dp,
@@ -1269,11 +1441,30 @@ fun SeriesDetailsProScreen(
             }
         }
     }
+    val panelEpisode = downloadPanelEpisodeId?.let { id -> orderedEpisodes.firstOrNull { it.id == id } }
+    val panelDownload = panelEpisode?.let { ep ->
+        downloads.firstOrNull { it.historyKey == "SERIES:${ep.id}" }
+    }
+    if (panelEpisode != null && panelDownload != null && panelDownload.status != OfflineStatus.COMPLETED) {
+        MovieDownloadPanelDialog(
+            download = panelDownload,
+            isTv = isTv,
+            onPauseResumeRetry = {
+                onDownload(panelEpisode)
+                downloadPanelEpisodeId = null
+            },
+            onCancel = {
+                onCancelDownload(panelEpisode)
+                downloadPanelEpisodeId = null
+            },
+            onDismiss = { downloadPanelEpisodeId = null },
+        )
+    }
 }
 
 @Composable
 private fun DetailsProHeroScrim() {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Box(
         Modifier
             .fillMaxSize()
@@ -1334,7 +1525,7 @@ private fun DetailsProPill(
     text: String,
     compact: Boolean = false,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     val shape = RoundedCornerShape(if (compact) 6.dp else 7.dp)
     Text(
         text = text,
@@ -1369,7 +1560,7 @@ private fun SeriesDetailsProHeader(
     onSelectSeason: (Int) -> Unit,
     errorMessage: String?,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1426,6 +1617,7 @@ private fun SeriesDetailsProHeader(
                     val leftTarget = seasons.getOrNull(index + 1)?.let(seasonRequesters::get)
                     val rightTarget = seasons.getOrNull(index - 1)?.let(seasonRequesters::get)
                     FocusButton(
+            v6Style = true,
                         text = "الموسم $season",
                         onClick = { onSelectSeason(season) },
                         primary = selectedSeason == season,
@@ -1543,7 +1735,7 @@ private fun DetailsProRelatedRow(
     onOpen: (ContentItem) -> Unit,
     showTitle: Boolean = true,
 ) {
-    val colors = LocalHulkColors.current
+    val colors = v6SurfaceColors()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1747,41 +1939,16 @@ private fun detailsProHasInformation(details: ContentDetails?): Boolean =
 private fun detailsProRating(raw: String?): String? =
     sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
-private fun detailsProMovieDuration(durationMs: Long?): String? {
-    val minutes = durationMs?.takeIf { it > 0L }?.div(60_000L) ?: return null
-    if (minutes <= 0L) return null
-    val hours = minutes / 60L
-    val remainder = minutes % 60L
-    return when {
-        hours > 0L && remainder > 0L -> String.format(Locale.US, "%dh %02dm", hours, remainder)
-        hours > 0L -> String.format(Locale.US, "%dh", hours)
-        else -> String.format(Locale.US, "%dm", minutes)
-    }
-}
+private fun detailsProMovieDuration(durationMs: Long?): String? =
+    formatVodDurationMinutes(durationMs)
 
-private fun detailsProParseDuration(raw: String?): Long? {
-    val clean = raw?.trim()?.takeIf(String::isNotBlank) ?: return null
-    val parts = clean.split(':').map(String::trim)
-    val seconds = when (parts.size) {
-        3 -> {
-            val hours = parts[0].toLongOrNull() ?: return null
-            val minutes = parts[1].toLongOrNull() ?: return null
-            val seconds = parts[2].substringBefore('.').toLongOrNull() ?: return null
-            hours * 3_600L + minutes * 60L + seconds
-        }
-        2 -> {
-            val minutes = parts[0].toLongOrNull() ?: return null
-            val seconds = parts[1].substringBefore('.').toLongOrNull() ?: return null
-            minutes * 60L + seconds
-        }
-        else -> return null
-    }
-    return seconds.takeIf { it > 0L }?.times(1_000L)
-}
+private fun detailsProParseDuration(raw: String?): Long? =
+    parseVodDurationTextMs(raw, BareDurationUnit.MINUTES)
 
 private fun detailsProEpisodeDuration(raw: String?): String? {
-    val durationMs = detailsProParseDuration(raw) ?: return raw?.trim()?.takeIf(String::isNotBlank)
-    return detailsProMovieDuration(durationMs)
+    val durationMs = parseVodDurationTextMs(raw, BareDurationUnit.MINUTES)
+        ?: return raw?.trim()?.takeIf(String::isNotBlank)
+    return formatVodDurationMinutes(durationMs)
 }
 
 private fun detailsProUsefulEpisodeTitle(episode: Episode): String? {

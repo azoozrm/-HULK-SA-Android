@@ -13,7 +13,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -21,6 +23,7 @@ fun ProfileAvatar(
     avatarKey: String,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    shape: Shape = CircleShape,
 ) {
     val normalizedKey = normalizeAvatarKey(avatarKey)
     val palette = when (normalizedKey) {
@@ -33,16 +36,17 @@ fun ProfileAvatar(
 
     Box(
         modifier = modifier
+            .clip(shape)
             .background(
                 Brush.linearGradient(
                     listOf(palette.backgroundTop, palette.backgroundBottom),
                 ),
-                CircleShape,
+                shape,
             )
             .border(
                 width = if (highlighted) 2.dp else 1.dp,
-                color = if (highlighted) Color(0xFFFFD54F) else Color.White.copy(alpha = .18f),
-                shape = CircleShape,
+                color = if (highlighted) Color(0xFFFFD54F) else Color.White.copy(alpha = .12f),
+                shape = shape,
             ),
         contentAlignment = Alignment.Center,
     ) {
