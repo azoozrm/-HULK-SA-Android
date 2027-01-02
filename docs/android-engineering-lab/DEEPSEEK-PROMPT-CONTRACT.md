@@ -135,6 +135,27 @@ Select relevant cases only. These examples illustrate test design, without addin
   with provenance. Repeat affected checks and run every required gate. Never trade away
   verification, independent review or evidence to save tokens. Claim savings only if measured.
 
+### 2.4 Adaptive UI scope
+
+For UI packets apply [shared UI §21.5.1](../design/shared-ui/HULK-SHARED-UI-DESIGN-CONTRACT.md#2151-adaptive-acceptance)
+to migrated surfaces. For other surfaces use the applicable accepted design. Before edits,
+link each acceptance ID to the affected screen, state, window, input and expected behavior.
+State which cases are mandatory now and which belong to section or release review. Group
+identical cases by reference in the existing records. If the task branch lags, identify the
+applicable official revision and state the current owner requirements without moving the branch.
+
+- **Focused LOCAL_ROUND.** Trace shared callers. Exercise the changed path and affected
+  regressions across the families it reaches. A TV-only fix can stay focused after verifying
+  touch isolation. A shared change needs coverage on affected touch and TV paths.
+- **Before requesting full section acceptance.** Reconcile all in-scope screens and supported
+  families against the frozen candidate under [evidence §2.1](DEEPSEEK-EVIDENCE-CONTRACT.md#21-adaptive-ui-coverage).
+  Reuse proven unchanged cases. Run the missing authorized checks and group related defects.
+  Withhold full technical acceptance while any required section case fails, remains untested
+  or lacks proof. A focused PASS applies only to the cases exercised.
+
+These checks do not reopen an active packet, expand edit scope or authorize captures,
+device access, publication or release. Keep all existing phase gates.
+
 ## 3. Complete the declared phase
 
 LOCAL_ROUND is the default for iterative section work:
