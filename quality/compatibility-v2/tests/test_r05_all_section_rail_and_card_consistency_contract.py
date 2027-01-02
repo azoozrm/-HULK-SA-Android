@@ -74,9 +74,14 @@ class R05AllSectionRailAndCardConsistencyContractTest(unittest.TestCase):
     def test_favorites_and_search_use_stable_vod_first_presentation(self) -> None:
         self.assertIn("orderMixedContentVodFirst(items) { it.type }", self.shell)
         self.assertIn("orderMixedContentVodFirst(results) { it.type }", self.search)
-        self.assertIn("orderMixedContentVodFirst(visibleRecentEntries) { it.contentType }", self.search)
-        # Search matching remains upstream of the presentation projection.
-        self.assertIn("results = boundedSmartSearch(preparedIndex, settledQuery, selectedFilter)", self.search)
+        self.assertIn("orderMixedContentVodFirst(recentEntries) { it.contentType }", self.search)
+        # R02-FIX1: Search matching remains upstream of presentation, but ALL and each type
+        # projection are computed independently (never derived by filtering a capped ALL list).
+        self.assertIn("boundedSmartSearchProjections(preparedIndex, settledQuery)", self.search)
+        self.assertIn("resultsFor(selectedFilter.contentType)", self.search)
+        self.assertIn("countFor(filter.contentType)", self.search)
+        self.assertNotIn("all.filter { selectedFilter.accepts(it.type) }", self.search)
+        self.assertNotIn("visibleRecentEntries", self.search)
         self.assertIn("recentEntries = displayRecentEntries", self.search)
         self.assertIn("results = displayResults", self.search)
 

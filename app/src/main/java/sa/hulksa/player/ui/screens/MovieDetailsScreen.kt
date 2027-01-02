@@ -41,6 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import sa.hulksa.player.data.HomeHeroMetadataStore
+import sa.hulksa.player.data.BareDurationUnit
+import sa.hulksa.player.data.formatVodDurationMinutes
+import sa.hulksa.player.data.parseVodDurationTextMs
 import sa.hulksa.player.model.ContentDetails
 import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
@@ -581,40 +584,11 @@ private fun DetailLine(label: String, value: String, isTv: Boolean) {
 private fun compactMovieDetailsRating(raw: String?): String? =
     sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
-private fun compactMovieDetailsDuration(durationMs: Long?): String? {
-    val totalMinutes = durationMs
-        ?.takeIf { it > 0L }
-        ?.div(60_000L)
-        ?: return null
-    if (totalMinutes <= 0L) return null
-    val hours = totalMinutes / 60L
-    val minutes = totalMinutes % 60L
-    return when {
-        hours > 0L && minutes > 0L -> String.format(Locale.US, "%dh %02dm", hours, minutes)
-        hours > 0L -> String.format(Locale.US, "%dh", hours)
-        else -> String.format(Locale.US, "%dm", minutes)
-    }
-}
+private fun compactMovieDetailsDuration(durationMs: Long?): String? =
+    formatVodDurationMinutes(durationMs)
 
-private fun parseMovieDetailsDurationMs(raw: String?): Long? {
-    val clean = raw?.trim()?.takeIf(String::isNotBlank) ?: return null
-    val parts = clean.split(':').map(String::trim)
-    val seconds = when (parts.size) {
-        3 -> {
-            val hours = parts[0].toLongOrNull() ?: return null
-            val minutes = parts[1].toLongOrNull() ?: return null
-            val seconds = parts[2].substringBefore('.').toLongOrNull() ?: return null
-            hours * 3_600L + minutes * 60L + seconds
-        }
-        2 -> {
-            val minutes = parts[0].toLongOrNull() ?: return null
-            val seconds = parts[1].substringBefore('.').toLongOrNull() ?: return null
-            minutes * 60L + seconds
-        }
-        else -> return null
-    }
-    return seconds.takeIf { it > 0L }?.times(1_000L)
-}
+private fun parseMovieDetailsDurationMs(raw: String?): Long? =
+    parseVodDurationTextMs(raw, BareDurationUnit.MINUTES)
 
 private fun HistoryEntry.watchProgress(): Float? {
     if (positionMs < 30_000L || durationMs <= 0L) return null

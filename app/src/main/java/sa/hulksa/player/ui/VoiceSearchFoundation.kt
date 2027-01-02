@@ -893,18 +893,36 @@ internal fun InlineVoiceSearchAction(
         Modifier
     }
 
+    val v6 = LocalHulkV6Colors.current
+    val tvUnit = sa.hulksa.player.ui.adaptive.LocalV6AdaptiveMetrics.current.unitDp
+    val compactPhone = sa.hulksa.player.ui.adaptive.LocalAdaptiveUi.current.screenWidthDp < 600
     Box(
         modifier = modifier
-            .size(if (isTv) 36.dp else 40.dp)
+            .size(
+                when {
+                    isTv -> (tvUnit * 2.95f).dp
+                    compactPhone -> 36.dp
+                    else -> 40.dp
+                },
+            )
             .then(tvFocusModifier)
             .clip(CircleShape)
-            .background(
-                if (focused) colors.goldBright else Color.Black.copy(alpha = .46f),
+            .background(v6.utility)
+            .then(
+                if (isTv) {
+                    Modifier.v6FocusEdge(
+                        shape = CircleShape,
+                        visible = focused,
+                        unitDp = tvUnit,
+                        isTelevision = true,
+                    )
+                } else {
+                    Modifier.goldFocusEdge(shape = CircleShape, visible = focused)
+                },
             )
-            .goldFocusEdge(shape = CircleShape, visible = focused)
             .border(
                 width = if (focused) 0.dp else 1.dp,
-                color = if (focused) Color.Transparent else colors.gold.copy(alpha = .55f),
+                color = if (focused) Color.Transparent else v6.rule,
                 shape = CircleShape,
             )
             .semantics { contentDescription = "بحث صوتي" }
@@ -917,8 +935,14 @@ internal fun InlineVoiceSearchAction(
         Icon(
             imageVector = Icons.Rounded.Mic,
             contentDescription = null,
-            tint = if (focused) Color.Black else colors.goldBright,
-            modifier = Modifier.size(if (isTv) 19.dp else 21.dp),
+            tint = Color(0xFFDFDACE),
+            modifier = Modifier.size(
+                when {
+                    isTv -> (tvUnit * 1.47f).dp
+                    compactPhone -> 18.dp
+                    else -> 20.dp
+                },
+            ),
         )
     }
 }

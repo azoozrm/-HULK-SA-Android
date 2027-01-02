@@ -58,10 +58,12 @@ class HorizonGoldR04jFix1PolicyTest {
             assertTrue("header missing $needle", header.contains(needle))
         }
         // r04j typography and measured layout preserved; obsolete 27sp/competing spacers not restored.
-        assertTrue(header.contains("val headingFontSize = if (isTv) 17.sp else MOBILE_SECTION_TITLE_SIZE"))
-        assertTrue(header.contains("val countFontSize = if (isTv) 13.sp else MOBILE_SECTION_COUNT_SIZE"))
+        assertTrue(header.contains("isTv -> 17.sp"))
+        assertTrue(header.contains("else -> MOBILE_SECTION_TITLE_SIZE"))
+        assertTrue(header.contains("isTv -> 13.sp"))
+        assertTrue(header.contains("else -> MOBILE_SECTION_COUNT_SIZE"))
         assertTrue(header.contains("val countText = v6BidiIsolate(\"\${formatCatalogCount(resultCount)} \$countUnit\")"))
-        assertTrue(header.contains("val countGap = (unit * 0.85f).dp"))
+        assertTrue(header.contains("unit * 0.85f"))
         assertFalse(header.contains("27.sp"))
         assertFalse(header.contains("Spacer(Modifier.weight(1f))"))
         assertTrue(header.contains("CategoryHeading("))

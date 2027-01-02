@@ -92,6 +92,9 @@ import kotlinx.coroutines.launch
 import sa.hulksa.player.data.HomeHeroMetadataStore
 import sa.hulksa.player.data.SeriesCardMetadataStore
 import sa.hulksa.player.data.SeriesCardTechnicalMetadata
+import sa.hulksa.player.data.BareDurationUnit
+import sa.hulksa.player.data.formatVodDurationMinutes
+import sa.hulksa.player.data.parseVodDurationTextMs
 import sa.hulksa.player.model.ContentDetails
 import sa.hulksa.player.model.ContentItem
 import sa.hulksa.player.model.ContentType
@@ -678,17 +681,8 @@ fun MovieDetailsProScreen(
     }
 }
 
-internal fun detailsProDurationLabel(durationMs: Long?): String? {
-    val totalMinutes = durationMs?.takeIf { it > 0L }?.div(60_000L) ?: return null
-    if (totalMinutes <= 0L) return null
-    val hours = totalMinutes / 60L
-    val minutes = totalMinutes % 60L
-    return when {
-        hours > 0L && minutes > 0L -> String.format(Locale.US, "%dh %02dm", hours, minutes)
-        hours > 0L -> String.format(Locale.US, "%dh", hours)
-        else -> String.format(Locale.US, "%dm", minutes)
-    }
-}
+internal fun detailsProDurationLabel(durationMs: Long?): String? =
+    formatVodDurationMinutes(durationMs)
 
 internal fun detailsProRatingLabel(raw: String?): String? =
     sa.hulksa.player.ui.theme.v6DisplayRating(raw)
@@ -1945,41 +1939,16 @@ private fun detailsProHasInformation(details: ContentDetails?): Boolean =
 private fun detailsProRating(raw: String?): String? =
     sa.hulksa.player.ui.theme.v6DisplayRating(raw)
 
-private fun detailsProMovieDuration(durationMs: Long?): String? {
-    val minutes = durationMs?.takeIf { it > 0L }?.div(60_000L) ?: return null
-    if (minutes <= 0L) return null
-    val hours = minutes / 60L
-    val remainder = minutes % 60L
-    return when {
-        hours > 0L && remainder > 0L -> String.format(Locale.US, "%dh %02dm", hours, remainder)
-        hours > 0L -> String.format(Locale.US, "%dh", hours)
-        else -> String.format(Locale.US, "%dm", minutes)
-    }
-}
+private fun detailsProMovieDuration(durationMs: Long?): String? =
+    formatVodDurationMinutes(durationMs)
 
-private fun detailsProParseDuration(raw: String?): Long? {
-    val clean = raw?.trim()?.takeIf(String::isNotBlank) ?: return null
-    val parts = clean.split(':').map(String::trim)
-    val seconds = when (parts.size) {
-        3 -> {
-            val hours = parts[0].toLongOrNull() ?: return null
-            val minutes = parts[1].toLongOrNull() ?: return null
-            val seconds = parts[2].substringBefore('.').toLongOrNull() ?: return null
-            hours * 3_600L + minutes * 60L + seconds
-        }
-        2 -> {
-            val minutes = parts[0].toLongOrNull() ?: return null
-            val seconds = parts[1].substringBefore('.').toLongOrNull() ?: return null
-            minutes * 60L + seconds
-        }
-        else -> return null
-    }
-    return seconds.takeIf { it > 0L }?.times(1_000L)
-}
+private fun detailsProParseDuration(raw: String?): Long? =
+    parseVodDurationTextMs(raw, BareDurationUnit.MINUTES)
 
 private fun detailsProEpisodeDuration(raw: String?): String? {
-    val durationMs = detailsProParseDuration(raw) ?: return raw?.trim()?.takeIf(String::isNotBlank)
-    return detailsProMovieDuration(durationMs)
+    val durationMs = parseVodDurationTextMs(raw, BareDurationUnit.MINUTES)
+        ?: return raw?.trim()?.takeIf(String::isNotBlank)
+    return formatVodDurationMinutes(durationMs)
 }
 
 private fun detailsProUsefulEpisodeTitle(episode: Episode): String? {

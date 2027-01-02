@@ -8,7 +8,12 @@ import android.util.Log
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -38,6 +43,7 @@ import sa.hulksa.player.ui.adaptive.v6TvPosterColumnCount
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -145,6 +151,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -183,6 +190,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -307,6 +316,8 @@ import sa.hulksa.player.ui.components.TvRailDestinationItem
 import sa.hulksa.player.ui.components.TvRailSurface
 import sa.hulksa.player.ui.components.ChannelLogo
 import sa.hulksa.player.ui.components.ChannelListItem
+import sa.hulksa.player.ui.components.RemoteSelectGestureLatch
+import sa.hulksa.player.ui.components.v6ChannelRowMotionEnabled
 import sa.hulksa.player.ui.components.V6EmptyState
 import sa.hulksa.player.ui.components.UniversalPosterCard
 import sa.hulksa.player.ui.components.MoviesCatalogBoxedCard
@@ -350,7 +361,9 @@ import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import androidx.compose.foundation.layout.navigationBarsPadding
+import sa.hulksa.player.ui.theme.v6DisplayCategoryName
 
 internal const val FAVORITES_CATEGORY_ID = "__hulk_favorites__"
 internal const val CONTINUE_CATEGORY_ID = "__hulk_continue__"
@@ -823,11 +836,165 @@ data class NavigationPosition(
     val rowIndex: Int = 0,
     val itemKey: String = "",
     val itemIndex: Int = 0,
-    /** Saved LazyGrid first-visible viewport index for exact search restoration; -1 when unused. */
+    /** Saved first-visible viewport index (Search grids / TV Live list); -1 when unused. */
     val viewportItemIndex: Int = -1,
-    /** Saved LazyGrid first-visible pixel offset paired with [viewportItemIndex]. */
+    /** Saved first-visible pixel offset paired with [viewportItemIndex]. */
     val viewportItemScrollOffset: Int = 0,
+    /** Saved stable key of the first-visible item for an exact viewport snapshot; empty when unused. */
+    val viewportItemKey: String = "",
+    /** Saved profile/category/query context paired with the exact viewport snapshot. */
+    val viewportContextKey: String = "",
+    /** Saved layout signature (viewport size/font scale) paired with the exact viewport snapshot. */
+    val viewportLayoutKey: String = "",
 )
+
+/** Exact TV Live first-visible viewport snapshot; focused item identity stays in itemKey/itemIndex. */
+internal data class LiveTvViewportSnapshot(
+    val viewportItemKey: String,
+    val viewportItemIndex: Int,
+    val viewportItemScrollOffset: Int,
+    val viewportContextKey: String,
+    val viewportLayoutKey: String,
+)
+
+internal data class LiveTvViewportRestore(
+    val index: Int,
+    val scrollOffset: Int,
+    val key: String,
+)
+
+/** One bounded restoration transaction flag; never held outside exact viewport restoration. */
+internal class LiveTvViewportRestoreLock {
+    @Volatile
+    var suppressBringIntoView: Boolean = false
+}
+
+/**
+ * TV Live restoration wrapper: delegates the existing focus bring-into-view behavior normally,
+ * and suppresses only the bounded exact-viewport restoration window so a focus grant cannot
+ * pivot-scroll the restored viewport.
+ */
+internal class LiveTvRestorationBringIntoViewSpec(
+    private val delegate: BringIntoViewSpec,
+    private val lock: LiveTvViewportRestoreLock,
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float = if (lock.suppressBringIntoView) {
+        0f
+    } else {
+        delegate.calculateScrollDistance(offset, size, containerSize)
+    }
+}
+
+internal fun liveTvViewportContextKey(
+    accountId: String?,
+    profileId: String?,
+    categoryId: String?,
+    searchQuery: String,
+): String = "${accountId.orEmpty()}:${profileId.orEmpty()}|${categoryId.orEmpty()}|$searchQuery"
+
+internal fun liveTvViewportLayoutKey(
+    widthPx: Int,
+    heightPx: Int,
+    fontScale: Float,
+): String = if (widthPx <= 0 || heightPx <= 0) "" else "${widthPx}x${heightPx}@$fontScale"
+
+internal fun liveTvViewportSnapshot(
+    listState: LazyListState,
+    exact: List<ContentItem>?,
+    contextKey: String,
+    layoutKey: String,
+): LiveTvViewportSnapshot? {
+    val items = exact ?: return null
+    if (items.isEmpty() || contextKey.isBlank() || layoutKey.isBlank()) return null
+    val layout = listState.layoutInfo
+    if (layout.totalItemsCount != items.size) return null
+    val index = listState.firstVisibleItemIndex
+    if (index !in items.indices) return null
+    if (layout.visibleItemsInfo.none { it.index == index && it.key == items[index].id }) return null
+    return LiveTvViewportSnapshot(
+        viewportItemKey = liveChannelKey(items[index]),
+        viewportItemIndex = index,
+        viewportItemScrollOffset = listState.firstVisibleItemScrollOffset.coerceAtLeast(0),
+        viewportContextKey = contextKey,
+        viewportLayoutKey = layoutKey,
+    )
+}
+
+internal fun resolveLiveTvViewportRestore(
+    remembered: NavigationPosition,
+    exact: List<ContentItem>,
+    contextKey: String,
+    layoutKey: String,
+): LiveTvViewportRestore? {
+    if (remembered.viewportItemKey.isBlank() || contextKey.isBlank() || layoutKey.isBlank()) return null
+    if (remembered.viewportContextKey != contextKey || remembered.viewportLayoutKey != layoutKey) return null
+    val index = remembered.viewportItemIndex
+    if (index !in exact.indices) return null
+    if (liveChannelKey(exact[index]) != remembered.viewportItemKey) return null
+    if (remembered.itemKey.isNotBlank() && exact.none { liveChannelKey(it) == remembered.itemKey }) {
+        return null
+    }
+    return LiveTvViewportRestore(
+        index = index,
+        scrollOffset = remembered.viewportItemScrollOffset.coerceAtLeast(0),
+        key = remembered.viewportItemKey,
+    )
+}
+
+internal fun resolveLiveTvRememberedFocusIndex(
+    exact: List<ContentItem>,
+    rememberedItemKey: String,
+    rememberedIndex: Int,
+): Int {
+    if (exact.isEmpty()) return 0
+    if (rememberedItemKey.isNotBlank()) {
+        val keyed = exact.indexOfFirst { liveChannelKey(it) == rememberedItemKey }
+        if (keyed >= 0) return keyed
+    }
+    return rememberedIndex.coerceIn(0, exact.lastIndex)
+}
+
+internal fun liveTvFirstVisibleMatches(
+    listState: LazyListState,
+    expectedIndex: Int,
+    expectedOffset: Int,
+    expectedCount: Int,
+): Boolean {
+    val layout = listState.layoutInfo
+    return layout.totalItemsCount == expectedCount &&
+        listState.firstVisibleItemIndex == expectedIndex &&
+        listState.firstVisibleItemScrollOffset == expectedOffset
+}
+
+/**
+ * Waits for the post-scroll TV Live layout, then reports whether the saved exact first-visible
+ * position was reached. A shortened list may naturally clamp `scrollToItem` (same index with a
+ * smaller offset, or index 0 / offset 0 when the whole list fits); returning false lets the
+ * bounded restoration accept that valid clamped layout instead of waiting indefinitely while
+ * bring-into-view suppression is still held.
+ */
+private suspend fun awaitLiveTvFirstVisibleLayout(
+    listState: LazyListState,
+    exact: List<ContentItem>,
+    expectedIndex: Int,
+    expectedOffset: Int,
+): Boolean {
+    val expectedKey = exact.getOrNull(expectedIndex)?.id ?: return false
+    snapshotFlow {
+        val layout = listState.layoutInfo
+        layout.totalItemsCount == exact.size &&
+            layout.viewportSize.width > 0 &&
+            layout.viewportSize.height > 0 &&
+            layout.visibleItemsInfo.isNotEmpty()
+    }.first { it }
+    val layout = listState.layoutInfo
+    return liveTvFirstVisibleMatches(listState, expectedIndex, expectedOffset, exact.size) &&
+        layout.visibleItemsInfo.any { it.index == expectedIndex && it.key == expectedKey }
+}
 
 private data class TvContentFocusHandoffRequest(
     val destination: MainDestination,
@@ -905,6 +1072,9 @@ class NavigationMemoryStore {
         rowIndex: Int = 0,
         viewportItemIndex: Int = -1,
         viewportItemScrollOffset: Int = 0,
+        viewportItemKey: String = "",
+        viewportContextKey: String = "",
+        viewportLayoutKey: String = "",
     ) {
         positions[destination] = NavigationPosition(
             rowKey,
@@ -913,6 +1083,42 @@ class NavigationMemoryStore {
             itemIndex,
             viewportItemIndex,
             viewportItemScrollOffset,
+            viewportItemKey,
+            viewportContextKey,
+            viewportLayoutKey,
+        )
+    }
+
+    /** Saves only the TV Live first-visible viewport snapshot; focused itemKey/itemIndex stay intact. */
+    internal fun saveLiveViewport(
+        destination: MainDestination,
+        snapshot: LiveTvViewportSnapshot,
+    ) {
+        val current = position(destination)
+        positions[destination] = current.copy(
+            viewportItemIndex = snapshot.viewportItemIndex,
+            viewportItemScrollOffset = snapshot.viewportItemScrollOffset,
+            viewportItemKey = snapshot.viewportItemKey,
+            viewportContextKey = snapshot.viewportContextKey,
+            viewportLayoutKey = snapshot.viewportLayoutKey,
+        )
+    }
+
+    /** Invalidates only an incompatible/stale viewport snapshot; focused identity remains preserved. */
+    internal fun clearLiveViewport(destination: MainDestination) {
+        val current = position(destination)
+        if (current.viewportItemKey.isBlank() && current.viewportItemIndex == -1 &&
+            current.viewportItemScrollOffset == 0 && current.viewportContextKey.isBlank() &&
+            current.viewportLayoutKey.isBlank()
+        ) {
+            return
+        }
+        positions[destination] = current.copy(
+            viewportItemIndex = -1,
+            viewportItemScrollOffset = 0,
+            viewportItemKey = "",
+            viewportContextKey = "",
+            viewportLayoutKey = "",
         )
     }
 
@@ -1023,6 +1229,26 @@ private fun rememberCatalogModelForPresentation(
 
 private fun Modifier.restoreFocus(enabled: Boolean, requester: FocusRequester): Modifier =
     then(if (enabled) Modifier.focusRequester(requester) else Modifier)
+
+/**
+ * Wait for the TV Live LazyColumn to lay out the exact post-update list with the surviving target
+ * row attached before requesting focus. This uses the measured layout signal, never a timer, so a
+ * stale pre-removal/pre-category row can neither satisfy the wait nor receive the request.
+ */
+private suspend fun awaitLiveTvChannelRowLayout(
+    listState: LazyListState,
+    exact: List<ContentItem>,
+    targetIndex: Int,
+) {
+    val target = exact.getOrNull(targetIndex) ?: return
+    snapshotFlow {
+        val layout = listState.layoutInfo
+        layout.totalItemsCount == exact.size &&
+            layout.visibleItemsInfo.any {
+                it.index == targetIndex && it.key == target.id && it.size > 0
+            }
+    }.first { it }
+}
 
 private class DownloadFocusHandle(val requester: FocusRequester = FocusRequester()) {
     var isPlaced: Boolean = false
@@ -6032,7 +6258,8 @@ internal fun PosterCatalogScreen(
         null -> categoryAllLabel
         FAVORITES_CATEGORY_ID -> "المفضلة"
         CONTINUE_CATEGORY_ID -> "متابعة المشاهدة"
-        else -> serverCategories.firstOrNull { it.id == state.selectedCategoryId }?.name ?: title
+        else -> serverCategories.firstOrNull { it.id == state.selectedCategoryId }
+            ?.name?.let(::v6DisplayCategoryName) ?: title
     }
     LaunchedEffect(categoryStateScope, catalog) {
         if (categoryManagement) {
@@ -7145,11 +7372,13 @@ private fun V6CatalogHeader(
     categoriesRequester: FocusRequester? = null,
     downOverrideRequester: FocusRequester?,
     onMoveToCategories: (() -> Boolean)?,
+    tvLiveAstra: Boolean = false,
 ) {
     val v6 = LocalHulkV6Colors.current
     val metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     val unit = metrics.unitDp
+    val liveAstraHeader = tvLiveAstra && isTv
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -7162,23 +7391,39 @@ private fun V6CatalogHeader(
     var pickCategoryFocused by remember { mutableStateOf(false) }
     val pickShowFocused = pickCategoryFocused && adaptiveUi.showFocusHighlights
     val pickShape = RoundedCornerShape((unit * 1.0f).coerceIn(12f, 20f).dp)
-    val headingFontSize = if (isTv) 17.sp else MOBILE_SECTION_TITLE_SIZE
-    val countFontSize = if (isTv) 13.sp else MOBILE_SECTION_COUNT_SIZE
+    val headingFontSize = when {
+        liveAstraHeader -> (unit * 1.72f).sp
+        isTv -> 17.sp
+        else -> MOBILE_SECTION_TITLE_SIZE
+    }
+    val countFontSize = when {
+        liveAstraHeader -> (unit * 0.86f).sp
+        isTv -> 13.sp
+        else -> MOBILE_SECTION_COUNT_SIZE
+    }
+    val headingWeight = if (liveAstraHeader) FontWeight.SemiBold else FontWeight.Bold
+    val countWeight = if (liveAstraHeader) FontWeight.Normal else FontWeight.Medium
     val headingStyle = LocalTextStyle.current.copy(
         fontSize = headingFontSize,
-        fontWeight = FontWeight.Bold,
+        fontWeight = headingWeight,
     )
     val countStyle = LocalTextStyle.current.copy(
         fontSize = countFontSize,
-        fontWeight = FontWeight.Medium,
+        fontWeight = countWeight,
     )
     val headingText = resultsLabel
     val countText = v6BidiIsolate("${formatCatalogCount(resultCount)} $countUnit")
-    val toolSize = v6CatalogLocalControlSizeDp(unit)
-    val toolOuterSize = v6CatalogLocalControlOuterSizeDp(unit, isTv)
-    val toolGap = (unit * 0.42f).dp
+    val toolSize = if (liveAstraHeader) (unit * 2.95f).dp else v6CatalogLocalControlSizeDp(unit)
+    val toolOuterSize = if (liveAstraHeader) toolSize else v6CatalogLocalControlOuterSizeDp(unit, isTv)
+    val toolGap = if (liveAstraHeader) (unit * 1.0f).dp else (unit * 0.42f).dp
     val titleToolsGap = (unit * 0.55f).coerceIn(4f, 12f).dp
-    val countGap = (unit * 0.85f).dp
+    val countGap = (if (liveAstraHeader) unit * 1.0f else unit * 0.85f).dp
+    val headerHorizontalPadding = if (liveAstraHeader) (unit * LIVE_TV_ASTRA_HEADER_PADDING_U).dp else 0.dp
+    val headerMinHeight = if (liveAstraHeader) {
+        (unit * LIVE_TV_ASTRA_HEADER_MIN_HEIGHT_U).dp
+    } else {
+        v6CatalogHeaderMinHeightDp(unit)
+    }
     val hasCategoryTrigger = onOpenCategories != null
     val triggerIconSizeDp = (unit * 1.25f).coerceIn(16f, 24f)
     val triggerIconGapDp = unit * 0.55f
@@ -7233,7 +7478,11 @@ private fun V6CatalogHeader(
                 },
             ),
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .then(if (liveAstraHeader) Modifier.padding(horizontal = headerHorizontalPadding) else Modifier),
+        ) {
             val availableWidthDp = maxWidth.value.coerceAtLeast(0f)
             val headingRawOneLineWidthDp = with(density) {
                 textMeasurer.measure(
@@ -7337,6 +7586,7 @@ private fun V6CatalogHeader(
                         touchMinimum = !isTv,
                         isTelevision = adaptiveUi.isTelevision,
                         headerUtility = true,
+                        outerSizeOverride = if (liveAstraHeader) toolSize else null,
                     )
                     V6ShellGlyphButton(
                         painterRes = if (searchExpanded) {
@@ -7364,6 +7614,7 @@ private fun V6CatalogHeader(
                         touchMinimum = !isTv,
                         isTelevision = adaptiveUi.isTelevision,
                         headerUtility = true,
+                        outerSizeOverride = if (liveAstraHeader) toolSize else null,
                     )
                 }
             }
@@ -7411,7 +7662,7 @@ private fun V6CatalogHeader(
                             text = v6BidiIsolate(headingText),
                             color = v6.text,
                             fontSize = headingFontSize,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = headingWeight,
                             maxLines = Int.MAX_VALUE,
                             softWrap = true,
                             textAlign = TextAlign.Start,
@@ -7423,7 +7674,7 @@ private fun V6CatalogHeader(
                         text = v6BidiIsolate(headingText),
                         color = v6.text,
                         fontSize = headingFontSize,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = headingWeight,
                         maxLines = Int.MAX_VALUE,
                         softWrap = true,
                         textAlign = TextAlign.Start,
@@ -7439,7 +7690,7 @@ private fun V6CatalogHeader(
                     text = countText,
                     color = v6.secondary,
                     fontSize = countFontSize,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = countWeight,
                     maxLines = 1,
                     softWrap = false,
                     textAlign = TextAlign.Start,
@@ -7472,27 +7723,32 @@ private fun V6CatalogHeader(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("v6-catalog-header-row")
-                        .heightIn(min = v6CatalogHeaderMinHeightDp(unit)),
+                        .heightIn(min = headerMinHeight),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
                         if (layoutMode == V6CatalogTitleLayout.INLINE) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = if (hasCategoryTrigger) {
-                                    Alignment.Top
-                                } else {
+                                verticalAlignment = if (liveAstraHeader || !hasCategoryTrigger) {
                                     Alignment.CenterVertically
+                                } else {
+                                    Alignment.Top
                                 },
                                 horizontalArrangement = Arrangement.spacedBy(countGap),
                             ) {
-                                CategoryHeading(modifier = Modifier.alignByBaseline())
-                                if (hasCategoryTrigger) {
-                                    CountText(
-                                        Modifier.padding(top = inlineCountTopPaddingDp.dp),
-                                    )
+                                if (liveAstraHeader) {
+                                    CategoryHeading()
+                                    CountText()
                                 } else {
-                                    CountText(Modifier.alignByBaseline())
+                                    CategoryHeading(modifier = Modifier.alignByBaseline())
+                                    if (hasCategoryTrigger) {
+                                        CountText(
+                                            Modifier.padding(top = inlineCountTopPaddingDp.dp),
+                                        )
+                                    } else {
+                                        CountText(Modifier.alignByBaseline())
+                                    }
                                 }
                             }
                         } else {
@@ -7657,14 +7913,18 @@ private fun V6CategoryPane(
         listOf<String?>(null, FAVORITES_CATEGORY_ID) +
             if (showRecent) listOf(recentCategoryId) else emptyList()
     }
+    val hasProviderSeparator = serverCategories.isNotEmpty()
+    fun lazyIndexForCategoryIndex(index: Int): Int =
+        if (hasProviderSeparator && index >= leadingIds.size) index + 1 else index
     val tightRowSpacing = isTv || v6Metrics.fontScale >= 1.5f
 
     fun selectedFocusTarget(): CategoryFocusTarget? {
-        val targetIndex = selectedCategoryFocusIndex(
+        val categoryIndex = selectedCategoryFocusIndex(
             selectedId = selectedId,
             leadingIds = leadingIds,
             orderedIds = orderedIds,
         ) ?: return null
+        val targetIndex = lazyIndexForCategoryIndex(categoryIndex)
         val requester = when (selectedId) {
             null -> allFocusRequester
             FAVORITES_CATEGORY_ID -> favoritesFocusRequester
@@ -7712,11 +7972,12 @@ private fun V6CategoryPane(
     }
     LaunchedEffect(orderedIds, selectedId) {
         if (isTv) return@LaunchedEffect
-        val targetIndex = selectedCategoryFocusIndex(
+        val categoryIndex = selectedCategoryFocusIndex(
             selectedId = selectedId,
             leadingIds = leadingIds,
             orderedIds = orderedIds,
         )
+        val targetIndex = categoryIndex?.let(::lazyIndexForCategoryIndex)
         if (targetIndex != null && targetIndex > 2) {
             listState.scrollToItem((targetIndex - 1).coerceAtLeast(0))
         }
@@ -7901,6 +8162,23 @@ private fun V6CategoryPane(
                             categoryBarHasFocusProvider = { paneHasFocus },
                         ),
                     )
+                }
+            }
+            if (hasProviderSeparator) {
+                item(key = "v6-cat-provider-separator") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("v6-cat-provider-separator")
+                            .padding(vertical = (unit * .45f).dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(v6.rule),
+                        )
+                    }
                 }
             }
             itemsIndexed(serverCategories, key = { _, category -> category.id }) { _, category ->
@@ -8194,6 +8472,7 @@ internal fun liveEmptyNotice(
     catalog: Catalog?,
     selectedCategoryId: String?,
     query: String,
+    isTv: Boolean = false,
 ): LiveEmptyNotice {
     val items = catalog?.items.orEmpty()
     val trimmedQuery = query.trim()
@@ -8209,7 +8488,11 @@ internal fun liveEmptyNotice(
         )
         selectedCategoryId == FAVORITES_CATEGORY_ID -> LiveEmptyNotice(
             "لا توجد قنوات في المفضلة",
-            "اضغط على القلب في اي قناة لحفظها هنا",
+            if (isTv) {
+                "اضغط مطولا على OK لحفظ القناة في المفضلة"
+            } else {
+                "اضغط على القلب في اي قناة لحفظها هنا"
+            },
         )
         selectedCategoryId == LIVE_TV_PRO_MAIN_RECENT_CATEGORY -> LiveEmptyNotice(
             "لا توجد قنوات في متابعة المشاهدة",
@@ -8229,6 +8512,75 @@ internal fun liveEmptyNotice(
         )
     }
 }
+
+internal const val LIVE_TV_ASTRA_CATEGORY_WIDTH_U = 17f
+internal const val LIVE_TV_ASTRA_OUTER_GAP_U = 2.35f
+internal const val LIVE_TV_ASTRA_CATEGORY_PADDING_U = 1.35f
+internal const val LIVE_TV_ASTRA_AIR_GAP_U = 2.1f
+internal const val LIVE_TV_ASTRA_AIR_PADDING_U = 0.5f
+internal const val LIVE_TV_ASTRA_CHANNELS_WEIGHT = 1f
+internal const val LIVE_TV_ASTRA_PREVIEW_WEIGHT = 1.65f
+internal const val LIVE_TV_ASTRA_ROW_MIN_HEIGHT_U = 4.2f
+internal const val LIVE_TV_ASTRA_PREVIEW_RADIUS_U = 1.6f
+internal const val LIVE_TV_ASTRA_HEADER_MIN_HEIGHT_U = 3.5f
+internal const val LIVE_TV_ASTRA_HEADER_MARGIN_U = 1.0f
+internal const val LIVE_TV_ASTRA_HEADER_PADDING_U = 0.52f
+internal const val LIVE_TV_ASTRA_TOP_PADDING_U = 0.4f
+internal const val LIVE_TV_ASTRA_BOTTOM_PADDING_U = 1.65f
+
+internal data class LiveTvAstraGeometry(
+    val categoryWidthDp: Float,
+    val gapDp: Float,
+    val collectionWidthDp: Float,
+    val channelsWidthDp: Float,
+    val previewWidthDp: Float,
+    val previewHeightDp: Float,
+    val previewCornerRadiusDp: Float,
+    val rowMinHeightDp: Float,
+)
+
+/**
+ * Owner-approved TV Live Astra geometry (2027-01-01 amendment): physical-right category pane
+ * 17U; outer gap 2.35U; collection air padding 0.5U; channels:preview weights 1:1.65 with 2.1U
+ * gap; 16:9 preview. Resolved from the accepted Astra reference, expressed in the app's shared
+ * design unit. Phone/tablet/foldable Live layouts are not routed through this geometry.
+ */
+internal fun liveTvAstraGeometryDp(
+    contentWidthDp: Float,
+    unitDp: Float,
+): LiveTvAstraGeometry {
+    val unit = unitDp.coerceAtLeast(1f)
+    val content = contentWidthDp.coerceAtLeast(1f)
+    val category = (unit * LIVE_TV_ASTRA_CATEGORY_WIDTH_U).coerceAtMost(content)
+    val gap = (unit * LIVE_TV_ASTRA_OUTER_GAP_U)
+        .coerceAtMost((content - category).coerceAtLeast(0f))
+    val collection = (content - category - gap).coerceAtLeast(1f)
+    val airWidth = (collection - unit * LIVE_TV_ASTRA_AIR_PADDING_U * 2f).coerceAtLeast(1f)
+    val panesWidth = (airWidth - unit * LIVE_TV_ASTRA_AIR_GAP_U).coerceAtLeast(1f)
+    val totalWeight = LIVE_TV_ASTRA_CHANNELS_WEIGHT + LIVE_TV_ASTRA_PREVIEW_WEIGHT
+    val channels = panesWidth * (LIVE_TV_ASTRA_CHANNELS_WEIGHT / totalWeight)
+    val preview = panesWidth * (LIVE_TV_ASTRA_PREVIEW_WEIGHT / totalWeight)
+    return LiveTvAstraGeometry(
+        categoryWidthDp = category,
+        gapDp = gap,
+        collectionWidthDp = collection,
+        channelsWidthDp = channels,
+        previewWidthDp = preview,
+        previewHeightDp = preview * 9f / 16f,
+        previewCornerRadiusDp = unit * LIVE_TV_ASTRA_PREVIEW_RADIUS_U,
+        rowMinHeightDp = unit * LIVE_TV_ASTRA_ROW_MIN_HEIGHT_U,
+    )
+}
+
+/**
+ * The only actual playback-session identity allowed to light the TV Live waveform. Never inferred
+ * from focus, preview selection, favorites, remembered channel, history or last-played state.
+ */
+internal fun liveTvActivePlayingChannelId(state: HulkUiState): Int? =
+    state.playback?.takeIf { it.isLive && it.streamKind == "live" }?.streamId
+
+internal fun liveTvChannelPositionLabel(index: Int): String =
+    (index.coerceAtLeast(0) + 1).toString().padStart(2, '0')
 
 @Composable
 private fun LiveCatalogScreen(
@@ -8452,7 +8804,24 @@ private fun LiveCatalogScreen(
     }
     val remembered = navigationMemory.position(MainDestination.LIVE)
     val rememberedIndex = remembered.itemIndex.coerceIn(0, visible.lastIndex.coerceAtLeast(0))
+    val liveTvViewportScopeKey = remember(
+        liveProfileScope,
+        state.selectedCategoryId,
+        state.searchQuery,
+    ) {
+        liveTvViewportContextKey(
+            accountId = liveProfileScope?.accountId,
+            profileId = liveProfileScope?.profileId,
+            categoryId = state.selectedCategoryId,
+            searchQuery = state.searchQuery,
+        )
+    }
+    val liveTvViewportRestoreLock = remember { LiveTvViewportRestoreLock() }
     val previewState = remember(catalog, state.selectedCategoryId) { mutableStateOf<ContentItem?>(null) }
+    var liveTvFocusedChannelId by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(state.selectedCategoryId, state.searchQuery) {
+        liveTvFocusedChannelId = null
+    }
     val channelRequester = remember { FocusRequester() }
     val playRequester = remember { FocusRequester() }
     val favoriteRequester = remember { FocusRequester() }
@@ -8502,6 +8871,38 @@ private fun LiveCatalogScreen(
     val liveListSaveFocusRequester = remember { FocusRequester() }
     val focusedChannelIndex = remember(visible) { intArrayOf(rememberedIndex) }
     val liveFocusOwner = remember { LiveFocusRequestOwner() }
+    // TV Live saves the actual first-visible viewport only at departure (short OK open or
+    // composition exit); it never writes viewport state per frame and never overwrites the
+    // focused channel identity stored by row focus.
+    val captureLiveTvViewport: () -> Unit = {
+        if (isTv) {
+            val exact = exactVisible
+            if (exact != null && exact === visible) {
+                val layout = listState.layoutInfo
+                val layoutKey = liveTvViewportLayoutKey(
+                    widthPx = layout.viewportSize.width,
+                    heightPx = layout.viewportSize.height,
+                    fontScale = liveDensityForPane.fontScale,
+                )
+                liveTvViewportSnapshot(
+                    listState = listState,
+                    exact = exact,
+                    contextKey = liveTvViewportScopeKey,
+                    layoutKey = layoutKey,
+                )?.let { snapshot ->
+                    if (navigationMemory.position(MainDestination.LIVE).itemKey.isNotBlank()) {
+                        navigationMemory.saveLiveViewport(MainDestination.LIVE, snapshot)
+                    }
+                }
+            }
+        }
+    }
+    val latestCaptureLiveTvViewport by rememberUpdatedState(captureLiveTvViewport)
+    DisposableEffect(isTv, listState, navigationMemory, liveProfileScope) {
+        onDispose {
+            if (isTv) latestCaptureLiveTvViewport()
+        }
+    }
     val selectCategoryAndEnterContent: (String?) -> Unit = { categoryId ->
         if (isTv) {
             val categoryChanged = state.selectedCategoryId != categoryId
@@ -8546,6 +8947,19 @@ private fun LiveCatalogScreen(
     }
     val liveFocusKey = if (rowRemovalApplied) {
         removalFallbackIndex?.let { liveChannelKey(visible[it]) }.orEmpty()
+    } else if (isTv) {
+        val rememberedKeyIndex = if (remembered.itemKey.isNotBlank()) {
+            visible.indexOfFirst { liveChannelKey(it) == remembered.itemKey }
+        } else {
+            -1
+        }
+        if (rememberedKeyIndex >= 0) {
+            remembered.itemKey
+        } else {
+            visible.getOrNull(
+                resolveLiveTvRememberedFocusIndex(visible, remembered.itemKey, remembered.itemIndex),
+            )?.let(::liveChannelKey).orEmpty()
+        }
     } else {
         remembered.itemKey
     }
@@ -8600,6 +9014,11 @@ private fun LiveCatalogScreen(
                 if (targetIndex in exact.indices) {
                     val targetKey = liveChannelKey(exact[targetIndex])
                     navigationMemory.save(MainDestination.LIVE, targetKey, targetIndex)
+                    if (isTv) {
+                        // Wait for the post-removal list layout before reading offsets or
+                        // requesting focus; the old row/layout must not satisfy the handoff.
+                        snapshotFlow { listState.layoutInfo.totalItemsCount == exact.size }.first { it }
+                    }
                     val layout = listState.layoutInfo
                     val targetInfo = layout.visibleItemsInfo.firstOrNull { it.index == targetIndex }
                     val revealDelta = liveRemovalRevealDelta(
@@ -8616,6 +9035,7 @@ private fun LiveCatalogScreen(
                     } else if (revealDelta != null && revealDelta != 0) {
                         listState.scrollBy(revealDelta.toFloat())
                     }
+                    if (isTv) awaitLiveTvChannelRowLayout(listState, exact, targetIndex)
                     withFrameNanos { }
                     val focused = runCatching { channelRequester.requestFocus() }.getOrDefault(false)
                     liveFavoriteMutation = liveFavoriteMutation.clear()
@@ -8643,6 +9063,11 @@ private fun LiveCatalogScreen(
         }
         if (exact.isEmpty()) return@LaunchedEffect
 
+        val rememberedFocusIndex = if (isTv) {
+            resolveLiveTvRememberedFocusIndex(exact, remembered.itemKey, remembered.itemIndex)
+        } else {
+            remembered.itemIndex
+        }
         val attemptToken = liveFocusOwner.attemptToken()
         val decision = decideLiveFocusDecision(
             exactAvailable = true,
@@ -8651,17 +9076,98 @@ private fun LiveCatalogScreen(
             selectedCategoryId = state.selectedCategoryId,
             searchQuery = state.searchQuery,
             rememberedItemKey = remembered.itemKey,
-            rememberedIndex = remembered.itemIndex,
+            rememberedIndex = rememberedFocusIndex,
             liveLoading = ContentType.LIVE in state.loadingTypes,
             restorationPending = liveFocusOwner.focusRestorationPending,
             categoryBarFocused = categoryFocusRestoreController.focusedCategoryId != null,
         )
         if (decision is LiveFocusDecision.Focus) {
+            if (isTv && decision.requestId == null) {
+                snapshotFlow {
+                    val layout = listState.layoutInfo
+                    layout.totalItemsCount == exact.size &&
+                        layout.viewportSize.width > 0 &&
+                        layout.viewportSize.height > 0
+                }.first { it }
+                if (!liveFocusOwner.isCurrent(attemptToken)) return@LaunchedEffect
+                val layout = listState.layoutInfo
+                val layoutKey = liveTvViewportLayoutKey(
+                    widthPx = layout.viewportSize.width,
+                    heightPx = layout.viewportSize.height,
+                    fontScale = liveDensityForPane.fontScale,
+                )
+                val restore = resolveLiveTvViewportRestore(
+                    remembered = remembered,
+                    exact = exact,
+                    contextKey = liveTvViewportScopeKey,
+                    layoutKey = layoutKey,
+                )
+                if (restore != null) {
+                    liveTvViewportRestoreLock.suppressBringIntoView = true
+                    var restored = false
+                    var exactViewportRestored = false
+                    try {
+                        listState.scrollToItem(restore.index, restore.scrollOffset)
+                        var exactViewport = awaitLiveTvFirstVisibleLayout(listState, exact, restore.index, restore.scrollOffset)
+                        if (!liveFocusOwner.isCurrent(attemptToken)) return@LaunchedEffect
+                        val focusAttached = listState.layoutInfo.visibleItemsInfo.any {
+                            it.index == decision.index &&
+                                it.key == exact[decision.index].id &&
+                                it.size > 0
+                        }
+                        if (focusAttached) {
+                            awaitLiveTvChannelRowLayout(listState, exact, decision.index)
+                            if (!liveFocusOwner.isCurrent(attemptToken)) return@LaunchedEffect
+                            withFrameNanos { }
+                            if (!liveFocusOwner.isCurrent(attemptToken)) return@LaunchedEffect
+                            val focused = runCatching { channelRequester.requestFocus() }.getOrDefault(false)
+                            withFrameNanos { }
+                            if (!liveFocusOwner.isCurrent(attemptToken)) return@LaunchedEffect
+                            if (exactViewport && !liveTvFirstVisibleMatches(
+                                    listState,
+                                    restore.index,
+                                    restore.scrollOffset,
+                                    exact.size,
+                                )
+                            ) {
+                                listState.scrollToItem(restore.index, restore.scrollOffset)
+                                exactViewport = awaitLiveTvFirstVisibleLayout(listState, exact, restore.index, restore.scrollOffset)
+                                if (!liveFocusOwner.isCurrent(attemptToken)) return@LaunchedEffect
+                            }
+                            val targetStillAttached = listState.layoutInfo.visibleItemsInfo.any {
+                                it.index == decision.index &&
+                                    it.key == exact[decision.index].id &&
+                                    it.size > 0
+                            }
+                            if (exactViewport || targetStillAttached) {
+                                liveFocusOwner.completeFocus(attemptToken, decision.requestId, focused)
+                                restored = true
+                                exactViewportRestored = exactViewport
+                            }
+                        }
+                    } finally {
+                        liveTvViewportRestoreLock.suppressBringIntoView = false
+                    }
+                    if (restored) {
+                        if (!exactViewportRestored) {
+                            navigationMemory.clearLiveViewport(MainDestination.LIVE)
+                        }
+                        return@LaunchedEffect
+                    }
+                    navigationMemory.clearLiveViewport(MainDestination.LIVE)
+                } else if (remembered.viewportItemKey.isNotBlank()) {
+                    navigationMemory.clearLiveViewport(MainDestination.LIVE)
+                }
+            }
             listState.scrollToItem(decision.index)
             snapshotFlow {
                 listState.layoutInfo.visibleItemsInfo.any { it.index == decision.index }
             }.first { it }
             if (!liveFocusOwner.isCurrent(attemptToken)) return@LaunchedEffect
+            if (isTv) {
+                awaitLiveTvChannelRowLayout(listState, exact, decision.index)
+                if (!liveFocusOwner.isCurrent(attemptToken)) return@LaunchedEffect
+            }
             withFrameNanos { }
             if (!liveFocusOwner.isCurrent(attemptToken)) return@LaunchedEffect
             val focused = runCatching { channelRequester.requestFocus() }.getOrDefault(false)
@@ -8746,14 +9252,42 @@ private fun LiveCatalogScreen(
         !liveSingleLargestPane && !liveWideThreeColumn &&
         v6Metrics.usableWidthDp > v6Metrics.usableHeightDp &&
         v6Metrics.usableWidthDp >= 600f
-    val liveEmptyCopy = remember(catalog, state.selectedCategoryId, state.searchQuery) {
-        liveEmptyNotice(catalog, state.selectedCategoryId, state.searchQuery)
+    val liveEmptyCopy = remember(catalog, state.selectedCategoryId, state.searchQuery, isTv) {
+        liveEmptyNotice(catalog, state.selectedCategoryId, state.searchQuery, isTv)
     }
+    val liveTvHeadlineTitle = remember(state.selectedCategoryId, serverCategories, countServerCategories) {
+        when (state.selectedCategoryId) {
+            null -> "كل القنوات"
+            FAVORITES_CATEGORY_ID -> "المفضلة"
+            LIVE_TV_PRO_MAIN_RECENT_CATEGORY,
+            LIVE_TV_PRO_MAIN_CONTINUE_CATEGORY -> "متابعة المشاهدة"
+            else -> (
+                serverCategories.firstOrNull { it.id == state.selectedCategoryId }
+                    ?: countServerCategories.firstOrNull { it.id == state.selectedCategoryId }
+                )?.name?.let(::v6DisplayCategoryName) ?: "كل القنوات"
+        }
+    }
+    val activeLivePlaybackChannelId = liveTvActivePlayingChannelId(state)
     val exactPreviewState = remember(previewState, exactVisible) {
         derivedStateOf {
             val preview = previewState.value ?: return@derivedStateOf null
             exactVisible?.firstOrNull { liveChannelKey(it) == liveChannelKey(preview) }
         }
+    }
+    val liveTvFocusedChannel = if (isTv) {
+        val focusedId = liveTvFocusedChannelId
+        if (focusedId != null) exactVisible?.firstOrNull { it.id == focusedId } else null
+    } else {
+        null
+    }
+    val liveTvFocusedFavorite = liveTvFocusedChannel?.let(favorites::contains) == true
+    val liveTvHintStripItems = remember(liveTvFocusedChannel?.id, liveTvFocusedFavorite, isTv) {
+        if (isTv) liveTvHintItems(liveTvFocusedChannel, liveTvFocusedFavorite) else emptyList()
+    }
+    val liveTvPreviewForHints = exactPreviewState.value
+    val liveTvPreviewHintFavorite = liveTvPreviewForHints?.let(favorites::contains) == true
+    val liveTvReservedHintItems = remember(liveTvPreviewForHints?.id, liveTvPreviewHintFavorite) {
+        liveTvHintItems(liveTvPreviewForHints, liveTvPreviewHintFavorite)
     }
     val liveListShape = RoundedCornerShape(
         (v6Metrics.unitDp * 1.25f).coerceIn(12f, 20f).dp,
@@ -8794,7 +9328,7 @@ private fun LiveCatalogScreen(
         ) {
             V6CatalogHeader(
                 title = "البث المباشر",
-                resultsLabel = "البث المباشر",
+                resultsLabel = if (isTv) liveTvHeadlineTitle else "البث المباشر",
                 resultCount = visible.size,
                 query = state.searchQuery,
                 onSearch = onSearch,
@@ -8823,6 +9357,7 @@ private fun LiveCatalogScreen(
                 } else {
                     null
                 },
+                tvLiveAstra = isTv,
             )
         }
         if (liveError && catalog != null) {
@@ -8843,11 +9378,129 @@ private fun LiveCatalogScreen(
                 onRetryDown = { categoryFocusRestoreController.requestFromSource() },
             )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(
+            Modifier.height(
+                if (isTv) {
+                    (v6Metrics.unitDp * LIVE_TV_ASTRA_HEADER_MARGIN_U).dp
+                } else {
+                    10.dp
+                },
+            ),
+        )
     }
 
     @Composable
     fun LiveChannelsPane(modifier: Modifier = Modifier) {
+        @Composable
+        fun ChannelList(
+            listModifier: Modifier,
+            rowSpacing: androidx.compose.ui.unit.Dp,
+            listPadding: PaddingValues,
+        ) {
+            val inheritedBringIntoViewSpec = LocalBringIntoViewSpec.current
+            val liveTvBringIntoViewSpec = remember(inheritedBringIntoViewSpec, liveTvViewportRestoreLock) {
+                LiveTvRestorationBringIntoViewSpec(inheritedBringIntoViewSpec, liveTvViewportRestoreLock)
+            }
+            CompositionLocalProvider(
+                LocalBringIntoViewSpec provides if (isTv) liveTvBringIntoViewSpec else inheritedBringIntoViewSpec,
+            ) {
+            LazyColumn(
+                state = listState,
+                modifier = listModifier
+                    .saveFocusedChildOnExit(liveListSaveFocusRequester)
+                    .onPreviewKeyEvent { event ->
+                        event.type == KeyEventType.KeyDown &&
+                            event.key == Key.DirectionUp &&
+                            focusedChannelIndex[0] == 0 &&
+                            categoryFocusRestoreController.requestFromSource()
+                    },
+                verticalArrangement = Arrangement.spacedBy(rowSpacing),
+                contentPadding = listPadding,
+            ) {
+                itemsIndexed(visible, key = { _, channel -> channel.id }) { index, channel ->
+                    val key = liveChannelKey(channel)
+                    val restore = key == liveFocusKey ||
+                        (liveFocusKey.isBlank() && index == rememberedIndex)
+                    val selected by remember(previewState, channel.id) {
+                        derivedStateOf { isLivePreviewSelected(previewState.value, channel) }
+                    }
+                    val liveFavoriteRemoval = isTv &&
+                        state.selectedCategoryId == FAVORITES_CATEGORY_ID &&
+                        favorites.contains(channel)
+                    val rowOnLongClick: () -> Unit = {
+                        liveFavoriteMutation = liveFavoriteMutation.clear()
+                        onToggleFavorite(channel)
+                    }
+                    val rowOnRemoteLongClick: () -> Unit = {
+                        if (liveFavoriteRemoval) {
+                            val fallbackKey = liveRemovalHandoff(visible, key)
+                                ?.fallbackKey
+                            beginFavoritesRemovalLongPress(
+                                enabled = true,
+                                beginGuard = onFavoritesRemovalStarted,
+                                toggleFavorite = {
+                                    beginLiveFavoriteRemoval(
+                                        origin = LiveFavoriteMutationOrigin.ROW,
+                                        channel = channel,
+                                        fallbackKey = fallbackKey,
+                                    )
+                                },
+                            )
+                        } else {
+                            liveFavoriteMutation = liveFavoriteMutation.clear()
+                            onToggleFavorite(channel)
+                        }
+                    }
+                    if (isTv) {
+                        LiveTvChannelRow(
+                            index = index,
+                            item = channel,
+                            selected = selected,
+                            isFavorite = favorites.contains(channel),
+                            playing = activeLivePlaybackChannelId == channel.id,
+                            onFocused = {
+                                liveFocusOwner.cancelForUserDeparture()
+                                focusedChannelIndex[0] = index
+                                previewState.value = channel
+                                liveTvFocusedChannelId = channel.id
+                                navigationMemory.save(MainDestination.LIVE, key, index)
+                            },
+                            onBlur = {
+                                if (liveTvFocusedChannelId == channel.id) {
+                                    liveTvFocusedChannelId = null
+                                }
+                            },
+                            onClick = {
+                                captureLiveTvViewport()
+                                onOpen(channel)
+                            },
+                            onLongClick = rowOnLongClick,
+                            onRemoteLongClick = rowOnRemoteLongClick,
+                            modifier = Modifier.restoreFocus(restore, channelRequester),
+                        )
+                    } else {
+                        ChannelListItem(
+                            item = channel,
+                            selected = selected,
+                            onFocused = {
+                                liveFocusOwner.cancelForUserDeparture()
+                                focusedChannelIndex[0] = index
+                                previewState.value = channel
+                                navigationMemory.save(MainDestination.LIVE, key, index)
+                            },
+                            onClick = { onOpen(channel) },
+                            modifier = Modifier.restoreFocus(restore, channelRequester).focusProperties {
+                                left = playRequester
+                            },
+                            isFavorite = favorites.contains(channel),
+                            onLongClick = rowOnLongClick,
+                            onRemoteLongClick = rowOnRemoteLongClick,
+                        )
+                    }
+                }
+            }
+            }
+        }
         Box(modifier.testTag("v6-live-channels-pane")) {
             when {
                 visible.isEmpty() && exactVisible == null -> LoadingRing(
@@ -8864,76 +9517,26 @@ private fun LiveCatalogScreen(
                         iconRes = R.drawable.v6_ic_live,
                     )
                 }
-                else -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(liveListShape)
-                        .background(v6.sheet.copy(alpha = .72f))
-                        .border(1.dp, v6.rule, liveListShape)
-                        .padding(8.dp),
-                ) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .saveFocusedChildOnExit(liveListSaveFocusRequester)
-                            .onPreviewKeyEvent { event ->
-                                event.type == KeyEventType.KeyDown &&
-                                    event.key == Key.DirectionUp &&
-                                    focusedChannelIndex[0] == 0 &&
-                                    categoryFocusRestoreController.requestFromSource()
-                            },
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp),
-                    ) {
-                        itemsIndexed(visible, key = { _, channel -> channel.id }) { index, channel ->
-                            val key = liveChannelKey(channel)
-                            val restore = key == liveFocusKey ||
-                                (liveFocusKey.isBlank() && index == rememberedIndex)
-                            val selected by remember(previewState, channel.id) {
-                                derivedStateOf { isLivePreviewSelected(previewState.value, channel) }
-                            }
-                            val liveFavoriteRemoval = isTv &&
-                                state.selectedCategoryId == FAVORITES_CATEGORY_ID &&
-                                favorites.contains(channel)
-                            ChannelListItem(
-                                item = channel,
-                                selected = selected,
-                                onFocused = {
-                                    liveFocusOwner.cancelForUserDeparture()
-                                    focusedChannelIndex[0] = index
-                                    previewState.value = channel
-                                    navigationMemory.save(MainDestination.LIVE, key, index)
-                                },
-                                onClick = { onOpen(channel) },
-                                modifier = Modifier.restoreFocus(restore, channelRequester).focusProperties {
-                                    left = playRequester
-                                },
-                                isFavorite = favorites.contains(channel),
-                                onLongClick = {
-                                    liveFavoriteMutation = liveFavoriteMutation.clear()
-                                    onToggleFavorite(channel)
-                                },
-                                onRemoteLongClick = {
-                                    if (liveFavoriteRemoval) {
-                                        val fallbackKey = liveRemovalHandoff(visible, key)
-                                            ?.fallbackKey
-                                        beginFavoritesRemovalLongPress(
-                                            enabled = true,
-                                            beginGuard = onFavoritesRemovalStarted,
-                                            toggleFavorite = {
-                                                beginLiveFavoriteRemoval(
-                                                    origin = LiveFavoriteMutationOrigin.ROW,
-                                                    channel = channel,
-                                                    fallbackKey = fallbackKey,
-                                                )
-                                            },
-                                        )
-                                    } else {
-                                        liveFavoriteMutation = liveFavoriteMutation.clear()
-                                        onToggleFavorite(channel)
-                                    }
-                                },
+                else -> Box(Modifier.fillMaxSize()) {
+                    if (isTv) {
+                        ChannelList(
+                            listModifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                            rowSpacing = (v6Metrics.unitDp * 0.4f).dp,
+                            listPadding = PaddingValues(0.dp),
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(liveListShape)
+                                .background(v6.sheet.copy(alpha = .72f))
+                                .border(1.dp, v6.rule, liveListShape)
+                                .padding(8.dp),
+                        ) {
+                            ChannelList(
+                                listModifier = Modifier.fillMaxSize(),
+                                rowSpacing = 3.dp,
+                                listPadding = PaddingValues(bottom = 24.dp),
                             )
                         }
                     }
@@ -8948,8 +9551,17 @@ private fun LiveCatalogScreen(
             if (catalog != null && visible.isEmpty() && exactVisible?.isEmpty() == true) {
                 V6EmptyState(
                     text = "لا توجد قناة للمعاينة",
-                    supportingText = liveEmptyCopy?.supportingText,
+                    supportingText = if (isTv) null else liveEmptyCopy?.supportingText,
                     iconRes = R.drawable.v6_ic_live,
+                )
+            } else if (isTv) {
+                // TV Live owner amendment: informational image-only preview plus passive hint slot,
+                // no focus targets inside the artwork node.
+                LiveTvPreviewPane(
+                    previewState = exactPreviewState,
+                    hintItems = liveTvHintStripItems,
+                    reservedHintItems = liveTvReservedHintItems,
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
                 LivePreviewStage(
@@ -8970,68 +9582,160 @@ private fun LiveCatalogScreen(
     @Composable
     fun LiveCatalogBody(modifier: Modifier = Modifier) {
         if (showPersistentCategoryPane && catalog != null) {
-            // Accepted Movies/Series persistent category layout: catalog root safe/design gutters,
-            // physical-right category pane, 1dp utility divider with V6_CATALOG_PANE_GAP_U on both
-            // sides, and content column (header + channels + preview) on the physical left.
-            Row(
+            val paneGap = (v6Metrics.unitDp * V6_CATALOG_PANE_GAP_U).dp
+            val livePersistentInner: @Composable () -> Unit = {
+                if (isTv) {
+                    // Owner-approved TV Live Astra amendment (2027-01-01): physical-right
+                    // category pane 17U + gap 2.35U; centre lightweight channel list; physical-left
+                    // image-only 16:9 preview. Conflicting 24/36/40 geometry is superseded here.
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val geometry = liveTvAstraGeometryDp(
+                            contentWidthDp = maxWidth.value,
+                            unitDp = v6Metrics.unitDp,
+                        )
+                        Row(Modifier.fillMaxSize()) {
+                            Box(
+                                Modifier
+                                    .width(geometry.categoryWidthDp.dp)
+                                    .fillMaxHeight()
+                                    .testTag("v6-live-category-pane"),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(
+                                            end = (v6Metrics.unitDp * LIVE_TV_ASTRA_CATEGORY_PADDING_U).dp,
+                                        ),
+                                ) {
+                                    LiveV6CategoryPane(
+                                        allCategories = catalog.categories,
+                                        serverCategories = visibleServerCategories,
+                                        selectedId = state.selectedCategoryId,
+                                        onSelect = selectCategoryAndEnterContent,
+                                        isTv = isTv,
+                                        focusRestoreController = categoryFocusRestoreController,
+                                        initialAllFocusRequester = initialAllFocusRequester,
+                                        initialAllFocusPending = initialAllFocusPending,
+                                        noticeRetryRequester = noticeRetryRequester.takeIf { liveError && catalog != null },
+                                        onManageCategories = manageLiveCategories,
+                                        manageCategoriesRequester = manageCategoriesRequester,
+                                        counts = liveCategoryCounts,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .align(AbsoluteAlignment.CenterLeft)
+                                        .width(1.dp)
+                                        .fillMaxHeight()
+                                        .background(v6.rule),
+                                )
+                            }
+                            Spacer(Modifier.width(geometry.gapDp.dp))
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            ) {
+                                LiveHeaderBlock()
+                                Row(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .padding(
+                                            horizontal = (v6Metrics.unitDp * LIVE_TV_ASTRA_AIR_PADDING_U).dp,
+                                        )
+                                        .padding(
+                                            top = (v6Metrics.unitDp * LIVE_TV_ASTRA_AIR_PADDING_U).dp,
+                                        ),
+                                    horizontalArrangement = Arrangement.spacedBy(
+                                        (v6Metrics.unitDp * LIVE_TV_ASTRA_AIR_GAP_U).dp,
+                                    ),
+                                ) {
+                                    // RTL Row: first child is physical RIGHT = centre channel
+                                    // list; physical LEFT = image-only artwork preview.
+                                    LiveChannelsPane(
+                                        Modifier
+                                            .weight(LIVE_TV_ASTRA_CHANNELS_WEIGHT)
+                                            .fillMaxHeight(),
+                                    )
+                                    LivePreviewPane(
+                                        Modifier
+                                            .weight(LIVE_TV_ASTRA_PREVIEW_WEIGHT)
+                                            .fillMaxHeight(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Accepted non-TV wide three-column layout preserved unchanged.
+                    Row(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier
+                                .width(liveCategoryPaneWidth)
+                                .fillMaxHeight()
+                                .padding(end = paneGap)
+                                .testTag("v6-live-category-pane"),
+                        ) {
+                            LiveV6CategoryPane(
+                                allCategories = catalog.categories,
+                                serverCategories = visibleServerCategories,
+                                selectedId = state.selectedCategoryId,
+                                onSelect = selectCategoryAndEnterContent,
+                                isTv = isTv,
+                                focusRestoreController = categoryFocusRestoreController,
+                                initialAllFocusRequester = initialAllFocusRequester,
+                                initialAllFocusPending = initialAllFocusPending,
+                                noticeRetryRequester = noticeRetryRequester.takeIf { liveError && catalog != null },
+                                onManageCategories = manageLiveCategories,
+                                manageCategoriesRequester = manageCategoriesRequester,
+                                counts = liveCategoryCounts,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Box(Modifier.width(1.dp).fillMaxHeight().background(v6.utility))
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(start = paneGap),
+                        ) {
+                            LiveHeaderBlock()
+                            Row(
+                                Modifier.weight(1f).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                LiveChannelsPane(
+                                    Modifier.weight(1f).fillMaxHeight().padding(bottom = 12.dp),
+                                )
+                                LivePreviewPane(
+                                    Modifier.weight(1.55f).fillMaxHeight().padding(bottom = 12.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Box(
                 modifier
                     .fillMaxSize()
                     .padding(
-                        start = (if (isTv) catalogSafeHorizontalDp else catalogHorizontalPadDp).dp,
+                        start = catalogHorizontalPadDp.dp,
                         end = catalogHorizontalPadDp.dp,
-                        top = catalogTopPadDp.dp,
-                        bottom = catalogBottomPadDp.dp,
+                        top = if (isTv) {
+                            (v6Metrics.unitDp * LIVE_TV_ASTRA_TOP_PADDING_U).dp
+                        } else {
+                            catalogTopPadDp.dp
+                        },
+                        bottom = if (isTv) {
+                            (v6Metrics.unitDp * LIVE_TV_ASTRA_BOTTOM_PADDING_U).dp
+                        } else {
+                            catalogBottomPadDp.dp
+                        },
                     ),
             ) {
-                Box(
-                    Modifier
-                        .width(liveCategoryPaneWidth)
-                        .fillMaxHeight()
-                        .padding(end = (v6Metrics.unitDp * V6_CATALOG_PANE_GAP_U).dp)
-                        .testTag("v6-live-category-pane"),
-                ) {
-                    LiveV6CategoryPane(
-                        allCategories = catalog.categories,
-                        serverCategories = visibleServerCategories,
-                        selectedId = state.selectedCategoryId,
-                        onSelect = selectCategoryAndEnterContent,
-                        isTv = isTv,
-                        focusRestoreController = categoryFocusRestoreController,
-                        initialAllFocusRequester = initialAllFocusRequester,
-                        initialAllFocusPending = initialAllFocusPending,
-                        noticeRetryRequester = noticeRetryRequester.takeIf { liveError && catalog != null },
-                        onManageCategories = manageLiveCategories,
-                        manageCategoriesRequester = manageCategoriesRequester,
-                        counts = liveCategoryCounts,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(v6.utility),
-                )
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(start = (v6Metrics.unitDp * V6_CATALOG_PANE_GAP_U).dp),
-                ) {
-                    LiveHeaderBlock()
-                    Row(
-                        Modifier.weight(1f).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        // RTL Row: first child is physical RIGHT = channels; preview physical LEFT.
-                        LiveChannelsPane(
-                            Modifier.weight(1f).fillMaxHeight().padding(bottom = 12.dp),
-                        )
-                        LivePreviewPane(
-                            Modifier.weight(1.55f).fillMaxHeight().padding(bottom = 12.dp),
-                        )
-                    }
-                }
+                livePersistentInner()
             }
         } else {
             Column(modifier) {
@@ -9404,6 +10108,478 @@ private fun LiveCatalogScreen(
     }
 }
 
+/** Ordered real artwork for the TV Live preview: item backdrop first, then contained poster. */
+internal fun liveTvPreviewArtworkCandidates(item: ContentItem): List<String> =
+    homeHeroArtworkCandidates(
+        metadataArtwork = null,
+        itemBackdrop = item.backdropUrl,
+        itemPoster = item.posterUrl,
+    )
+
+internal const val LIVE_TV_ASTRA_PREVIEW_HINT_GAP_U = 0.6f
+private const val LIVE_TV_HINT_KEYCAP_VERTICAL_PADDING_DP = 2f
+private const val LIVE_TV_HINT_STACK_GAP_DP = 4f
+
+/**
+ * Passive TV Live remote hints directly below the artwork (owner amendment 2027-01-02):
+ * playback physically right, favorite action physically left; the favorite action is derived
+ * from the actual focused channel and authoritative favorite membership.
+ */
+internal fun liveTvHintItems(
+    focusedChannel: ContentItem?,
+    isFavorite: Boolean,
+): List<RemoteHintItem> = if (focusedChannel == null) {
+    emptyList()
+} else {
+    listOf(
+        RemoteHintItem("OK", "تشغيل القناة"),
+        if (isFavorite) {
+            RemoteHintItem("OK", "ازالة من المفضلة", qualifier = "مطولا")
+        } else {
+            RemoteHintItem("OK", "اضافة الى المفضلة", qualifier = "مطولا")
+        },
+    )
+}
+
+/**
+ * Height reserved for the passive hint slot when hints are hidden on non-channel focus so the
+ * centered artwork does not jump. Mirrors RemoteHintStrip's measured one-row vs adaptive stacked
+ * height using the shared 10sp/14sp tokens and keycap padding; once rendered, the actual measured
+ * height is reused for exact stability.
+ */
+internal fun liveTvHintSlotHeightDp(
+    itemCount: Int,
+    requiredWidthDp: Float,
+    availableWidthDp: Float,
+    lineHeightDp: Float,
+): Float {
+    if (itemCount <= 0) return 0f
+    val oneRowHeightDp = lineHeightDp + LIVE_TV_HINT_KEYCAP_VERTICAL_PADDING_DP
+    val fitsSingleRow = availableWidthDp <= 0f || requiredWidthDp <= availableWidthDp
+    return if (fitsSingleRow) {
+        oneRowHeightDp
+    } else {
+        oneRowHeightDp * itemCount + LIVE_TV_HINT_STACK_GAP_DP * (itemCount - 1)
+    }
+}
+
+@Composable
+private fun LiveTvHintSlot(
+    items: List<RemoteHintItem>,
+    reservedItems: List<RemoteHintItem>,
+    lastMeasuredHeightPx: Int,
+    onHeightMeasured: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    if (items.isNotEmpty()) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .onSizeChanged { onHeightMeasured(it.height) },
+        ) {
+            RemoteHintStrip(
+                items = items,
+                barTestTag = "v6-live-tv-hint-strip",
+                groupTestTag = "v6-live-tv-hint-group",
+            )
+        }
+    } else if (reservedItems.isNotEmpty()) {
+        val requiredWidthDp = rememberRemoteHintStripRequiredWidthDp(reservedItems)
+        BoxWithConstraints(modifier.fillMaxWidth()) {
+            val lineHeightDp = with(density) { REMOTE_HINT_LINE_HEIGHT_SP.sp.toDp().value }
+            val fallbackHeightDp = liveTvHintSlotHeightDp(
+                itemCount = reservedItems.size,
+                requiredWidthDp = requiredWidthDp,
+                availableWidthDp = maxWidth.value,
+                lineHeightDp = lineHeightDp,
+            )
+            val reservedHeightDp = if (lastMeasuredHeightPx > 0) {
+                with(density) { lastMeasuredHeightPx.toDp().value }
+            } else {
+                fallbackHeightDp
+            }
+            Spacer(
+                Modifier
+                    .fillMaxWidth()
+                    .height(reservedHeightDp.dp)
+                    .testTag("v6-live-tv-hint-slot-reserved"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveTvPreviewPane(
+    previewState: State<ContentItem?>,
+    hintItems: List<RemoteHintItem>,
+    reservedHintItems: List<RemoteHintItem>,
+    modifier: Modifier = Modifier,
+) {
+    val item = previewState.value
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
+    val v6 = LocalHulkV6Colors.current
+    val shape = RoundedCornerShape((unit * LIVE_TV_ASTRA_PREVIEW_RADIUS_U).dp)
+    var lastHintHeightPx by remember { mutableStateOf(0) }
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(
+                (unit * LIVE_TV_ASTRA_PREVIEW_HINT_GAP_U).dp,
+            ),
+        ) {
+        if (item == null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(shape)
+                    .background(v6.underlay)
+                    .testTag("v6-live-tv-preview-empty"),
+            )
+        } else {
+            val displayName = remember(item.name) { v6DisplayChannelName(item.name) }
+            val artworkCandidates = remember(item.id, item.backdropUrl, item.posterUrl) {
+                liveTvPreviewArtworkCandidates(item)
+            }
+            var failedArtworkUrls by remember(item.id) {
+                mutableStateOf<Set<String>>(emptySet())
+            }
+            LaunchedEffect(artworkCandidates) {
+                failedArtworkUrls = failedArtworkUrls.intersect(artworkCandidates.toSet())
+            }
+            val activeArtworkUrl = artworkCandidates.firstOrNull { it !in failedArtworkUrls }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(shape)
+                    .background(v6.underlay)
+                    .testTag("v6-live-tv-preview")
+                    .semantics { contentDescription = "معاينة قناة $displayName" },
+            ) {
+                if (activeArtworkUrl != null) {
+                    // Key the image request by channel + active URL so rapid channel changes
+                    // dispose the previous request/painter and cannot paint stale artwork.
+                    key(item.id, activeArtworkUrl) {
+                        AsyncImage(
+                            model = activeArtworkUrl,
+                            contentDescription = null,
+                            modifier = Modifier.matchParentSize().testTag("v6-live-tv-preview-image"),
+                            contentScale = ContentScale.Fit,
+                            onError = {
+                                failedArtworkUrls = failedArtworkUrls + activeArtworkUrl
+                            },
+                        )
+                    }
+                } else {
+                    Box(
+                        Modifier.matchParentSize().testTag("v6-live-tv-artwork-fallback"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LiveTvChannelLogo(
+                            item = item,
+                            modifier = Modifier.size((unit * 7.0f).dp),
+                            forceFallback = true,
+                        )
+                    }
+                }
+                // Physical top-right red live badge; preview itself is informational/non-focusable.
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .absolutePadding(
+                            right = (unit * 1.15f).dp,
+                            top = (unit * 1.15f).dp,
+                        ),
+                    contentAlignment = AbsoluteAlignment.TopRight,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFFBE2436))
+                            .testTag("v6-live-tv-live-badge")
+                            .padding(
+                                horizontal = (unit * 0.8f).dp,
+                                vertical = (unit * 0.33f).dp,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((unit * 0.3f).dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.v6_ic_livecircle),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size((unit * 0.92f).dp),
+                        )
+                        Text(
+                            text = "مباشر",
+                            color = Color.White,
+                            fontSize = (unit * 0.82f).sp,
+                            lineHeight = (unit * 0.82f * 1.45f).sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+        LiveTvHintSlot(
+            items = hintItems,
+            reservedItems = reservedHintItems,
+            lastMeasuredHeightPx = lastHintHeightPx,
+            onHeightMeasured = { lastHintHeightPx = it },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        }
+    }
+}
+
+@Composable
+private fun LiveTvChannelLogo(
+    item: ContentItem,
+    modifier: Modifier = Modifier,
+    forceFallback: Boolean = false,
+) {
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
+    val v6 = LocalHulkV6Colors.current
+    var failed by remember(item.posterUrl) { mutableStateOf(false) }
+    val shape = RoundedCornerShape((unit * 1.02f).dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0xFF232322)),
+        contentAlignment = Alignment.Center,
+    ) {
+        val url = item.posterUrl
+        if (!forceFallback && !url.isNullOrBlank() && !failed) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().padding((unit * 0.22f).dp),
+                contentScale = ContentScale.Fit,
+                onError = { failed = true },
+            )
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.v6_ic_live),
+                contentDescription = null,
+                tint = v6.action.copy(alpha = .88f),
+                modifier = Modifier.size((unit * 1.55f).dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveTvWaveIndicator(
+    animated: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val iconModifier = if (animated) {
+        val transition = rememberInfiniteTransition(label = "liveTvWave")
+        val phase = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * Math.PI.toFloat()),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "liveTvWavePhase",
+        )
+        modifier.drawWithContent {
+            // Read the animation state only in the draw phase: one tiny icon layer redraws,
+            // never the row, list or whole catalogue.
+            val scaleY = 0.86f + 0.14f * (0.5f + 0.5f * sin(phase.value))
+            val content = this
+            withTransform({ scale(1f, scaleY, center) }) {
+                content.drawContent()
+            }
+        }
+    } else {
+        modifier
+    }
+    Icon(
+        painter = painterResource(R.drawable.v6_ic_wave),
+        contentDescription = null,
+        tint = v6.action,
+        modifier = iconModifier.semantics { contentDescription = "قناة قيد التشغيل" },
+    )
+}
+
+@Composable
+private fun LiveTvChannelRow(
+    index: Int,
+    item: ContentItem,
+    selected: Boolean,
+    isFavorite: Boolean,
+    playing: Boolean,
+    onFocused: () -> Unit,
+    onBlur: () -> Unit = {},
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onRemoteLongClick: (() -> Unit)? = onLongClick,
+    modifier: Modifier = Modifier,
+) {
+    val v6 = LocalHulkV6Colors.current
+    val v6Metrics = LocalV6AdaptiveMetrics.current
+    val adaptiveUi = LocalAdaptiveUi.current
+    val context = LocalContext.current
+    val unit = v6Metrics.unitDp
+    var focused by remember { mutableStateOf(false) }
+    val showFocused = focused && adaptiveUi.showFocusHighlights
+    val remoteSelectLatch = remember { RemoteSelectGestureLatch() }
+    val displayName = remember(item.name) { v6DisplayChannelName(item.name) }
+    val motionEnabled = remember(context) { v6ChannelRowMotionEnabled(context) }
+    val shape = RoundedCornerShape((unit * 1.0f).dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = (unit * LIVE_TV_ASTRA_ROW_MIN_HEIGHT_U).dp)
+            .testTag("v6-live-tv-row-${item.id}")
+            .clip(shape)
+            .background(
+                when {
+                    showFocused -> v6.selectedFocusFill
+                    selected -> v6.tint
+                    else -> Color.Transparent
+                },
+            )
+            .then(
+                when {
+                    showFocused -> Modifier
+                    selected -> Modifier.border(1.dp, v6.action.copy(alpha = .79f), shape)
+                    else -> Modifier.border(1.dp, Color.Transparent, shape)
+                },
+            )
+            .v6FocusEdge(
+                shape = shape,
+                visible = showFocused,
+                unitDp = unit,
+                isTelevision = adaptiveUi.isTelevision,
+            )
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused() else onBlur()
+            }
+            .onPreviewKeyEvent { event ->
+                val remoteLongClick = onRemoteLongClick ?: onLongClick
+                if (!event.nativeKeyEvent.isRemoteSelectKeyCode()) {
+                    false
+                } else if (event.type == KeyEventType.KeyDown) {
+                    if (
+                        remoteSelectLatch.onKeyDown(
+                            repeatCount = event.nativeKeyEvent.repeatCount,
+                            isLongPress = event.nativeKeyEvent.isLongPress,
+                        )
+                    ) {
+                        remoteLongClick()
+                    }
+                    true
+                } else if (event.type == KeyEventType.KeyUp) {
+                    if (!remoteSelectLatch.onKeyUp()) onClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = (unit * 0.97f).dp,
+                    end = (unit * 0.55f).dp,
+                    top = (unit * 0.60f).dp,
+                    bottom = (unit * 0.60f).dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy((unit * 1.0f).dp),
+        ) {
+            Text(
+                text = v6BidiIsolate(liveTvChannelPositionLabel(index)),
+                color = if (selected) v6.action else v6.secondary,
+                fontSize = (unit * 0.85f).sp,
+                lineHeight = (unit * 0.85f * 1.45f).sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.testTag("v6-live-tv-row-number-${item.id}"),
+            )
+            LiveTvChannelLogo(
+                item = item,
+                modifier = Modifier
+                    .size((unit * 2.82f).dp)
+                    .testTag("v6-live-tv-row-logo-${item.id}"),
+            )
+            Text(
+                text = v6BidiIsolate(displayName),
+                color = if (selected) v6.action else v6.text,
+                fontSize = (unit * 1.0f).sp,
+                lineHeight = (unit * 1.45f).sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = Int.MAX_VALUE,
+                softWrap = true,
+                textAlign = TextAlign.Start,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("v6-live-tv-row-name-${item.id}"),
+            )
+            if (playing) {
+                LiveTvWaveIndicator(
+                    animated = motionEnabled,
+                    modifier = Modifier
+                        .size((unit * 1.36f).dp)
+                        .testTag("v6-live-tv-wave"),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size((unit * 2.95f).dp)
+                    .testTag("v6-live-tv-favorite-${item.id}"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isFavorite) {
+                        Icons.Rounded.Favorite
+                    } else {
+                        Icons.Outlined.FavoriteBorder
+                    },
+                    contentDescription = if (isFavorite) {
+                        "إزالة من المفضلة"
+                    } else {
+                        "إضافة إلى المفضلة"
+                    },
+                    tint = when {
+                        isFavorite -> v6.action
+                        showFocused -> v6.remote
+                        else -> v6.secondary
+                    },
+                    modifier = Modifier.size((unit * 1.4f).dp),
+                )
+            }
+        }
+        if (!selected) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = (unit * 0.4f).dp)
+                    .height(1.dp)
+                    .background(v6.rule),
+            )
+        }
+    }
+}
+
 @Composable
 private fun LivePreviewStage(
     previewState: State<ContentItem?>,
@@ -9446,7 +10622,7 @@ private fun LiveStage(
     val v6 = LocalHulkV6Colors.current
     Column(
         modifier = modifier.onFocusChanged { if (it.hasFocus) onUserFocus() },
-        verticalArrangement = Arrangement.spacedBy(15.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier.fillMaxWidth().weight(1f)
@@ -9469,7 +10645,7 @@ private fun LiveStage(
                         onError = { artworkFailed = true },
                     )
                 } else {
-                    ChannelLogo(item, Modifier.size(132.dp))
+                    ChannelLogo(item, Modifier.size(120.dp))
                 }
             }
         }
@@ -9481,44 +10657,67 @@ private fun LiveStage(
                 Text(
                     text = v6BidiIsolate(v6DisplayChannelName(item.name)),
                     color = v6.text,
-                    fontSize = 24.sp,
+                    fontSize = 18.sp,
+                    lineHeight = 23.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 3,
+                    maxLines = 2,
                     softWrap = true,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFD3262E)))
-                    Text("بث مباشر", color = v6.secondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("بث مباشر", color = v6.secondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
-                Spacer(Modifier.height(12.dp))
-                Box(
+                Spacer(Modifier.height(8.dp))
+                BoxWithConstraints(
                     Modifier
                         .fillMaxWidth()
                         .padding(bottom = TV_LIVE_ACTION_INSET),
                 ) {
+                    val availableDp = maxWidth.value
+                    val groupWidthDp = minOf(availableDp, 430f)
+                    val actionGapDp = 10f
+                    val playWidthDp = (groupWidthDp * .52f).coerceAtLeast(140f)
+                    val favoriteWidthDp = (groupWidthDp * .40f).coerceAtLeast(112f)
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(actionGapDp.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FocusButton(
                             "تشغيل القناة", onWatch,
-                            modifier = Modifier.weight(1f).height(50.dp).focusRequester(playRequester).focusProperties {
-                                left = favoriteRequester; right = channelRequester
-                            }, compact = true, v6Style = true,
+                            modifier = Modifier
+                                .width(playWidthDp.dp)
+                                .height(40.dp)
+                                .focusRequester(playRequester)
+                                .focusProperties {
+                                    left = favoriteRequester; right = channelRequester
+                                },
+                            compact = true,
+                            v6Style = true,
+                            verticalPaddingDp = 6.dp,
                             trailingIcon = Icons.Rounded.PlayArrow,
                         )
                         FocusButton(
                             "المفضلة", onToggleFavorite,
-                            modifier = Modifier.weight(1f).height(50.dp).focusRequester(favoriteRequester).focusProperties {
-                                left = channelRequester; right = playRequester
-                            }, primary = false, outlined = true, compact = true, v6Style = true,
+                            modifier = Modifier
+                                .width(favoriteWidthDp.dp)
+                                .height(40.dp)
+                                .focusRequester(favoriteRequester)
+                                .focusProperties {
+                                    left = channelRequester; right = playRequester
+                                },
+                            primary = false,
+                            outlined = true,
+                            compact = true,
+                            v6Style = true,
+                            verticalPaddingDp = 6.dp,
                             trailingIcon = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
                             trailingIconTint = if (isFavorite) colors.gold else null,
                         )
@@ -9539,9 +10738,9 @@ internal enum class FavoritesTypeFilter(
     val contentType: ContentType?,
 ) {
     ALL("favorites:all", "الكل", null),
-    MOVIES("favorites:movies", "الافلام", ContentType.MOVIE),
-    SERIES("favorites:series", "المسلسلات", ContentType.SERIES),
-    CHANNELS("favorites:channels", "القنوات", ContentType.LIVE),
+    MOVIES("favorites:movies", "افلام", ContentType.MOVIE),
+    SERIES("favorites:series", "مسلسلات", ContentType.SERIES),
+    CHANNELS("favorites:channels", "قنوات", ContentType.LIVE),
 }
 
 internal fun favoritesTypeFilterFromMemoryKey(key: String?): FavoritesTypeFilter =
@@ -9587,56 +10786,116 @@ private fun favoritesTypeEmptyMessage(filter: FavoritesTypeFilter): String = whe
 private const val FAVORITES_TITLE = "المفضلة"
 private const val FAVORITES_SUBTITLE = "كل ما حفظته في مكان واحد"
 
-/** Compact type selector: the accepted Live fixed-category FocusButton anatomy, no resize on state. */
+/** Astra counted text tabs with gold active underline for Favorites. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FavoritesTypeFilterBar(
     selected: FavoritesTypeFilter,
+    counts: Map<FavoritesTypeFilter, Int>,
     onSelect: (FavoritesTypeFilter) -> Unit,
     isTv: Boolean,
     filterRequesters: Map<FavoritesTypeFilter, FocusRequester>,
 ) {
-    val itemMetrics = rememberLiveCategoryStripMetrics()
-    val sidebarUnderlap = rememberCategorySidebarUnderlap(isTv, 8.dp)
-    val barSaveFocusRequester = remember { FocusRequester() }
-    LazyRow(
+    val v6 = LocalHulkV6Colors.current
+    val unit = LocalV6AdaptiveMetrics.current.unitDp
+    val fontSize = if (isTv) (unit * 1f).sp else 13.sp
+    val lineHeight = if (isTv) (unit * 1.6f).sp else 20.sp
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .saveFocusedChildOnExit(barSaveFocusRequester)
-            .extendCategoryViewportTowardStart(sidebarUnderlap.viewportExtraDp.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        contentPadding = PaddingValues(
-            start = sidebarUnderlap.startContentPaddingDp.dp,
-            top = 8.dp,
-            end = 8.dp,
-            bottom = 8.dp,
+            .padding(vertical = (unit * .52f).dp),
+        horizontalArrangement = Arrangement.spacedBy(
+            if (isTv) (unit * 1.5f).dp else 16.dp,
         ),
+        verticalArrangement = Arrangement.spacedBy(if (isTv) (unit * .35f).dp else 4.dp),
     ) {
-        items(FavoritesTypeFilter.entries, key = FavoritesTypeFilter::memoryKey) { filter ->
-            FocusButton(
-                text = filter.label,
-                onClick = { onSelect(filter) },
-                primary = selected == filter,
-                compact = true,
-                scaleOnFocus = false,
-                v6Style = true,
-                v6Selected = selected == filter,
-                textSizeSp = itemMetrics.textSizeSp,
-                textLineHeightSp = 15,
+        FavoritesTypeFilter.entries.forEachIndexed { index, filter ->
+            val isSelected = selected == filter
+            var focused by remember(filter) { mutableStateOf(false) }
+            val shape = RoundedCornerShape((unit * .65f).coerceIn(6f, 12f).dp)
+            Box(
                 modifier = Modifier
+                    .clip(shape)
+                    .background(if (focused) v6.focusFill else Color.Transparent)
+                    .v6FocusEdge(
+                        shape = shape,
+                        visible = focused,
+                        unitDp = unit,
+                        isTelevision = isTv,
+                    )
                     .focusRequester(filterRequesters.getValue(filter))
-                    .then(itemMetrics.compactHeightModifier),
-            )
+                    .onFocusChanged { focused = it.isFocused }
+                    .semantics {
+                        this.selected = isSelected
+                        contentDescription = "${filter.label} ${counts[filter] ?: 0}"
+                    }
+                    .clickable(role = Role.Tab, onClick = { onSelect(filter) })
+                    .drawWithContent {
+                        drawContent()
+                        if (isSelected) {
+                            val underline = 3.dp.toPx()
+                            drawRect(
+                                color = Color(0xFFE6C352),
+                                topLeft = Offset(0f, size.height - underline),
+                                size = Size(size.width, underline),
+                            )
+                        }
+                    },
+            ) {
+                Text(
+                    text = "${filter.label} ${counts[filter] ?: 0}",
+                    color = if (isSelected) Color(0xFFE6C352) else Color(0xFFC0BAAE),
+                    fontSize = fontSize,
+                    lineHeight = lineHeight,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(
+                        start = (unit * .57f).coerceIn(5f, 12f).dp,
+                        end = (unit * .57f).coerceIn(5f, 12f).dp,
+                        top = (unit * .62f).dp,
+                        bottom = (unit * .75f).dp,
+                    ),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun FavoritesEmptyState(message: String) {
-    V6EmptyState(
-        text = message,
-        iconRes = R.drawable.v6_ic_favorites,
-        supportingText = "اضغط على القلب في اي محتوى لحفظه هنا",
-    )
+private fun FavoritesEmptyState(message: String, isTv: Boolean = false) {
+    if (isTv) {
+        val unit = LocalV6AdaptiveMetrics.current.unitDp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = (unit * 6.5f).dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.FavoriteBorder,
+                contentDescription = null,
+                tint = Color(0xFFE6C352),
+                modifier = Modifier.size((unit * 2.36f).dp),
+            )
+            Spacer(Modifier.height((unit * .65f).dp))
+            val favoriteEmptySp = unit * 1.27f
+            Text(
+                text = message,
+                color = Color(0xFFFAF5E7),
+                fontSize = favoriteEmptySp.sp,
+                lineHeight = (favoriteEmptySp * 1.5f).sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+        }
+    } else {
+        V6EmptyState(
+            text = message,
+            iconRes = R.drawable.v6_ic_favorites,
+            supportingText = "اضغط على القلب في اي محتوى لحفظه هنا",
+        )
+    }
 }
 
 @Composable
@@ -9703,6 +10962,9 @@ private fun FavoritesScreen(
             screenHeightDp = adaptiveUi.screenHeightDp,
         )
     }
+    val favoritesTvMarginDp = remember(adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp) {
+        tvSectionOuterMarginDp(adaptiveUi.screenWidthDp, adaptiveUi.screenHeightDp)
+    }
     // The active filter and the grid location live in the existing per-account/profile navigation
     // owner; no new global preferences/cache owner is introduced for these selectors.
     val remembered = navigationMemory.position(MainDestination.FAVORITES)
@@ -9728,6 +10990,12 @@ private fun FavoritesScreen(
             ?.let { filterFavoritesByType(it, activeFilter) }
             ?.let { items -> orderMixedContentVodFirst(items) { it.type } }
             .orEmpty()
+    }
+    val filterCounts = remember(allContent) {
+        val base = allContent.orEmpty()
+        FavoritesTypeFilter.entries.associateWith { filter ->
+            filterFavoritesByType(base, filter).size
+        }
     }
     val contentKeys = remember(content) { content.map { "${it.type}:${it.id}" } }
     val contentKeyIndex = remember(contentKeys) { indexContentKeys(contentKeys) }
@@ -9792,44 +11060,72 @@ private fun FavoritesScreen(
                 .then(
                     if (isTv) {
                         Modifier.padding(
-                            start = TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP.dp,
-                            end = TV_CATEGORY_PARENT_HORIZONTAL_INSET_DP.dp,
-                            top = tvSafeInsets.verticalDp.dp,
+                            start = favoritesTvMarginDp.dp,
+                            end = favoritesTvMarginDp.dp,
+                            top = tvSafeInsets.verticalDp.dp + (v6Metrics.unitDp * .5f).dp,
                         )
                     } else {
                         Modifier
                     },
                 ),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy((v6Metrics.unitDp * 0.55f).dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        FAVORITES_TITLE,
-                        color = v6.text,
-                        fontSize = if (isTv) 27.sp else MOBILE_SECTION_TITLE_SIZE,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        FAVORITES_SUBTITLE,
-                        color = v6.secondary,
-                        fontSize = if (isTv) 11.sp else MOBILE_SECTION_COUNT_SIZE,
-                    )
+            val unit = v6Metrics.unitDp
+            if (isTv) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = (unit * 3.5f).dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val favoriteTitleSp = unit * 1.72f
+                        val favoriteCountSp = unit * .86f
+                        Text(
+                            FAVORITES_TITLE,
+                            color = v6.text,
+                            fontSize = favoriteTitleSp.sp,
+                            lineHeight = (favoriteTitleSp * 1.5f).sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "${content.size} ${favoritesCountUnit(activeFilter)}",
+                            color = v6.secondary,
+                            fontSize = favoriteCountSp.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
-                Text(
-                    "${content.size} ${favoritesCountUnit(activeFilter)}",
-                    color = v6.secondary,
-                    fontSize = if (isTv) 12.sp else MOBILE_SECTION_COUNT_SIZE,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
+                Spacer(Modifier.height((unit * 1.2f).dp))
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            FAVORITES_TITLE,
+                            color = v6.text,
+                            fontSize = MOBILE_SECTION_TITLE_SIZE,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "${content.size} ${favoritesCountUnit(activeFilter)}",
+                            color = v6.secondary,
+                            fontSize = MOBILE_SECTION_COUNT_SIZE,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
             }
-            Spacer(Modifier.height(6.dp))
             FavoritesTypeFilterBar(
                 selected = activeFilter,
+                counts = filterCounts,
                 onSelect = { filter ->
                     if (filter != activeFilter) {
                         activeFilter = filter
@@ -9844,6 +11140,9 @@ private fun FavoritesScreen(
                 isTv = isTv,
                 filterRequesters = filterRequesters,
             )
+            if (isTv) {
+                Spacer(Modifier.height((unit * 1f).dp))
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
@@ -9892,7 +11191,10 @@ private fun FavoritesScreen(
                 allContent?.isEmpty() == true && catalogsEmpty -> FavoritesEmptyCatalogState(
                     onRefresh = favoritesRetryAction,
                 )
-                allContent?.isEmpty() == true -> FavoritesEmptyState("لم تضف اي محتوى الى المفضلة بعد")
+                allContent?.isEmpty() == true -> FavoritesEmptyState(
+                    message = if (isTv) "لا توجد عناصر في المفضلة" else "لم تضف اي محتوى الى المفضلة بعد",
+                    isTv = isTv,
+                )
                 else -> FavoritesFilteredEmptyState(favoritesTypeEmptyMessage(activeFilter))
             }
         }
@@ -12540,7 +13842,7 @@ private fun CategoryBar(
             }
         }
         items(categories, key = Category::id) { category ->
-            FocusButton(category.name, { onSelect(category.id) }, primary = selectedId == category.id, compact = true)
+            FocusButton(v6DisplayCategoryName(category.name), { onSelect(category.id) }, primary = selectedId == category.id, compact = true)
         }
     }
 }
@@ -13178,7 +14480,7 @@ private fun LiveCategoryChip(
             }
         }
         Text(
-            text = if (moving) "↔ ${category.name}" else category.name,
+            text = if (moving) "↔ ${v6DisplayCategoryName(category.name)}" else v6DisplayCategoryName(category.name),
             color = if (selected) Color.Black else colors.text,
             fontSize = metrics.textSizeSp.sp,
             fontWeight = FontWeight.Bold,
@@ -13836,7 +15138,7 @@ private fun LiveCategoryManagerRow(
                 )
             }
             Text(
-                text = v6BidiIsolate(category.name),
+                text = v6BidiIsolate(v6DisplayCategoryName(category.name)),
                 color = if (hidden) v6.hint else v6.text,
                 fontSize = 13.sp,
                 lineHeight = 16.sp,
@@ -13856,7 +15158,7 @@ private fun LiveCategoryManagerRow(
             )
         } else {
             Text(
-                text = category.name,
+                text = v6DisplayCategoryName(category.name),
                 color = if (hidden) colors.textMuted else colors.text,
                 fontSize = 13.sp,
                 lineHeight = 16.sp,
@@ -14174,13 +15476,15 @@ private fun V6ShellGlyphButton(
     isTelevision: Boolean,
     unreadCount: Int = 0,
     headerUtility: Boolean = false,
+    outerSizeOverride: Dp? = null,
 ) {
     val v6 = LocalHulkV6Colors.current
     val v6Metrics = LocalV6AdaptiveMetrics.current
     val adaptiveUi = LocalAdaptiveUi.current
     var focused by remember { mutableStateOf(false) }
     val showFocused = focused && adaptiveUi.showFocusHighlights
-    val touchSize = if (touchMinimum) maxOf(visualSizeDp, 48.dp) else maxOf(visualSizeDp, 40.dp)
+    val touchSize = outerSizeOverride
+        ?: if (touchMinimum) maxOf(visualSizeDp, 48.dp) else maxOf(visualSizeDp, 40.dp)
     val interactiveModifier = Modifier
         .then(modifier)
         .onFocusChanged {
@@ -14372,10 +15676,10 @@ internal fun HorizonV6ShellHeader(
     val safeHorizontal = tvSafe?.horizontalDp ?: maxOf(v6Metrics.insets.leftDp, v6Metrics.insets.rightDp)
     val horizontalPadding = astraAppliedInset(spec.horizontalPaddingU * unit, safeHorizontal).dp
     val verticalDesign = ((spec.heightU - spec.markSizeU).coerceAtLeast(0.4f) * 0.5f * unit)
-    val verticalPadding = astraAppliedInset(
-        verticalDesign,
-        if (tvSafe != null) tvSafe.verticalDp else 0f,
-    ).dp
+    // Astra reference header height is exactly heightU * U (6.6 rem = 72.6dp at 960x540); the prior
+    // synthetic compact-safe vertical clamp inflated the header to 86dp and shifted every screen
+    // below it. Keep horizontal safe clearance while preserving the measured header height.
+    val verticalPadding = verticalDesign.dp
     // Restored pre-V6 navigation typography roles: TV/expanded rail label size, otherwise the
     // original touch bottom-navigation 8sp label size.
     val tabFontSp = if (adaptiveUi.navigationType == HulkNavigationType.RAIL) {

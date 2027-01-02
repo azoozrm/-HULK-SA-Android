@@ -59,7 +59,7 @@ class DpadFocusHotPathContractTest(unittest.TestCase):
         live = self.section(
             source,
             "private fun LiveCatalogScreen(",
-            "private fun LivePreviewStage(",
+            "@Composable\nprivate fun LiveTvPreviewPane(",
         )
 
         self.assertIn("val previewState = remember(", live)

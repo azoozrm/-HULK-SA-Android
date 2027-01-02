@@ -12,11 +12,20 @@ enum class LoginConnectivityEvidence { ONLINE, OFFLINE, UNKNOWN }
 internal enum class LoginErrorTarget { ACCESS_CODE, USERNAME, PASSWORD, NONE }
 internal enum class LoginNoticeOwner { AUTHENTICATION, WEBSITE }
 
+/** Restrained semantic tone for the Login notice; messages/classification stay unchanged. */
+internal enum class LoginNoticeTone {
+    DEFAULT,
+    INVALID_CREDENTIALS,
+    EXPIRED,
+    CONNECTIVITY,
+}
+
 internal data class LoginErrorPresentation(
     val displayText: String?,
     val confirmedOffline: Boolean = false,
     val target: LoginErrorTarget = LoginErrorTarget.NONE,
     val owner: LoginNoticeOwner = LoginNoticeOwner.AUTHENTICATION,
+    val tone: LoginNoticeTone = LoginNoticeTone.DEFAULT,
 )
 
 /** Missing services/capabilities and unvalidated transitions do not prove an internet outage. */
@@ -67,9 +76,25 @@ internal fun loginErrorPresentation(
         LoginFailureCategory.REQUIRED_PASSWORD -> LoginErrorTarget.PASSWORD
         else -> LoginErrorTarget.NONE
     }
-    return LoginErrorPresentation(text, offline, target, owner = if (failure.category == LoginFailureCategory.LINK_UNAVAILABLE) {
-        LoginNoticeOwner.WEBSITE
-    } else LoginNoticeOwner.AUTHENTICATION)
+    val tone = when (failure.category) {
+        LoginFailureCategory.INVALID_CREDENTIALS -> LoginNoticeTone.INVALID_CREDENTIALS
+        LoginFailureCategory.EXPIRED_SUBSCRIPTION -> LoginNoticeTone.EXPIRED
+        LoginFailureCategory.TRANSPORT,
+        LoginFailureCategory.CONNECTION_UNCERTAIN,
+        LoginFailureCategory.CONNECTION_TIMEOUT,
+        LoginFailureCategory.SERVICE_UNAVAILABLE,
+        -> LoginNoticeTone.CONNECTIVITY
+        else -> LoginNoticeTone.DEFAULT
+    }
+    return LoginErrorPresentation(
+        displayText = text,
+        confirmedOffline = offline,
+        target = target,
+        owner = if (failure.category == LoginFailureCategory.LINK_UNAVAILABLE) {
+            LoginNoticeOwner.WEBSITE
+        } else LoginNoticeOwner.AUTHENTICATION,
+        tone = tone,
+    )
 }
 
 /** One current authentication outcome outranks a failed website launch; rows never stack. */

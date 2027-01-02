@@ -85,6 +85,7 @@ import sa.hulksa.player.ui.theme.LocalHulkColors
 import sa.hulksa.player.ui.theme.LocalHulkV6Colors
 import sa.hulksa.player.ui.theme.v6BidiIsolate
 import sa.hulksa.player.ui.theme.v6DisplayChannelName
+import sa.hulksa.player.ui.theme.v6DisplayCategoryName
 
 internal class LiveTvProCategoryReturnGate {
     private var active = false
@@ -612,7 +613,7 @@ internal fun LiveChannelBrowser(
         ) {
             BrowserCategoryBadge()
             Text(
-                text = category.name,
+                text = v6DisplayCategoryName(category.name),
                 modifier = Modifier.weight(1f),
                 color = if (selected) v6.action else v6.text,
                 fontSize = 12.sp,

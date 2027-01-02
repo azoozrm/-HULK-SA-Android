@@ -86,6 +86,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -99,6 +100,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
@@ -156,6 +158,14 @@ internal class LoginKeyboardFocusTransitionController {
     }
 }
 
+/**
+ * Test-only synthetic error input seam used by local verification harnesses to exercise a
+ * genuinely wrapped two-line error inside the complete production Login form. Production callers
+ * never provide this CompositionLocal, so normal Login error classification/copy is unchanged.
+ */
+internal val LocalLoginSyntheticErrorForTest: androidx.compose.runtime.ProvidableCompositionLocal<String?> =
+    androidx.compose.runtime.staticCompositionLocalOf { null }
+
 private data class LoginLayoutPolicy(
     val horizontalSafeInset: Dp,
     val verticalSafeInset: Dp,
@@ -198,7 +208,8 @@ private fun resolveLoginLayoutPolicy(
             (width * .055f).coerceIn(16.dp, 28.dp)
         }
     val cardMaxWidth = when {
-        isTv -> (width * .41f).coerceIn(420.dp, 520.dp)
+        // R02 TV: slightly wider and shorter panel while keeping safe horizontal margins.
+        isTv -> (width * .47f).coerceIn(460.dp, 560.dp)
         width >= 600.dp -> 560.dp
         else -> 480.dp
     }
@@ -209,46 +220,48 @@ private fun resolveLoginLayoutPolicy(
         pageHorizontalPadding = pageHorizontalPadding,
         cardMaxWidth = cardMaxWidth,
         cardHorizontalPadding = when {
-            isTv -> (cardMaxWidth * .07f).coerceIn(28.dp, 40.dp)
+            isTv && compactHeight -> 28.dp
+            isTv -> (cardMaxWidth * .065f).coerceIn(30.dp, 38.dp)
             width >= 600.dp -> 26.dp
             else -> 22.dp
         },
         cardVerticalPadding = when {
-            isTv && compactHeight -> 16.dp
-            isTv && height >= 720.dp -> 30.dp
-            isTv -> 26.dp
+            isTv && compactHeight -> 14.dp
+            isTv && height >= 720.dp -> 22.dp
+            isTv -> 20.dp
             compactHeight -> 20.dp
             else -> 24.dp
         },
         cardRadius = when {
-            isTv && compactHeight -> 24.dp
-            isTv -> 28.dp
+            isTv && compactHeight -> 22.dp
+            isTv -> 26.dp
             width >= 600.dp -> 24.dp
             else -> 22.dp
         },
         fieldHeight = when {
-            isTv && compactHeight -> 50.dp
-            isTv -> 56.dp
+            isTv && compactHeight -> 44.dp
+            isTv -> 50.dp
             width >= 600.dp -> 52.dp
             else -> 50.dp
         },
         optionHeight = when {
-            isTv && compactHeight -> 30.dp
-            isTv -> 32.dp
+            isTv && compactHeight -> 28.dp
+            isTv -> 30.dp
             else -> 40.dp
         },
         titleSizeSp = when {
-            isTv && compactHeight -> 25
-            isTv -> 31
+            // ~10% below the previous TV Login heading (25->23 compact, 31->28 regular).
+            isTv && compactHeight -> 23
+            isTv -> 28
             width >= 600.dp -> 28
             else -> 25
         },
         descriptionSizeSp = when {
-            isTv -> if (compactHeight) 14 else 16
+            isTv -> if (compactHeight) 13 else 14
             else -> 14
         },
-        fieldTextSizeSp = if (isTv && !compactHeight) 17 else 15,
-        optionTextSizeSp = if (isTv && !compactHeight) 15 else 14,
+        fieldTextSizeSp = if (isTv && !compactHeight) 16 else 15,
+        optionTextSizeSp = if (isTv && !compactHeight) 14 else 14,
         compact = compactHeight,
     )
 }
@@ -410,6 +423,7 @@ fun LoginScreen(
 
             LoginPosterWallBackground(
                 useTvWall = useTvWall,
+                isTv = isTv,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -425,7 +439,9 @@ fun LoginScreen(
                 return@BoxWithConstraints
             }
 
-            val errorPresentation = loginErrorPresentation(failure, connectivity)
+            val errorPresentation = LocalLoginSyntheticErrorForTest.current?.let { synthetic ->
+                LoginErrorPresentation(displayText = synthetic)
+            } ?: loginErrorPresentation(failure, connectivity)
             val notice = loginNoticePresentation(errorPresentation, websiteOpenFailed)
 
             val panel: @Composable (Modifier) -> Unit = { modifier ->
@@ -534,6 +550,7 @@ fun LoginScreen(
 @Composable
 private fun LoginPosterWallBackground(
     useTvWall: Boolean,
+    isTv: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val v6 = LocalHulkV6Colors.current
@@ -552,20 +569,31 @@ private fun LoginPosterWallBackground(
                 .fillMaxSize()
                 .clearAndSetSemantics { },
         )
-        // Matte environment scrim keeps the fitted artwork visible on the physical left while
-        // preserving contrast for the right-anchored auth panel (and a calm lower scrim on phones).
+        // R02 TV cinematic backdrop: balanced darkening on both physical sides with a moderately
+        // lit center behind the centered panel; phone/tablet keep the accepted asymmetric scrim.
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color.Transparent,
-                            v6.canvas.copy(alpha = .72f),
-                            v6.canvas.copy(alpha = .96f),
-                        ),
-                    ),
+                    if (isTv) {
+                        Brush.horizontalGradient(
+                            listOf(
+                                v6.canvas.copy(alpha = .62f),
+                                v6.canvas.copy(alpha = .20f),
+                                v6.canvas.copy(alpha = .20f),
+                                v6.canvas.copy(alpha = .62f),
+                            ),
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.Transparent,
+                                v6.canvas.copy(alpha = .72f),
+                                v6.canvas.copy(alpha = .96f),
+                            ),
+                        )
+                    },
                 ),
         )
         Box(
@@ -574,9 +602,9 @@ private fun LoginPosterWallBackground(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            v6.canvas.copy(alpha = .18f),
+                            v6.canvas.copy(alpha = if (isTv) .24f else .18f),
                             Color.Transparent,
-                            v6.canvas.copy(alpha = .58f),
+                            v6.canvas.copy(alpha = if (isTv) .50f else .58f),
                         ),
                     ),
                 ),
@@ -679,28 +707,52 @@ private fun LoginPanel(
         modifier = modifier
             .testTag("login-panel")
             .clip(panelShape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        v6.raised,
-                        v6.end,
-                    ),
-                ),
+            .then(
+                if (isTv) {
+                    // Restrained charcoal transparency + very subtle warm gold border.
+                    Modifier
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFF1C1B18).copy(alpha = .92f),
+                                    Color(0xFF111110).copy(alpha = .94f),
+                                ),
+                            ),
+                        )
+                        .border(1.dp, v6.action.copy(alpha = .24f), panelShape)
+                } else {
+                    Modifier
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    v6.raised,
+                                    v6.end,
+                                ),
+                            ),
+                        )
+                        .border(1.dp, v6.rule, panelShape)
+                },
             )
-            .border(1.dp, v6.rule, panelShape)
             .padding(
                 horizontal = policy.cardHorizontalPadding,
                 vertical = policy.cardVerticalPadding,
             ),
-        horizontalAlignment = Alignment.End,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BrandLogo(
             Modifier
                 .align(Alignment.CenterHorizontally)
-                .size((metrics.unitDp * 5.3f).coerceIn(54f, 84f).dp)
+                .testTag("login-logo")
+                .size(
+                    if (isTv) {
+                        (metrics.unitDp * 6.0f).coerceIn(62f, 84f).dp
+                    } else {
+                        (metrics.unitDp * 5.3f).coerceIn(54f, 84f).dp
+                    },
+                )
                 .clearAndSetSemantics { },
         )
-        Spacer(Modifier.height(if (policy.compact) 4.dp else 8.dp))
+        Spacer(Modifier.height(if (isTv) 2.dp else if (policy.compact) 4.dp else 8.dp))
         Text(
             text = "تسجيل الدخول",
             color = colors.text,
@@ -710,16 +762,16 @@ private fun LoginPanel(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(if (isTv && policy.compact) 1.dp else 2.dp))
         Text(
             text = "ادخل بيانات اشتراكك للمتابعة",
             color = colors.textMuted,
             fontSize = policy.descriptionSizeSp.sp,
-            lineHeight = (policy.descriptionSizeSp + if (policy.compact) 4 else 7).sp,
+            lineHeight = (policy.descriptionSizeSp + if (policy.compact) 4 else 6).sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(if (policy.compact) 12.dp else 20.dp))
+        Spacer(Modifier.height(if (isTv && policy.compact) 10.dp else if (policy.compact) 12.dp else 20.dp))
 
         LoginCredentialTextField(
             state = accessCodeState,
@@ -749,7 +801,7 @@ private fun LoginPanel(
             ),
             onImeAction = { runCatching { usernameRequester.requestFocus() } },
         )
-        Spacer(Modifier.height(if (policy.compact) 2.dp else 10.dp))
+        Spacer(Modifier.height(if (isTv && policy.compact) 6.dp else if (policy.compact) 2.dp else 10.dp))
 
         LoginCredentialTextField(
             state = usernameState,
@@ -779,7 +831,7 @@ private fun LoginPanel(
             ),
             onImeAction = { runCatching { passwordRequester.requestFocus() } },
         )
-        Spacer(Modifier.height(if (policy.compact) 2.dp else 10.dp))
+        Spacer(Modifier.height(if (isTv && policy.compact) 6.dp else if (policy.compact) 2.dp else 10.dp))
 
         LoginCredentialTextField(
             state = passwordState,
@@ -823,6 +875,7 @@ private fun LoginPanel(
                     passwordRequester = passwordRequester,
                     downRequester = rememberRequester,
                     isTv = isTv,
+                    size = if (isTv) (if (policy.compact) 36.dp else 40.dp) else 48.dp,
                 )
             },
         )
@@ -830,7 +883,7 @@ private fun LoginPanel(
         Spacer(
             Modifier.height(
                 if (isTv) {
-                    if (policy.compact) 12.dp else 16.dp
+                    if (policy.compact) 8.dp else 12.dp
                 } else {
                     if (policy.compact) 8.dp else 12.dp
                 },
@@ -873,8 +926,8 @@ private fun LoginPanel(
                 }
                 .fillMaxWidth(),
         )
-        Spacer(Modifier.height(if (policy.compact) 4.dp else 9.dp))
-        if (pairingOffered && isTv && !policy.compact) {
+        Spacer(Modifier.height(if (isTv && policy.compact) 6.dp else if (policy.compact) 4.dp else 9.dp))
+        if (pairingOffered && isTv) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1047,7 +1100,7 @@ private fun LoginTextField(
     val isTelevision = LocalAdaptiveUi.current.isTelevision
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape((metrics.unitDp * 1.0f).coerceIn(12f, 20f).dp)
+    val shape = RoundedCornerShape((metrics.unitDp * 1.0f).coerceIn(12f, 18f).dp)
     val background by animateColorAsState(
         targetValue = if (focused) v6.toast else v6.sheet,
         label = "loginFieldBackground",
@@ -1085,7 +1138,7 @@ private fun LoginTextField(
                         Modifier.border(1.dp, v6.rule, shape)
                     },
                 )
-                .padding(horizontal = 17.dp)
+                .padding(horizontal = if (isTelevision) 14.dp else 17.dp)
                 .semantics { contentDescription = label },
             textStyle = TextStyle(
                 color = colors.text,
@@ -1109,9 +1162,9 @@ private fun LoginTextField(
                         imageVector = icon,
                         contentDescription = null,
                         tint = iconTint,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(if (isTelevision) 20.dp else 22.dp),
                     )
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(if (isTelevision) 10.dp else 12.dp))
                     Box(
                         modifier = Modifier.weight(1f),
                         contentAlignment = Alignment.CenterEnd,
@@ -1181,6 +1234,7 @@ private fun LoginPasswordVisibilityAction(
     passwordRequester: FocusRequester,
     downRequester: FocusRequester,
     isTv: Boolean,
+    size: Dp = 48.dp,
 ) {
     val v6 = LocalHulkV6Colors.current
     val metrics = LocalV6AdaptiveMetrics.current
@@ -1190,7 +1244,7 @@ private fun LoginPasswordVisibilityAction(
     val label = if (visible) "اخفاء كلمة المرور" else "اظهار كلمة المرور"
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(size)
             .testTag("login-password-eye")
             .focusRequester(requester)
             .focusProperties {
@@ -1219,7 +1273,7 @@ private fun LoginPasswordVisibilityAction(
             painter = painterResource(if (visible) R.drawable.v6_ic_hide else R.drawable.v6_ic_view),
             contentDescription = null,
             tint = if (focused) v6.remote else v6.secondary,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(if (isTv) 18.dp else 20.dp),
         )
     }
 }
@@ -1238,7 +1292,8 @@ private fun LoginOptionGroups(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
+        // RTL Start is the physical right; TV keeps «تذكر الحساب» on the physical right edge.
+        horizontalArrangement = if (isTv) Arrangement.Start else Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LoginOption(
@@ -1301,6 +1356,7 @@ private fun LoginOption(
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
             }
+            .semantics(mergeDescendants = true) { contentDescription = text }
             .toggleable(
                 value = checked,
                 role = Role.Checkbox,
@@ -1355,41 +1411,64 @@ private tailrec fun Context.findActivity(): Activity? =
         else -> null
     }
 
-/** Fixed Login-only status geometry; empty space has no error/live-region semantics. */
+/**
+ * Login-only status geometry: reserves stable space for common one/two-line Arabic messages,
+ * allows additional wrapping without truncation/ellipsis and applies restrained semantic tones.
+ * Empty space has no error/live-region semantics.
+ */
 @Composable
 private fun LoginNoticeSlot(notice: LoginErrorPresentation, isTv: Boolean, compact: Boolean) {
     val metrics = entryNoticeMetrics(compact)
     val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    val layoutDirection = LocalLayoutDirection.current
+    val measurer = remember(density, fontFamilyResolver, layoutDirection) {
+        TextMeasurer(fontFamilyResolver, density, layoutDirection)
+    }
     val style = LocalTextStyle.current.copy(
         fontSize = metrics.fontSize,
         lineHeight = metrics.lineHeight,
         fontWeight = FontWeight.Medium,
     )
-    // Use the actual Arabic font metrics at this density/font scale, not a guessed photo height.
-    val textHeight = measurer.measure(
-        text = LOGIN_EXPIRY_MESSAGE,
+    // Reserve the real measured height of two wrapped lines at this density/font scale.
+    val twoLineTextHeight = measurer.measure(
+        text = LOGIN_EXPIRY_MESSAGE + "\n" + LOGIN_EXPIRY_MESSAGE,
         style = style,
-        maxLines = 1,
-        softWrap = false,
+        maxLines = 2,
+        softWrap = true,
     ).size.height
-    // Padding rounds each edge independently; reserve those exact pixels to avoid losing a
-    // text pixel at fractional densities when twice the unrounded padding rounds differently.
     val noticeHeightPx = with(density) {
-        maxOf(textHeight, metrics.iconSize.roundToPx()) + metrics.verticalPadding.roundToPx() * 2
+        maxOf(twoLineTextHeight, metrics.iconSize.roundToPx()) + metrics.verticalPadding.roundToPx() * 2
     }
     val noticeHeight = with(density) { noticeHeightPx.toDp() }
-    Spacer(Modifier.height(if (isTv) 6.dp else 10.dp))
-    Box(Modifier.fillMaxWidth().height(noticeHeight)) {
+    val v6 = LocalHulkV6Colors.current
+    val tone = notice.tone
+    val toneText = when (tone) {
+        LoginNoticeTone.INVALID_CREDENTIALS -> Color(0xFFF0B4AF)
+        LoginNoticeTone.EXPIRED -> Color(0xFFFFC489)
+        LoginNoticeTone.CONNECTIVITY -> Color(0xFFF2D48A)
+        LoginNoticeTone.DEFAULT -> null
+    }
+    val toneAccent = when (tone) {
+        LoginNoticeTone.INVALID_CREDENTIALS -> Color(0xFFE58A84)
+        LoginNoticeTone.EXPIRED -> Color(0xFFFFB266)
+        LoginNoticeTone.CONNECTIVITY -> v6.action
+        LoginNoticeTone.DEFAULT -> null
+    }
+    Spacer(Modifier.height(if (isTv) 4.dp else 10.dp))
+    Box(Modifier.fillMaxWidth().heightIn(min = noticeHeight)) {
         notice.displayText?.let { text ->
             EntryNotice(
                 message = text,
                 networkFailure = notice.confirmedOffline,
                 compact = compact,
-                singleLine = true,
-                modifier = Modifier.fillMaxSize(),
+                singleLine = false,
+                messageColor = toneText,
+                borderColor = toneAccent?.copy(alpha = .42f),
+                iconTint = toneAccent,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
-    Spacer(Modifier.height(if (isTv) 6.dp else if (compact) 0.dp else 8.dp))
+    Spacer(Modifier.height(if (isTv) 4.dp else if (compact) 0.dp else 8.dp))
 }

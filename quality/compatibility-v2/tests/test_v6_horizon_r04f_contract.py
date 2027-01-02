@@ -122,7 +122,15 @@ class V6HorizonR04fContractTest(unittest.TestCase):
         self.assertIn("FontWeight.Medium", nav)
         self.assertIn("fontSize = 17.sp", self.read(CHROME))
         self.assertIn("fontSize = 13.sp", self.read(COMPONENTS))
-        self.assertNotIn("fontSize = (unit", shell)
+        # Owner-approved R02-FIX3 TV Live Astra presentation is the only unit-scaled typography
+        # scope; every other shell surface keeps the restored fixed-sp typography.
+        tv_live_astra = self.section(
+            shell,
+            "@Composable\nprivate fun LiveTvPreviewPane(",
+            "@Composable\nprivate fun LivePreviewStage(",
+        )
+        shell_outside_tv_live_astra = shell.replace(tv_live_astra, "")
+        self.assertNotIn("fontSize = (unit", shell_outside_tv_live_astra)
         self.assertNotIn("fontSize = (v6Metrics.unitDp", shell)
 
     def test_original_movie_series_and_live_cards_restored_everywhere(self) -> None:

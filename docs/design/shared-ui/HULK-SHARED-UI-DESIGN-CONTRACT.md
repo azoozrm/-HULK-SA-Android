@@ -2369,7 +2369,7 @@ These clauses supersede only conflicting provisions:
    favorite state, complete metadata, phone/tablet/fold rules (including compact 320dp at 200%
    single-column), incomplete final rows, grid edges, category transitions and exact focus return
    remain.
-6. Movies/Series categories: category icons are kept only for `كل الأفلام`/`كل المسلسلات`,
+6. Movies/Series categories: category icons are kept only for `كل الافلام`/`كل المسلسلات`,
    `المفضلة` and `المشاهدة مؤخرًا`; rotating provider icons and their reserved spacing are removed
    from selectors and drawers. Full category names stay physically right, counts physically left,
    and persistent selection remains distinct from focus. Results-header and `الفئات` pane-header
@@ -3260,3 +3260,288 @@ release-blocking)**.
   Fresh production Compose evidence, side-by-side Movies/Series/Live category comparisons,
   Search/Favorites journeys, corrected fold layouts and the single verified reviewer ZIP live
   under `reports/2026/neo4k-horizon-gold-v6-b02/rounds/r01-fix2/`.
+
+### r02 correction amendment (2027-01-01)
+
+Scope: LOCAL_ROUND owner-approved R02 correction on top of published B02 owner-test HEAD
+`0f0f3224f83b558aa390c70d3464c62581a42296` (branch `feature/neo4k-horizon-gold-v6-b02`,
+PR #394 MERGE HOLD) reconciled against the official Astra reference merge commit
+`f85757ceb6bc1e7dd7ac05a1336b3840f4fb707a` (public `Astra-V6-layout.html` verified byte-identical
+outside the five replaced artwork sheets against the original frozen archive
+`b200e17b389d6a6d889122e597db189ee5802a6d6a1feb2849a539771cc3ef36`). No commit, push, PR mutation,
+CI, signing, install, physical device access, merge, release, version bump or Batch 03/04/05
+work. Owner acceptance and Sol independent review remain **PENDING**; physical qualification
+remains **NOT RUN (Mode B, release-blocking)**.
+
+- **Protected cards and authorized exceptions:** §21.8 remains in force for Home cards and Home
+  channel cards, Movies/Series catalog cards, Continue Watching cards, existing channel-card
+  internals, `UniversalPosterCard.kt`, `SeriesPosterCard.kt`, shared `EpisodeBoxedCard` /
+  `EpisodeArtworkBadge`, shared `BrowserChannelRow` and all existing content-card typography and
+  artwork behavior. R02 changes only the explicitly approved TV episode presentation —
+  `DetailsTvEpisodeUnit` (vertical full-width episode rows with `DetailsTvCircleAction`) in
+  `DetailsProTvPolishScreens.kt`; shared phone/tablet `EpisodeBoxedCard` stays frozen.
+- **Official Astra reference reconciliation:** rendered references (`HG-014`, `HG-028`, `HG-033`,
+  `HG-040..047`, `HG-074..083`, `HG-105`, `HG-111`, `HG-192`, `HG-303`) are compared three ways
+  (A official Astra HTML render, B published HEAD 0f0f3224 Compose baseline, C corrected production
+  Compose) at 960×540 and 1280×720 with phone/tablet/fold checks and recorded in
+  `ASTRA-FIDELITY-MATRIX.md`.
+- **TV Movie/Series details layout:** artwork physical left 54% / reading column physical right
+  49% (`V6_DETAILS_ARTWORK_FRACTION=0.54`, `V6_DETAILS_READING_FRACTION=0.49`) over the near-black
+  `#0F0F0F` landscape with the Astra art edge/bottom gradients; story padding 6.8/3.25/3 rem;
+  circular arrow-only Back top physical right (2.95 rem); the previous genre/kind eyebrow above
+  the title is removed (owner R02 refinement) so the prominent 3.7 rem title starts the reading
+  column directly with `detailsTvLongTitle` 2.43 rem/1.6 long-title rule; single
+  compact metadata line (rating·year·duration/season count + quality chip); gold pill primary
+  «ابدا المشاهدة»/«اكمل المشاهدة» (3.38 rem, 1.08 rem text) with circular Favorite plus circular
+  Download (movie) or accessible bell (series); lightweight saved-progress bar + «توقفت عند»
+  timestamp (series adds season/episode); lightweight right-aligned tabs with 3dp gold underline;
+  Astra synopsis (1.16 rem/1.95) and two-column facts grid (`.87/.41 rem`, separators) whose
+  truthful fields are restored to the prior information set (movie: اسم الفلم، التصنيف، المدة،
+  الجودة، التقييم، سنة العرض، الاخراج، البطولة; series also adds المواسم and الحلقات alongside
+  الجودة and تاريخ العرض); related
+  tab uses a 3-column vertical grid preserving frozen card internals/callbacks; no boxed/extra
+  logo, no auto-scroll on tab selection.
+- **Episode presentation:** vertical full-width horizontal rows (cancelling the R02 two-column
+  grid): physical right 8.7 rem 16:9 thumbnail with centered play circle and bottom progress,
+  middle episode number + cleaned title (`detailsTvUsefulEpisodeTitle`) + Arabic-minute duration
+  and watch state, physical left 2.95 rem circular download/state action with accessible
+  state+percentage caption; subtle 1px separators; season selector pills use Arabic ordinal labels
+  (`detailsTvSeasonTitle`, 2.32 rem tall); no repeated «الحلقات» heading or episode-count clutter.
+  Download/cancel/retry/delete remain reachable through the existing actions/panel; D-pad season/
+  row/action handoffs, lazy reveal, returning-playback focus restoration and target-episode scroll
+  remain. Phone/tablet keep shared `EpisodeBoxedCard`.
+- **Duration correctness:** `VodDurationText.kt` remains the shared unit-aware parser/formatter
+  (bare numeric duration/runtime = provider minutes, explicit seconds fields/units and colon
+  formats unit-correct; `133` -> `2h 13m`); episode-row durations use Astra compact Arabic-minute
+  labels (`٤٢ د`).
+- **Live/Movies/Series catalogues:** keep 24/36/40 TV Live widths (`liveTvPaneWidthsDp`), snap rows,
+  40dp centered preview actions, frozen cards; provider category rows remain without icons while
+  the three application categories keep their icons; a subtle 1dp horizontal separator now sits
+  between application and provider categories in Live, Movies and Series panes.
+- **Search:** TV composition follows Astra: right-aligned 1.72 rem «البحث» title, centered 53 rem
+  search bar with dense 3.45 rem field, neutral leading search glyph at physical right with
+  breathing gap, clear X at physical left, and external 2.95 rem microphone circle at physical
+  left; idle history is a centered 47 rem list of rows (clock+title right, independent «ازالة» X
+  left, subtle separators) under
+  «عمليات البحث الاخيرة» with compact «مسح السجل» button, not cards; query results use
+  `AstraTvCountedTextTabs` (الكل/افلام/مسلسلات/قنوات with real counts, gold underline) and a
+  7-column frozen-card grid (`10.6 rem` cells, 1.1 rem column / 1.5 rem row gaps); empty/loading
+  states are plain centered gold glyph + copy. Mobile/tablet paths retain their accepted compact
+  projections and shared focus/reveal ownership.
+- **Favorites:** item count stays beside «المفضلة» (existing owner override), subtitle removed;
+  filters become `FavoritesTypeFilterBar` counted text tabs (الكل/افلام/مسلسلات/قنوات) with
+  3dp gold underline and selected semantics; compact 960×540 TV keeps four balanced columns
+  (`favoritesTvMinCellWidthDp=200dp`) with Astra outer margins (`tvSectionOuterMarginDp` =
+  3.25 rem = 35.75dp at 960 / 46.22dp at 1280) and a plain centered gold-heart empty state.
+- **Profile picker:** near-black `#0F0F0F` TV background, centered 8 rem gold NEO logo, heading
+  exactly «من يشاهد الان؟» (2.35 rem, no subtitle), centered horizontal `FlowRow` of 10.6 rem
+  items with 36%-radius rounded-square 8.5 rem avatars/add tile, bold 1.19 rem names and muted
+  0.86 rem statuses (kids/PIN protected/primary) preserving real identity, Kids/PIN/primary and
+  active-profile focus; no oversized inactive rings; compact dark pill buttons «ادارة الملفات»
+  (edit icon) and «خيارات الدخول» (sliders icon); complete centered vertical fit/scroll at
+  accessibility scales; optional circular Back arrow appears only when existing app navigation
+  passes `onBack` (profile-switch dismissal route), not on initial profile selection. Phone keeps
+  the accepted grid column policy with rounded-square avatars and centered fit; PIN/Kids/
+  management/entry-options behavior unchanged.
+- **Premium cinematic TV Login (appended owner direction, latest owner clarification):** the
+  existing R02 cinematic poster-wall background, balanced scrim, translucent charcoal panel with
+  subtle gold border, compact field geometry, single-row secondary actions with «اشتراك جديد»
+  right / «الدخول السريع» left, Remember on physical right, semantic notice tones and two-line
+  reserved wrapping are preserved; the login box is centered in the usable viewport, the title
+  «تسجيل الدخول» and subtitle «ادخل بيانات اشتراكك للمتابعة» are both shown and centered, and the
+  background is not changed. Quick Login/pairing and all focus/error/validation/persistence
+  ownership remain intact; errors never clip controls or strand focus.
+- **Evidence boundary:** R02 uses local production-Compose synthetic-fixture captures only
+  (960×540/1280×720 TV, 150%/200%, Phone/Tablet/Fold, before/after originals, panels/closeups,
+  offline gallery, `ASTRA-FIDELITY-MATRIX.md`) and bounded matched performance checks; physical
+  device captures remain OFF/NOT RUN and acceptance stays PENDING.
+
+### r02-fix2 amendment — search performance, fair evidence and app-wide display-name cleanup (2027-01-01)
+
+- **Search uniqueness and projections:** `buildSmartSearchIndex` owns unique stable `${type}:${id}`
+  entries (same-type duplicates collapse; shared IDs across types stay distinct). Query projection
+  scans that unique index without a second per-query `HashSet`/string-key pass while preserving
+  cancellation, deterministic ranking/order, independent ALL/MOVIE/SERIES/LIVE projections,
+  48-per-rank and 120-overall caps, counts and unfiltered active-profile history.
+- **Shared display-only name cleanup:** `HulkTheme.kt` owns one lightweight idempotent policy used
+  by `v6DisplayText`/`v6DisplayTitle`/`v6DisplayChannelName`/new `v6DisplayCategoryName` and the
+  Home channel-card presentation. It removes verified provider/country/language/code metadata tags
+  at leading/trailing/stacked positions (colon, pipe, slash, brackets, spacing and direction-mark
+  variations), confirmed Arabic/English language-name prefixes, decorative geometric provider
+  noise and orphan separators/empty brackets before bidi isolation/measurement; it preserves
+  meaningful emoji/grapheme sequences, natural titles/punctuation, years, numbers, quality
+  presentation and raw data/search/sort/identity. Provider categories use the same policy in Live,
+  Movies, Series, drawers and management dialogs; no new provider-category icons are introduced.
+- **Evidence correction:** the FIX2 reviewer evidence reports protected Voice Search listening copy
+  exactly as authored (`أستمع إليك…`) and captures the true eighth Search result «دراما 06» through
+  actual D-pad navigation at both TV sizes. The synthetic two-line Login error is exercised inside
+  the complete production Login form through an internal test-only notice seam (production default
+  unchanged) across 960×540/1280×720 and 100%/150%/200%.
+- **Fair performance and metadata:** FIX1-vs-FIX2 five alternating pairs measure projection, index,
+  large display cleanup, Search UI and Login 1280 separately; historical PR HEAD comparison is
+  retained separately. Official Astra reference merge `f85757ce…` is recorded distinctly from PR
+  #394 HEAD `0f0f3224…`, including corrected `remote_official_head` metadata.
+
+### r02-fix3 amendment — display cleanup correction and owner Live TV Astra fidelity (2027-01-01)
+
+- **Shared display formatter correction (display-only):** the unified formatter in `HulkTheme.kt`
+  replaces the FIX2 multi-regex greedy pipeline with one context-aware manual scanner and a safe
+  fast path for ordinary clean names (no metadata delimiters/decorations/whitespace anomalies
+  return the raw string with zero regex work). Verified provider/country/language tags are removed
+  only in metadata context (leading/stacked tags around emoji/decoration, trailing separator/pipe
+  stacks, bracketed metadata and delimited internal source tags) so quality tokens
+  (`HD/FHD/UHD/4K/8K`), bracketed quality (`[4K]`, `(FHD)`), channel numbers, years, natural words
+  and punctuation are preserved; trailing metadata after quality (`⚽ BEIN SPORTS 8K |AR`,
+  `TNT SPORTS 3 HD |AR`, `BBC Arabic |AR`, `⚽ BEIN SPORTS SA |AR`) and internal natural colons
+  (`All In: The Fight for Democracy`) plus quality pairs (`SPORTS HD/4K`) are handled correctly.
+  Bracketed quality is never stripped as metadata. Decoration removal runs before metadata parsing
+  so `⚽ AR ▼ | BEIN` resolves to `⚽ BEIN`; confirmed redundant decorative bullets adjacent to
+  meaningful emoji (`⚽• BEIN SPORTS |AR`) are removed without disturbing meaningful content.
+  Meaningful emoji/flags/ZWJ/variation selectors remain intact, cleaning precedes bidi/measurement,
+  and `clean(clean(x)) == clean(x)` is enforced. Raw values, IDs, URLs, playback, search indexing,
+  sorting/ranking/filtering, favorites/history and item identity are never mutated or merged.
+  `MainShellScreen` provider category rows pass raw `category.name` to `V6CategoryRow`, which owns
+  the single display binding (no double cleaning). Regression coverage preserves all 18 owner
+  examples and adds Sol's 10 required cases plus the 60-case cross-product
+  `HD/FHD/UHD/4K/8K × AR/UK/SA/EN` across leading, trailing-after-quality and bracketed-quality
+  forms for title/channel/category and Home quality presentation. Formatter performance is checked
+  in bounded matched FIX2-vs-FIX3 formatter workloads (large prefixed catalog, clean fast path and
+  corrected-case corpus) with raw elapsed/CPU/alloc samples.
+- **Owner Live TV Astra amendment (explicitly supersedes conflicting TV Live 24/36/40 geometry,
+  preview action buttons and no-layout-change restrictions ONLY for the main TV Live catalogue):**
+  the TV Live page follows the owner-approved `NEO4K-ASTRA-LIVE-TV.html` amendments and official
+  Astra `Astra-V6-layout.html` (HG-014/015/016): physical right category pane `17U` with the
+  accepted application categories (كل القنوات / المفضلة / متابعة المشاهدة), icons, real counts and
+  one subtle separator before provider categories (no generated provider icons); outer gap
+  `2.35U`; centre lightweight channel rows with physical right-to-left anatomy (two-digit position
+  number, real channel logo tile, cleaned display name with preserved quality, gold waveform
+  indicator only for the actually playing channel, favorite heart at the physical left) using
+  subtle separators and a focused gold-tinted row treatment. The display header shows the actual
+  selected category title and associated channel count with Search and Refresh aligned to the
+  reference and retaining existing functionality. The physical-left preview is **image only**:
+  large responsive 16:9 artwork with Astra rounded corners (`1.6U`) and a red «مباشر» pill with
+  the existing `v6_ic_livecircle` icon at the physical top-right; no channel name, number/logo,
+  secondary text, «بث مباشر», play/watch/favorite/last-channel controls or floating play, and no
+  focusable/clickable preview target or obsolete play/favorite requester. Channel artwork keeps
+  aspect ratio with a contained fallback; no inline video/autoplay/streaming is introduced.
+  Remote: UP/DOWN moves channel focus and updates the artwork preview only; the first short
+  OK/ENTER opens the exact focused channel once through the existing `onOpen` path; long OK
+  preserves favorite toggle/removal without accidental KeyUp playback; BACK uses existing
+  navigation ownership to restore originating category, channel focus and scroll position. The
+  waveform (`v6_ic_wave`) is driven only by actual playback-session identity (controlled synthetic
+  playback state in verification; never inferred from focus, preview selection, favorites,
+  remembered channel, history or last played), animates its tiny draw layer gently without
+  per-frame list recomposition, and respects reduced-motion. Phone/tablet/foldable Live behavior,
+  Home/Movies/Series/Search/Favorites/Login/Profiles/Details/Episodes and all protected card
+  functions remain unchanged/frozen; the in-player channel browser remains explicitly deferred to
+  the Player phase with only its shared display cleanup preserved.
+
+### r02-fix4 amendment — Sol independent review corrections (2027-01-02)
+
+Bounded LOCAL_ROUND correction on PR #394 HEAD `0f0f3224f83b558aa390c70d3464c62581a42296`
+preserving frozen FIX3 (`neo4k-horizon-gold-v6-b02-r02-fix3-c8afc2683f9ab3af`, manifest
+`c8afc2683f9ab3af94c169a8560dfd58ec8cc520af882fd8e3d4d4961b652b14`), approved Live TV Astra
+geometry/rows/badge/remote ownership, protected cards and the `DetailsTvEpisodeUnit` exception.
+No commit, push, PR mutation, CI, signing, install, physical capture/device access, version bump,
+merge, release or Batch 03 work.
+
+- **Display-name contextual parsing (display-only):** `HulkTheme.kt` preserves natural title words
+  regardless of title capitalization (`All In`, `Let It Be`, `ALL IN: THE FIGHT FOR DEMOCRACY`) by
+  requiring explicit metadata context for natural-word/prefix tags and excluding natural title
+  words from unpreceded trailing stacks and embedded colon tags; strips metadata adjacent to
+  trailing meaningful emoji (`BEIN SPORTS 8K |AR ⚽` → `BEIN SPORTS 8K ⚽`) while preserving emoji
+  clusters; preserves legitimate compound quality expressions (`HD/4K SPORTS |AR` →
+  `HD/4K SPORTS`, `SPORTS HD/4K`) instead of treating the leading quality slash as a prefix
+  separator; and preserves intervening legitimate content between multiple embedded tags
+  (`HD amz UK: TNT SPORTS 3 AR: 4K` → `HD amz TNT SPORTS 3 4K`). Authorized leading provider-prefix
+  grammar, all FIX3/owner/Sol examples including `⚽ BEIN SPORTS SA |AR` → `⚽ BEIN SPORTS`, raw
+  data/IDs/search/playback/identity, quality/numbers/years/punctuation/meaningful emoji and
+  idempotence across shared display entry points remain intact.
+- **Main TV Live preview artwork:** `LiveTvPreviewPane` uses legitimate `item.backdropUrl` artwork
+  first (contained, 16:9, existing Astra radius/background), falls back to contained `item.posterUrl`
+  on absence/failure, then the existing local fallback. The channel row keeps its existing
+  `item.posterUrl` logo tile. Image requests are keyed by channel + active artwork URL so rapid
+  channel changes dispose the prior painter/request and cannot paint stale artwork. Preview stays
+  image-only, non-focusable and buttonless; no metadata service, inline playback, autoplay,
+  decoder warm-up or stream connection is added.
+- **TV Favorites empty state:** TV uses one accurate remote instruction
+  «اضغط مطولا على OK لحفظ القناة في المفضلة» in the channel pane; the preview empty pane does not
+  duplicate it. Touch/phone copy «اضغط على القلب في اي قناة لحفظها هنا» and existing remote gesture
+  ownership remain unchanged.
+- **Remote/focus warning correction:** the FIX3 `FocusRequester is not initialized` warning during
+  Favorites row removal was traced to a production handoff racing the post-removal layout: focus
+  was requested before the surviving row's `channelRequester` was attached. TV Live now waits on
+  the real `LazyColumn` layout signal for the exact post-update item count/key/visible target row
+  before requesting channel focus, in both removal handoff and category/entry focus paths; no
+  warning is suppressed. Verification covers short OK/ENTER once, full held long-press
+  DOWN/repeats/UP toggle once without playback, Favorites next/previous focus handoff and final
+  item removal, genuine held D-pad repeat expected/actual IDs, non-default category scrolled
+  channel open/BACK through navigation ownership with restored category/focus/visible scroll,
+  no false waveform from focus/history, controlled playback waveform and reduced motion.
+- **Evidence:** focused production-Compose before/after captures (frozen FIX3 B vs FIX4 C) for wide
+  backdrop versus row logo, poster/local/artwork-failure fallback, rapid changes, empty Favorites
+  and affected display-name surfaces; bounded matched FIX3-vs-FIX4 formatter and Live
+  navigation/preview performance samples; raw logs, hashes, manifest/VERIFY, and bounded hulkapp
+  access proof live under `reports/2026/neo4k-horizon-gold-v6-b02/rounds/r02-fix4/`.
+  Physical-device qualification remains **NOT RUN (Mode B, release-blocking)**, owner visual
+  acceptance **PENDING**, and Sol independent review **PENDING — STOP for Sol**.
+
+### r02-fix5 amendment — TV Live exact viewport restoration (2027-01-02)
+
+Bounded LOCAL_ROUND F2 production correction on PR #394 HEAD
+`0f0f3224f83b558aa390c70d3464c62581a42296`, preserving frozen FIX4
+(`neo4k-horizon-gold-v6-b02-r02-fix4-c96697f362d30a27`, manifest
+`c96697f362d30a2742c9e6b851ae615dfde3c2960f61df7ec85d89f905c77956`), all FIX4 corrections
+(display cleanup, TV Live preview artwork/fallback/rapid changes, empty Favorites copy,
+focus-warning fix, long-OK favorite-only), the owner-amended TV Live Astra layout and all
+protected cards/fonts/colors/RTL/touch behavior. No player redesign, in-player browser,
+dependencies, versions, signing, merge, release or Batch 03 work.
+
+- **TV Live viewport memory:** `NavigationPosition` retains the focused channel identity
+  (`itemKey`/`itemIndex`) separately from an optional exact first-visible snapshot
+  (`viewportItemKey`, `viewportItemIndex`, `viewportItemScrollOffset`, `viewportContextKey`,
+  `viewportLayoutKey`). TV Live captures the actual `LazyListState` first-visible stable key/index
+  and pixel offset only at departure (short OK open path and composition departure); it never
+  writes viewport state per frame and never overwrites the focused channel identity.
+- **Restoration and invalidation:** on TV Live entry, after the exact projection is available and
+  laid out, an existing snapshot restores the saved first-visible index+offset (and focused row)
+  only when profile/category/query context, layout viewport/font signature, saved index/key and
+  focused item membership all match. An incompatible/stale snapshot is cleared and the existing
+  safe focused-row fallback/reveal runs (changed category, unavailable saved item, favorite removal,
+  list membership or layout change). Focus is requested only after the target row is laid out;
+  a bounded restoration-only bring-into-view suppression prevents focus restoration from
+  overriding the restored viewport and is reset in `finally`/cancellation. No arbitrary delays,
+  hardcoded indices, permanent scroll locks or shared-default changes.
+- **Owner amendment LIVE-01 — centered preview group (2027-01-02):** the TV Live catalogue keeps
+  the approved three-column geometry/header positions and centers the complete physical-left
+  preview group (artwork plus passive remote hints below it) vertically as one unit inside the
+  available preview pane below the header, using measured constraints/adaptive sizing rather than
+  fixed screenshot coordinates. Artwork width, 16:9 ratio, Astra corners, backdrop→contained
+  poster→local fallback identity and the physical top-right red «مباشر» badge remain unchanged;
+  the artwork node itself stays image-only.
+- **Owner amendment LIVE-02 — TV Live remote hints (2027-01-02):** directly below the artwork,
+  outside the image, a passive contextual strip reuses `RemoteHintStrip`/`RemoteHintItem` visual
+  defaults and keycap placement with exactly two groups at a time: playback physically right
+  `RemoteHintItem("OK", "تشغيل القناة")`, and favorite physically left derived from the actual
+  focused channel and authoritative membership (`RemoteHintItem("OK", "اضافة الى المفضلة",
+  qualifier = "مطولا")` when not favorited; `RemoteHintItem("OK", "ازالة من المفضلة",
+  qualifier = "مطولا")` when favorited). It updates immediately after navigation/favorite
+  mutation, hides for empty/unavailable/loading-without-content/non-channel focus (reserving the
+  last/measured slot height so the centered artwork does not jump), adds no animation, clickable
+  actions, buttons or D-pad focus stops, and supersedes only the earlier prohibition on passive
+  instructional text below the artwork. First short OK opens once, long OK toggles favorite once
+  without playback, favorite removal handoff, empty-state deduplication, F2 viewport restoration,
+  waveform/session identity, RTL, card/font/display protections and touch surfaces are preserved.
+- **Evidence:** focused production navigation regression (F2-A 960x540 production HulkApp/
+  HulkViewModel round trip, F2-B independent actual-`LazyListState`/unclipped-geometry assertion
+  including partial non-zero offset and 1280x720 another channel, F2-C changed category,
+  unavailable saved item, favorite removal/long-OK, repeated navigation, user departure during
+  restoration and layout-change invalidation), with the strengthened assertion demonstrated to
+  reject frozen FIX4 and pass the corrected candidate; LIVE-01/02 production Compose evidence at
+  960x540/1280x720 and 100/150/200% font scales with measured bounds, exact hint text/order,
+  held-OK mutation, visibility states and zero new focus stops/warnings; raw logs/failures,
+  compatibility/static gates and bounded hulkapp proof live under
+  `reports/2026/neo4k-horizon-gold-v6-b02/rounds/r02-fix5/`.
+  P2 remains verified on FIX4 by reused hash; G2 remains UNKNOWN. Physical-device qualification
+  remains **NOT RUN (Mode B, release-blocking)**, owner acceptance **PENDING**, and Sol independent
+  review **PENDING — STOP for Sol**.

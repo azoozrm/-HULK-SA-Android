@@ -125,7 +125,8 @@ class LiveTvFocusMemoryOwnershipContractTest(unittest.TestCase):
 
     def test_live_favorites_row_removal_wires_shell_guard_and_handoff(self) -> None:
         live = self.live()
-        self.assertIn("onRemoteLongClick = {", live)
+        self.assertIn("val rowOnRemoteLongClick: () -> Unit = {", live)
+        self.assertIn("onRemoteLongClick = rowOnRemoteLongClick", live)
         self.assertIn("beginFavoritesRemovalLongPress(", live)
         self.assertIn("onFavoritesRemovalStarted", live)
         self.assertIn("liveRemovalHandoff(visible, key)", live)

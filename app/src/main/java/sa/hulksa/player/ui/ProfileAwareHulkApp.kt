@@ -1293,6 +1293,21 @@ fun ProfileAwareHulkApp(
             },
             routingPreferences = profileStartup.routing ?: ProfileRoutingPreferences(),
             onRoutingChanged = { updated -> profileStartup = profileStartup.withRoutingPreferences(updated) },
+            protectedProfileIds = protectedProfileIds,
+            onBack = if (
+                pickerRequestedFromApp &&
+                !switching &&
+                parentalCodeBootstrapAction == null &&
+                parentalCodeAuthorizationAction == null &&
+                pinUnlockCredentialProfileId == null
+            ) {
+                {
+                    pickerRequestedFromApp = false
+                    switchError = null
+                }
+            } else {
+                null
+            },
         )
 
             authenticated && !state.isProfileLibraryReady -> V6LoadingScreen(

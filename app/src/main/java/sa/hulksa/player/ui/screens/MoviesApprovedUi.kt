@@ -86,11 +86,14 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -161,6 +164,7 @@ internal fun MovieDetailsTabRow(
     isTv: Boolean,
     modifier: Modifier = Modifier,
     onSelectedTabScrollKey: ((KeyEvent) -> Boolean)? = null,
+    tvCompact: Boolean = false,
 ) {
     HulkDetailsTabRow(
         labels = MovieDetailsTab.entries.map(MovieDetailsTab::label),
@@ -172,6 +176,7 @@ internal fun MovieDetailsTabRow(
         isTv = isTv,
         modifier = modifier,
         onSelectedTabScrollKey = onSelectedTabScrollKey,
+        tvCompact = tvCompact,
     )
 }
 
@@ -1268,6 +1273,38 @@ internal fun movieActionLayoutMode(
     }
 }
 
+/**
+ * TV R02 content-proportional action allocation: each action keeps its measured full-caption
+ * width plus a primary emphasis factor. All three share one row whenever their combined
+ * measured widths fit; otherwise the pair row still fits two content-proportional controls, and
+ * only genuinely narrow/accessibility-scaled panes use stacked full-width controls.
+ */
+internal fun movieActionProportionalLayoutMode(
+    availableWidthPx: Int,
+    requiredWidthsPx: List<Int>,
+    gapPx: Int,
+): MovieActionLayout {
+    if (availableWidthPx <= 0 || requiredWidthsPx.size < 3) return MovieActionLayout.STACKED
+    val gap = gapPx.coerceAtLeast(0)
+    val required = requiredWidthsPx.map { it.coerceAtLeast(1) }
+    val total = required.sum() + 2 * gap
+    if (total <= availableWidthPx) return MovieActionLayout.SINGLE_ROW
+    val pair = required[1] + required[2] + gap
+    return if (pair <= availableWidthPx) MovieActionLayout.WATCH_THEN_PAIR else MovieActionLayout.STACKED
+}
+
+/** Relative TV action weights derived from real measured caption widths. */
+internal fun movieActionProportionalWeights(
+    requiredWidthsPx: List<Int>,
+): List<Float> {
+    if (requiredWidthsPx.size < 3) return listOf(1f, 1f, 1f)
+    return listOf(
+        requiredWidthsPx[0].coerceAtLeast(1) * 1.28f,
+        requiredWidthsPx[1].coerceAtLeast(1) * 1.00f,
+        requiredWidthsPx[2].coerceAtLeast(1) * 1.04f,
+    )
+}
+
 private val MovieActionCaptionStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold)
 private val MovieActionIconSize = 17.dp
 private val MovieActionHorizontalPadding = 12.dp
@@ -1302,10 +1339,15 @@ internal fun MovieDetailsActionsBar(
     onOpenDownloadPanel: () -> Unit,
     modifier: Modifier = Modifier,
     onWatchActionPlaced: (() -> Unit)? = null,
+    tvProportional: Boolean = false,
 ) {
     val colors = v6SurfaceColors()
     val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    val layoutDirection = LocalLayoutDirection.current
+    val textMeasurer = remember(density, fontFamilyResolver, layoutDirection) {
+        TextMeasurer(fontFamilyResolver, density, layoutDirection)
+    }
     val watchCaption = if (resumePositionMs != null) "اكمل المشاهدة" else "ابدا المشاهدة"
     val downloadCaption = movieDownloadStatusCaption(download?.status)
     val iconPx = with(density) { MovieActionIconSize.roundToPx() }
@@ -1315,7 +1357,7 @@ internal fun MovieDetailsActionsBar(
     // The download caption changes with the job state and can carry an inline percentage.
     // Measuring the longest status with a full "100%" suffix keeps the chosen arrangement stable
     // across every state and guarantees the complete inline caption always fits.
-    val reservedDownloadCaptionWidthPx = remember(textMeasurer) {
+    val reservedDownloadCaptionWidthPx = remember(textMeasurer, density, watchCaption) {
         OfflineStatus.entries.maxOf { status ->
             val stateLabel = movieDownloadStatusCaption(status)
             maxOf(
@@ -1369,10 +1411,36 @@ internal fun MovieDetailsActionsBar(
             ) + bufferPx,
             downloadRequiredWidthPx,
         )
-        val layoutMode = movieActionLayoutMode(
-            availableWidthPx = availableWidthPx,
-            requiredWidthsPx = requiredWidths,
-            gapPx = with(density) { MovieActionRowGap.roundToPx() },
+        val rowGapPx = with(density) { MovieActionRowGap.roundToPx() }
+        val layoutMode = if (tvProportional) {
+            movieActionProportionalLayoutMode(
+                availableWidthPx = availableWidthPx,
+                requiredWidthsPx = requiredWidths,
+                gapPx = rowGapPx,
+            )
+        } else {
+            movieActionLayoutMode(
+                availableWidthPx = availableWidthPx,
+                requiredWidthsPx = requiredWidths,
+                gapPx = rowGapPx,
+            )
+        }
+        val actionWeights = if (tvProportional) {
+            movieActionProportionalWeights(requiredWidths)
+        } else {
+            listOf(1f, 1f, 1f)
+        }
+        val densityForDp = density
+        val availableDp = maxWidth.value
+        val requiredDp = requiredWidths.map { with(densityForDp) { it.toDp().value } }
+        val rowGapDp = MovieActionRowGap.value
+        val responsiveWatchWidth = maxOf(
+            minOf(availableDp, maxOf(requiredDp[0] * 1.65f, availableDp * .50f)),
+            requiredDp[0].coerceAtMost(availableDp),
+        ).coerceAtMost(availableDp)
+        val pairWeights = listOf(
+            requiredDp[1].coerceAtLeast(1f),
+            requiredDp[2].coerceAtLeast(1f),
         )
         val focusWiring: (Int) -> Modifier = { position ->
             Modifier
@@ -1430,6 +1498,7 @@ internal fun MovieDetailsActionsBar(
                 compact = true,
                 scaleOnFocus = false,
                 textMaxLines = 1,
+                verticalPaddingDp = if (tvProportional) 6.dp else null,
                 onFocused = {
                     focusedActionPosition = 0
                     onActionFocused(playRequester)
@@ -1452,6 +1521,7 @@ internal fun MovieDetailsActionsBar(
                 trailingIconTint = colors.gold,
                 scaleOnFocus = false,
                 textMaxLines = 1,
+                verticalPaddingDp = if (tvProportional) 6.dp else null,
                 onFocused = {
                     focusedActionPosition = 1
                     onActionFocused(favoriteRequester)
@@ -1469,6 +1539,7 @@ internal fun MovieDetailsActionsBar(
                     focusedActionPosition = 2
                     onActionFocused(downloadRequester)
                 },
+                compactVerticalPadding = tvProportional,
                 modifier = actionModifier
                     .focusRequester(downloadRequester)
                     .then(focusWiring(2)),
@@ -1481,22 +1552,42 @@ internal fun MovieDetailsActionsBar(
                 horizontalArrangement = Arrangement.spacedBy(MovieActionRowGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                watchAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
-                favoriteAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
-                downloadAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
+                val weights = if (tvProportional) actionWeights else listOf(1f, 1f, 1f)
+                watchAction(Modifier.weight(weights[0]).then(actionMinHeight).fillMaxHeight())
+                favoriteAction(Modifier.weight(weights[1]).then(actionMinHeight).fillMaxHeight())
+                downloadAction(Modifier.weight(weights[2]).then(actionMinHeight).fillMaxHeight())
             }
             MovieActionLayout.WATCH_THEN_PAIR -> Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(MovieActionRowGap),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                watchAction(Modifier.fillMaxWidth().then(actionMinHeight))
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(MovieActionRowGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    favoriteAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
-                    downloadAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
+                if (tvProportional) {
+                    watchAction(
+                        Modifier.width(responsiveWatchWidth.dp).then(actionMinHeight),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(MovieActionRowGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        favoriteAction(
+                            Modifier.weight(pairWeights[0]).then(actionMinHeight).fillMaxHeight(),
+                        )
+                        downloadAction(
+                            Modifier.weight(pairWeights[1]).then(actionMinHeight).fillMaxHeight(),
+                        )
+                    }
+                } else {
+                    watchAction(Modifier.fillMaxWidth().then(actionMinHeight))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(MovieActionRowGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        favoriteAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
+                        downloadAction(Modifier.weight(1f).then(actionMinHeight).fillMaxHeight())
+                    }
                 }
             }
             MovieActionLayout.STACKED -> Column(
@@ -1525,6 +1616,7 @@ private fun MovieDownloadActionControl(
     onClick: () -> Unit,
     onFocused: () -> Unit,
     modifier: Modifier = Modifier,
+    compactVerticalPadding: Boolean = false,
 ) {
     val colors = v6SurfaceColors()
     val adaptiveUi = LocalAdaptiveUi.current
@@ -1568,7 +1660,10 @@ private fun MovieDownloadActionControl(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.padding(
+                horizontal = 12.dp,
+                vertical = if (compactVerticalPadding) 6.dp else 9.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MovieActionIconGap),
         ) {

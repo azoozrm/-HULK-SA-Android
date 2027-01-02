@@ -20,8 +20,8 @@ class SeriesDetailsNavigationPolicyTest {
     }
 
     @Test
-    fun selectionRevealStaysScopedToTheInformationalTabs() {
-        assertFalse(seriesDetailsTabSelectionNeedsReveal(SeriesDetailsTab.EPISODES))
+    fun selectionRevealCoversEpisodesAndInformationalTabs() {
+        assertTrue(seriesDetailsTabSelectionNeedsReveal(SeriesDetailsTab.EPISODES))
         assertTrue(seriesDetailsTabSelectionNeedsReveal(SeriesDetailsTab.INFORMATION))
         assertTrue(seriesDetailsTabSelectionNeedsReveal(SeriesDetailsTab.RELATED))
         assertFalse(seriesDetailsTabSelectionNeedsReveal(SeriesDetailsTab.STORY))

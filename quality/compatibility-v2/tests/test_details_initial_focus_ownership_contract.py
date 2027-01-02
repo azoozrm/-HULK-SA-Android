@@ -33,17 +33,16 @@ class DetailsInitialFocusOwnershipContractTest(unittest.TestCase):
     def test_back_focus_cancels_pending_primary_grant_on_both_detail_paths(self) -> None:
         for name, section in (("movie", self.movie_screen()), ("series", self.series_screen())):
             with self.subTest(screen=name):
-                back = section.index('text = "رجوع"')
-                back_window = section[back : back + 700]
-                self.assertIn("onFocused = {", back_window)
-                self.assertIn("initialFocusPending = false", back_window)
+                back = section.index('DetailsTvBackButton(')
+                back_window = section[back : back + 500]
+                self.assertIn("onFocused = { if (watchActionPlaced) initialFocusPending = false }", back_window)
 
     def test_primary_grant_is_attachment_and_readiness_driven(self) -> None:
         for name, section in (("movie", self.movie_screen()), ("series", self.series_screen())):
             with self.subTest(screen=name):
                 self.assertIn("detailsInitialFocusAction(", section)
                 self.assertIn("playActionAttached = watchActionPlaced", section)
-                self.assertIn("onWatchActionPlaced", section)
+                self.assertIn("watchActionPlaced = true", section)
                 grant_index = section.index("detailsInitialFocusAction(")
                 grant_end = section.index(
                     "LaunchedEffect(targetEpisode?.id) {" if name == "series" else "LazyColumn(",
@@ -79,8 +78,8 @@ class DetailsInitialFocusOwnershipContractTest(unittest.TestCase):
             with self.subTest(screen=name):
                 select = section.index("val selectTab:")
                 self.assertIn("initialFocusPending = false", section[select : select + 300])
-                focused = section.index("onActionFocused = {")
-                self.assertIn("initialFocusPending = false", section[focused : focused + 700])
+                focused = section.index("val heroActionFocused:")
+                self.assertIn("initialFocusPending = false", section[focused : focused + 800])
 
 
 if __name__ == "__main__":

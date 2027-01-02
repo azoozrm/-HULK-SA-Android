@@ -157,6 +157,9 @@ internal fun EntryNotice(
     liveRegionPolite: Boolean = true,
     singleLine: Boolean = false,
     action: (@Composable () -> Unit)? = null,
+    messageColor: Color? = null,
+    borderColor: Color? = null,
+    iconTint: Color? = null,
 ) {
     val v6 = LocalHulkV6Colors.current
     val shape = RoundedCornerShape(if (compact) 10.dp else 12.dp)
@@ -167,7 +170,7 @@ internal fun EntryNotice(
             .fillMaxWidth()
             .clip(shape)
             .background(v6.toast)
-            .border(1.dp, v6.rule, shape)
+            .border(1.dp, borderColor ?: v6.rule, shape)
             .padding(
                 horizontal = metrics.horizontalPadding,
                 vertical = metrics.verticalPadding,
@@ -197,7 +200,7 @@ internal fun EntryNotice(
                 Text(
                     text = displayMessage,
                     modifier = if (singleLine) Modifier.fillMaxWidth() else Modifier,
-                    color = if (title.isNullOrBlank()) v6.text else v6.secondary,
+                    color = messageColor ?: if (title.isNullOrBlank()) v6.text else v6.secondary,
                     fontSize = metrics.fontSize,
                     lineHeight = metrics.lineHeight,
                     maxLines = if (singleLine) 1 else Int.MAX_VALUE,
@@ -210,7 +213,7 @@ internal fun EntryNotice(
             Icon(
                 imageVector = moviesErrorIcon(networkFailure),
                 contentDescription = null,
-                tint = if (networkFailure) v6.negative else v6.action,
+                tint = iconTint ?: if (networkFailure) v6.negative else v6.action,
                 modifier = Modifier.size(metrics.iconSize),
             )
         }

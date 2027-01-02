@@ -113,9 +113,9 @@ class HorizonGoldR04lPolicyTest {
         // Existing Live TV channel formatter remains frozen for all other callers.
         assertEquals("beIN 4K", v6DisplayChannelName("SA: beIN 4K"))
         assertEquals("101 beIN 4K HD RAW 25FPS", v6DisplayChannelName("AR: 101 beIN 4K HD RAW 25FPS"))
-        assertEquals("BE: 55 4K", v6DisplayChannelName("BE: 55 4K"))
-        assertEquals("KRD-S: 55 HD", v6DisplayChannelName("KRD-S: 55 HD"))
-        assertEquals("AR-ANM-S: Anime", v6DisplayChannelName("AR-ANM-S: Anime"))
+        assertEquals("55 4K", v6DisplayChannelName("BE: 55 4K"))
+        assertEquals("55 HD", v6DisplayChannelName("KRD-S: 55 HD"))
+        assertEquals("Anime", v6DisplayChannelName("AR-ANM-S: Anime"))
         // Display-only formatter never mutates the caller's raw value.
         var raw = "AR: Al Arabiya ᴴᴰ"
         val displayed = v6HomeChannelCardPresentation(raw)
@@ -149,7 +149,7 @@ class HorizonGoldR04lPolicyTest {
             assertEquals(raw, expected, v6DisplayTitle(raw))
             assertEquals(raw + " idempotent", expected, v6DisplayTitle(expected))
         }
-        // New tags are title-only; channel mode output remains build-78 frozen.
+        // R02-FIX2 owner update: all verified provider metadata tags clean consistently.
         for (raw in listOf(
             "AR-MA: Channel",
             "AR-ANM-S: Channel",
@@ -158,8 +158,8 @@ class HorizonGoldR04lPolicyTest {
             "AR-SHAM: Channel",
             "NF: Channel",
         )) {
-            assertEquals(raw, v6DisplayText(raw, V6DisplayTextType.CHANNEL).text)
-            assertEquals(raw, v6DisplayChannelName(raw))
+            assertEquals("Channel", v6DisplayText(raw, V6DisplayTextType.CHANNEL).text)
+            assertEquals("Channel", v6DisplayChannelName(raw))
         }
     }
 

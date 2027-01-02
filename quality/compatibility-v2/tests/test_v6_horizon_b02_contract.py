@@ -32,6 +32,14 @@ class V6HorizonB02ContractTest(unittest.TestCase):
             "original Movie/Series/Channel/Continue Watching",
             "Owner acceptance remains **PENDING**",
             "reports/2026/neo4k-horizon-gold-v6-b02/rounds/r01/",
+            "r02 correction amendment (2027-01-01)",
+            "Premium cinematic TV Login",
+            "V6_DETAILS_ARTWORK_FRACTION=0.54",
+            "detailsTvLongTitle",
+            "DetailsTvEpisodeUnit",
+            "AstraTvCountedTextTabs",
+            "liveTvPaneWidthsDp",
+            "favoritesTvMinCellWidthDp=200dp",
         ):
             self.assertIn(needle, contract)
 
@@ -104,7 +112,8 @@ class V6HorizonB02ContractTest(unittest.TestCase):
         self.assertIn("V6_DETAILS_ARTWORK_FRACTION: Float = 0.54f", policy)
         self.assertIn("V6_DETAILS_READING_FRACTION: Float = 0.49f", policy)
         self.assertIn("MovieDownloadPanelDialog(", tv)
-        self.assertIn("EpisodeBoxedCard(", tv)
+        self.assertIn("DetailsTvEpisodeUnit(", tv)
+        self.assertIn("internal fun EpisodeBoxedCard(", self.read(UI / "screens/SeriesApprovedUi.kt"))
         self.assertIn("HorizonV6ShellHeader(", search)
         self.assertIn("onOpenNotifications", search)
         self.assertIn("FavoritesScreen(", shell)

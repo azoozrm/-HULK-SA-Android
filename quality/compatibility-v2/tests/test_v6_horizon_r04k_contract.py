@@ -172,13 +172,16 @@ class V6HorizonR04kContractTest(unittest.TestCase):
         for tag in ("AR-TR-D", "AR-SUBS", "4K-FR-HDR", "IN", "SA", "NM", "SS", "WIT", "4K", "HD", "FHD"):
             self.assertIn(tag, title_pattern)
         formatter = self.section(theme, "internal fun v6DisplayText(raw: String, type: V6DisplayTextType)", "fun v6DisplayTitle(raw: String): String")
-        self.assertIn("val leadingProviderTag = if (type == V6DisplayTextType.CHANNEL)", formatter)
-        self.assertIn("V6_LEADING_PROVIDER_TAG", formatter)
-        self.assertIn("V6_TITLE_LEADING_PROVIDER_TAG", formatter)
-        self.assertIn("val match = leadingProviderTag.find(current) ?: break", formatter)
-        self.assertIn("if (next.isBlank())", formatter)
+        self.assertIn("val cleaned = v6CleanProviderDisplayName(raw)", formatter)
+        self.assertIn("if (cleaned.text.isBlank())", formatter)
         self.assertIn("V6DisplayText(text = raw, primaryText = raw)", formatter)
         self.assertIn("V6DisplayTextType.CHANNEL", formatter)
+        self.assertIn("V6DisplayTextType.CATEGORY", theme)
+        self.assertIn("V6_LEADING_METADATA_TAGS", theme)
+        self.assertIn("V6_TRAILING_METADATA_TAGS", theme)
+        self.assertIn("v6NeedsDisplayClean(raw)", theme)
+        self.assertIn("v6StripLeadingMetadata", theme)
+        self.assertIn("v6StripTrailingMetadata", theme)
 
     def test_catalog_category_panes_reclaim_space_measure_counts_and_preserve_geometry(self) -> None:
         shell = self.read(MAIN_SHELL)

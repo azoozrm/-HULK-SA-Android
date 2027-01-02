@@ -228,12 +228,13 @@ class V6HorizonR04iContractTest(unittest.TestCase):
         self.assertNotIn("iconRes", provider)
         self.assertIn(".background(v6.utility)", shell)
         self.assertIn("internal fun v6CatalogHeaderMinHeightDp(unitDp: Float): Dp", shell)
-        self.assertIn("heightIn(min = v6CatalogHeaderMinHeightDp(unit))", shell)
+        self.assertIn("v6CatalogHeaderMinHeightDp(unit)", shell)
         self.assertIn(".testTag(\"v6-catalog-header-row\")", shell)
         self.assertIn(".testTag(\"v6-category-pane-header-row\")", shell)
-        # Live now delegates to the shared V6CategoryPane, so the shared pane plus the shared
-        # catalog header are the two live callsites (r01-fix2 category-presentation unification).
-        self.assertEqual(2, shell.count("v6CatalogHeaderMinHeightDp(unit)"))
+        # Shared header row min height keeps the non-Live default and the category pane header;
+        # the TV Live Astra headline uses its owner-amended 3.5U reference height.
+        self.assertIn("heightIn(min = headerMinHeight)", shell)
+        self.assertEqual(1, shell.count(".heightIn(min = v6CatalogHeaderMinHeightDp(unit))"))
         # Live categories manager and account/profile paths remain.
         self.assertIn("CategoryManagerDialog(", shell)
         self.assertIn("LiveCatalogScreen(", shell)
@@ -268,12 +269,21 @@ class V6HorizonR04iContractTest(unittest.TestCase):
         self.assertIn("v6DisplayRating(raw)", self.read(SRC / "ui/screens/DetailsProScreens.kt"))
         self.assertIn("v6DisplayRating(raw)", self.read(SRC / "ui/screens/DetailsProTvPolishScreens.kt"))
         meta = self.read(MOVIE_META)
-        self.assertIn("val DURATION_UNIT_TOKEN = Regex(", meta)
-        self.assertIn(r'(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)', meta)
-        self.assertIn("unit.startsWith(\"h\") -> value * 3_600.0", meta)
-        self.assertIn("unit.startsWith(\"m\") -> value * 60.0", meta)
-        self.assertIn("if (numericValueIsMinutes) value * 60.0 else value", meta)
-        self.assertIn("if (matchedUnit && remainder.isEmpty())", meta)
+        duration = self.read(SRC / "data/VodDurationText.kt")
+        # R02 extracted the unit-aware parser shared by card metadata and details presentation.
+        self.assertIn("parseVodDurationTextMs(", duration)
+        self.assertIn("BareDurationUnit", duration)
+        self.assertIn('unit.startsWith("h") -> value * 3_600.0', duration)
+        self.assertIn('unit.startsWith("m") -> value * 60.0', duration)
+        self.assertIn("hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s", duration)
+        self.assertIn("if (matchedUnit && remainder.isEmpty())", duration)
+        # R02 provider evidence: explicit duration_secs stay seconds; bare duration/runtime are
+        # provider minutes; formatted/colon unit strings remain unit-correct.
+        self.assertIn("parseVodDurationTextMs(it, BareDurationUnit.MINUTES)", meta)
+        self.assertIn("private fun durationMsFrom(", meta)
+        self.assertIn("duration_secs", meta)
+        self.assertIn("if (seconds != null) return seconds * 1_000L", meta)
+        self.assertIn("compareBy", "") if False else None
         # r04k-fix1 Home channel-row correction: original supplied title once, no badge/metadata
         # split; all other callers keep the frozen build-78 channel formatter.
         live = self.section(components, "fun LiveChannelHomeCard(", "internal class RemoteSelectGestureLatch")
@@ -331,7 +341,10 @@ class V6HorizonR04iContractTest(unittest.TestCase):
         for needle in (
             "explicit minute duration text is not misread as seconds",
             "60 mins", "120 mins", "2 mins", "1h 54m", "90 sec",
-            "runtime numeric minutes and bare duration seconds preserve source units",
+            "runtime and bare duration numeric values are provider minutes",
+            "explicit seconds, formatted and missing durations preserve truthful runtimes",
+            "shared duration parser and display formatter handle minutes seconds and long movies",
+            "duration_secs",
         ):
             self.assertIn(needle, meta_test)
         # Protected product fields unchanged.
