@@ -50,6 +50,29 @@ to fill the ZIP. Capture/device/build evidence outside authority stays honestly 
 A local round can be complete without a commit/PR. Its identity is the immutable recorded candidate,
 not a false clean-HEAD label. Technical PASS applies only to the declared phase and mandatory criteria.
 
+### 2.1 Adaptive UI coverage
+
+For UI work, keep one coverage table in the existing evidence records. Start with the
+expected cases from [prompt §2.4](DEEPSEEK-PROMPT-CONTRACT.md#24-adaptive-ui-scope), including
+applicable [window families](../design/shared-ui/HULK-SHARED-UI-DESIGN-CONTRACT.md#2151-adaptive-acceptance).
+Reference common inputs once. Group rows only when every individual result is traceable.
+
+| Case | Record |
+| --- | --- |
+| Expected | Acceptance ID, screen or HG state, family, layout and input, expected observation, required phase or specific exclusion reason |
+| Exercised | Candidate and run, method, usable dp, actual px and density where available, orientation or posture, font scale, relevant insets and input sequence |
+| Outcome | Observed bounds, state or action count, verdict, raw report location, limits and reuse provenance |
+
+Before section acceptance, reconcile expected cases with unique observed cases. Keep missing
+rows visible. A retry or duplicate cannot fill another window. Reuse requires the original
+candidate, raw evidence and demonstrated equivalence of relevant code, dependencies, fixtures,
+window and test inputs. Rerun affected cases when these change.
+
+A failed required assertion is FAIL. Mark unexecuted cases NOT RUN with a reason and missing
+required proof BLOCKED for that claim. Explain inapplicability separately. Never infer a screen
+PASS from a classifier, a prototype, another family or an aggregate count. Report technical
+coverage, owner visual decisions and physical qualification separately under §§3–4.
+
 ## 3. Bind source, artifacts and observations
 
 Record base/local HEAD AND clean/dirty state. Include authorized new source/config/resource files

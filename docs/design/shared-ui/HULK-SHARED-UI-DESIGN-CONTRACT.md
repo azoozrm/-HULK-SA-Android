@@ -2121,6 +2121,40 @@ measure panes independently; never split control glyphs or focus rings; missing 
 uses the continuous safe viewport. The isolated `androidx.window:window:1.5.1` adapter supplies real
 WindowLayoutInfo features; failure/absence falls back safely.
 
+#### 21.5.1 Adaptive acceptance
+
+For each screen and its dialogs, map the applicable Astra state and owner exceptions to
+the layout and input path expected for the **usable window**. Preserve §21.8, protected
+callers and approved type sizes. Adapt columns, panes, drawers and scrolling at the
+existing thresholds. Never shrink the entire UI or copy a TV column count onto touch.
+
+At section review, cover each supported family for every screen in scope. Exercise every
+distinct layout branch with representative production UI cases. Include the applicable
+states that could change the result, including loading, empty, error and populated content.
+
+| Family | What to exercise |
+| --- | --- |
+| Phone | Narrow portrait and short landscape, rotation, cutouts and keyboard. Reach each action by touch, including after a multiline error. |
+| Tablet | Portrait, landscape and a resized or split window. Check pane and grid transitions, readable widths and access to actions. |
+| Foldable | Cover, open, book and tabletop. Check unequal usable panes, hinge clearance and continuity of selection across posture changes. |
+| TV | Compact logical window and relevant 720p, 1080p and 4K layouts. Check safe edges, full focus bounds, D-pad, OK and BACK without touch. Distinguish logical size, render pixels and physical output. |
+
+Probe immediately below, at and above affected breakpoints in the policy tests. Exercise
+both resulting layouts in Compose. Include RTL, long mixed text and applicable native
+font scales (100%, 125%, 150%, 200%). Check the complete text, action and focus outline
+against safe bounds. Reject unintended clipping, overlap, truncation and unreachable actions.
+Record initial visibility separately from visibility after intended scrolling. On return,
+check stable identity and the required viewport at unchanged geometry. After a resize,
+check continuity and safe reflow under the new constraints.
+
+Use [prompt §2.4](../../android-engineering-lab/DEEPSEEK-PROMPT-CONTRACT.md#24-adaptive-ui-scope)
+to bound routine checks and [evidence §2.1](../../android-engineering-lab/DEEPSEEK-EVIDENCE-CONTRACT.md#21-adaptive-ui-coverage)
+to reconcile the section. The original §21.1 archive defines the wider release matrix in
+`engineering/windows.csv`, `engineering/android-matrix.csv` and `engineering/ANDROID-GATES.md`.
+Its 319 states × 44 window profiles × four font scales describe baseline cases. Preserve
+all applicable release requirements and separately authorized physical qualification.
+A design reference or a representative section check cannot certify release coverage.
+
 ### 21.6 Components, shell and section bindings
 
 C01 header/utility group, C02 four-target bottom bar/menu, C03 primary/secondary actions, C04 feature,
