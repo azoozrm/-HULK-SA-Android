@@ -1,5 +1,7 @@
 # HULK SA Android — DeepSeek Task Prompt Contract
 
+Revised 2027-01-02 · Source review, test design and acceptance before handoff.
+
 This is the adopted task-packet method for ChatGPT / Sol coordination and the normal
 OpenCode / DeepSeek executor. Read it explicitly before drafting or executing a substantive
 Implementation/Correction packet. Referencing a filename does not load its contents.
@@ -25,6 +27,31 @@ do not replace them with copied chat text, research, or template examples.
   Resolve incompatible requirements before execution; do not silently choose ellipsis or scaling.
 - Supersede only conflicting old instructions. Do not restart completed work or replay old examples.
 
+### 1.1 Sol reviews before writing the packet
+
+1. Identify the source being judged. Distinguish the official reference, PR head, frozen
+   candidate and any later local edits. Inspect the relevant live contracts and owner decisions.
+   On RESUME, check the prior manifest, round delta, accumulated diff and actual changed source.
+   Resolve any stale acceptance or conflict at the affected property only.
+2. Trace the input through the authoritative owner to the user-visible effect. Read affected
+   callers, shared defaults, state restoration and test helpers. Open the relevant original
+   reports, including output, warnings and failed attempts. Inspect available authorized images
+   at the claimed state. Identify exactly where prior proof stops.
+3. Define each correction and its test together. Ask which incorrect implementation could still
+   pass the proposed check. Change the setup or assertion until it separates those outcomes.
+   Check common failure paths together within the approved scope. Retain working neighbors.
+4. Put only actionable findings in the packet. Mark unavailable facts and give a precise
+   read-only verification step to the executor. If causality is uncertain, diagnose first.
+   Correct a proven in-scope cause in the same round when authorized. If evidence alone is weak,
+   repair the test or record first. Never prescribe a speculative production edit.
+
+For migrated V6 UI, use [shared UI §21](../design/shared-ui/HULK-SHARED-UI-DESIGN-CONTRACT.md).
+Name the [state ID](../design/shared-ui/astra-v6/states.md), mode and state data. Open the
+[Astra prototype](../design/shared-ui/astra-v6/Astra-V6-layout.html) as specified before implementation
+and review. Compare the app viewport. Record owner overrides, protected card/typography exceptions
+and any rendering limit. The public edition uses neutral art. Use the approved original for crop
+or image decisions. A reference never grants capture authority.
+
 ## 2. Live fields and authority
 
 Include NEW/RESUME, LOCAL_ROUND or SECTION_PUBLISH, section/round/candidate identity, the target
@@ -48,6 +75,50 @@ Use only relevant references. Outside the code block, identify the reference use
 attachment filenames only when needed. Prefer already accessible GitHub/VPS evidence. Image
 interpretation requires actual image access; a path string is not proof of image delivery.
 Keep model/provider research dated and separate; it authorizes no configuration or tool changes.
+
+### 2.1 OpenCode handoff
+
+Lead with outcome and identity. Follow with source findings, permitted changes, protected
+behavior, acceptance cases, execution limits and delivery. Read the applicable instructions.
+Reference them concisely instead of copying their full history. On
+steering or context loss, resume from the current task record and the last verified checkpoint.
+Do not replace a packet already in progress simply because this method changed.
+
+When the owner specifies a model, state it exactly. Verify the active session's non-secret
+provider/model, OpenCode version and relevant mode or image route where accessible. Distinguish
+a configured alias from a verified serving version. Report uncertainty or mismatch. Do not
+substitute models, change settings, run `/init` or grant tools additional permissions.
+Independent reads can be grouped. Keep one writer and serialize heavy work under the lab rules.
+
+### 2.2 Specify tests and acceptance before dispatch
+
+Give each material result a short ID. Use the same ID in the packet, actual check and result.
+Use concise lines or a table in the existing records. This adds no separate file or approval step.
+
+| Define before execution | Record at verification |
+| --- | --- |
+| Rule, source owner and observable defect or requested change | Actual affected source and reviewed change, or proof no edit was needed |
+| Distinguishing initial state, fixture and exact event sequence | Actual input, exercised production path, surface and limits of any substitute |
+| Independent expected value, count, key or bounds and forbidden side effect | Observed values, status, original report or trace path and candidate/run identity |
+
+For a regression, prefer the same focused check on the broken input and the correction. If a
+prior run is unsafe, unavailable or unnecessary, cite the existing failure or explain which
+wrong outcome the check rejects. Derive expectations from the owner rule, accepted source or
+independent fixture. Computing expected output with the function under test proves nothing.
+Specify the smallest affected regression set and the approved surface for each claim.
+Label required checks, diagnostics and explicit deferrals separately. When a surface is unavailable,
+state which claim remains unverified. A lower-level substitute cannot close that claim.
+
+Select relevant cases only. These examples illustrate test design, without adding product scope.
+
+| Claim | Minimum distinguishing evidence |
+| --- | --- |
+| Held remote input | Initial DOWN, repeat events for the same press, final UP. Check expected vs actual IDs and action counts through release. Separate taps prove taps only. |
+| Navigation return | Start away from defaults. Enter via the production route and send BACK. Check category, item, focus and viewport where required. A callback count proves dispatch. Remounting alone proves restoration only at that boundary. |
+| Correct preview or async result | Use different sources for thumbnail and artwork, and different items. Complete the older request last. Assert the winning identity, error fallback and absence of stale output or unintended activation. |
+| Layout or focus | Measure actual bounds, text and focus ring inside the usable viewport. Include the affected error, scroll or font-scale state. An existing node can still be clipped. |
+| Display transformation | Pair removable metadata with natural words, punctuation, quality and emoji. Assert exact output, repeated application where required, unchanged raw identity and affected consumers. Exercise production code. |
+| Performance | Predeclare the comparator, equivalent completed work, timing boundaries, samples, decision rule and applicable limits. Preserve raw runs and tails. Do not transfer a helper benchmark to UI or infer device speed from host timings. |
 
 ## 3. Complete the declared phase
 
@@ -77,6 +148,20 @@ publication task:
 Read the execution contract for phase completion. Existing authority does not need another approval.
 Persistence never overrides STOP, a real external dependency or protected-action limits.
 A referenced skill's older commit/push language cannot expand LOCAL_ROUND into publication.
+
+### 3.1 Close in-scope failures in this round
+
+Run the most discriminating check first. Correct supported in-scope failures under the existing
+authority, then check affected neighbors. Separate product, test, infrastructure and baseline
+failures. Keep failed attempts. Do not retry an unchanged product assertion to obtain a pass,
+weaken a threshold, suppress warnings or select favorable samples. Explain material warnings
+against the affected criterion. Preserve unresolved uncertainty.
+
+Freeze before final evidence. After edits, re-freeze and repeat affected checks. Reuse only
+proven unaffected evidence with original attribution. Reconcile each mandatory ID against its
+original evidence, including skipped cases and failures, before packaging. Report the precise
+missing dependency if a required path cannot run. Continue independent authorized work. Follow
+the execution contract's STOP rules and verdicts. This does not require full gates per small edit.
 
 ## 4. Capture and runtime boundary
 
@@ -122,3 +207,8 @@ The report records cause/uncertainty, changed files, exact candidate/commit/PR, 
 build/APK and installation/launch outcomes, CI conclusion, NOT RUN/BLOCKED items, owner acceptance
 and residual risk. Attribute each result to its actor. Builds and CI do not establish visual
 acceptance, universal device coverage, decoded media or production readiness.
+
+Sol independently checks the exported candidate, diff, actual test paths, reported values and
+evidence against each required ID before recommending acceptance. Separate missing proof from
+a demonstrated product defect. Consolidate confirmed related findings into one bounded RESUME
+when needed. Preserve accepted results and do not issue another task solely to restate a PASS.
