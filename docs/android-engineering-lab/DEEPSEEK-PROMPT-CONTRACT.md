@@ -120,6 +120,21 @@ Select relevant cases only. These examples illustrate test design, without addin
 | Display transformation | Pair removable metadata with natural words, punctuation, quality and emoji. Assert exact output, repeated application where required, unchanged raw identity and affected consumers. Exercise production code. |
 | Performance | Predeclare the comparator, equivalent completed work, timing boundaries, samples, decision rule and applicable limits. Preserve raw runs and tails. Do not transfer a helper benchmark to UI or infer device speed from host timings. |
 
+### 2.3 Token efficiency for Sol and DeepSeek
+
+- Read required contracts and evidence. Target affected paths, symbols and test cases.
+  Reuse verified reads within the same context while inputs are unchanged. Recheck live
+  facts and reload affected sources after changes or context loss.
+- Send one concise packet for related fixes. On RESUME, keep the current scope, protections,
+  acceptance IDs and remaining work. Reference accessible records by path instead of
+  replaying chat, logs or entire files. Supply essential context the recipient cannot access.
+- Keep progress brief and flag blockers promptly. Preserve full original logs in task evidence.
+  In chat, give the decisive excerpt, observed values and evidence paths. Keep all required
+  final report fields, including failures, retries and unverified results.
+- Resolve in-scope defects in the same round under §3.1. Reuse valid unaffected evidence
+  with provenance. Repeat affected checks and run every required gate. Never trade away
+  verification, independent review or evidence to save tokens. Claim savings only if measured.
+
 ## 3. Complete the declared phase
 
 LOCAL_ROUND is the default for iterative section work:
